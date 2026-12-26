@@ -3,7 +3,7 @@ import {AlphaShift} from "../src/game/alpha.ts";
 import {Battle,WAVE_ENEMY_COUNTS,waveEnemyCount,MAX_ACTIVE_ENEMIES} from "../src/game/battle.ts";
 import {serialize,restore} from "../src/game/save.ts";
 assert.equal(waveEnemyCount(10),184);
-assert.deepEqual(WAVE_ENEMY_COUNTS,[16,24,36,52,68,88,112]);
+assert.deepEqual(WAVE_ENEMY_COUNTS,[8,16,36,52,68,88,112]);
 assert(WAVE_ENEMY_COUNTS.every((n,i)=>i===0||n>WAVE_ENEMY_COUNTS[i-1]));
 const b=new Battle(),counts=[],allIds=new Set();
 let rewards=0;
@@ -27,7 +27,7 @@ for(let wave=1;wave<=10;wave++){
   for(let i=1;i<times.length;i++)assert(Math.abs(times[i]-times[i-1]-2.25)<.055);
   assert.equal(b.pending,0);counts.push(ids.length);
 }
-assert.equal(allIds.size,876);assert(b.between&&b.wave===10);
+assert.equal(allIds.size,860);assert(b.between&&b.wave===10);
 const shift=new AlphaShift();Object.assign(shift,{phase:3,fixed:true,fuelled:true,heat:90,served:14,queue:0,passengers:[]});
 shift.battle=new Battle();Object.assign(shift.battle,{wave:4,engaged:true,pending:2,nextId:20,spawnDelay:.3});
 shift.battle.monsters=[{id:19,x:1300,y:700,hp:8,maxHp:32,speed:0,fort:"fort-4",passed:true}];
@@ -37,6 +37,18 @@ const r=loaded.battle;let oldSpawns=0;for(let i=0;i<250&&!r.between;i++){const b
 assert.equal(oldSpawns,2);assert.equal(r.wave,4);assert(r.between);
 r.rest=0;r.tick(.05,()=>{},()=>{});assert.equal(r.wave,5);assert.equal(r.pending+1,68);
 const live=restore(serialize(loaded));assert.equal(live.battle.pending,r.pending);assert.equal(live.battle.nextId,r.nextId);
+// Existing first and second v88 waves retain their old larger pending
+// count until truly cleared; only the subsequent wave uses the new table.
+for(const [wave,oldPending,nextCount] of [[1,15,16],[2,23,36]]){
+  const a=JSON.parse(serialize(shift));Object.assign(a.state.battle,{wave,engaged:true,pending:oldPending,nextId:1,spawnDelay:.1,monsters:[]});
+  const q=restore(JSON.stringify(a));assert(q);assert.equal(q.battle.pending,oldPending);
+  const old=q.battle;let spawns=0;
+  for(let i=0;i<Math.ceil((oldPending*2.25+5)/.05)&&!old.between;i++){
+    const prior=old.nextId;old.tick(.05,()=>{},()=>{});spawns+=old.nextId-prior;old.monsters=[];
+  }
+  assert.equal(spawns,oldPending);assert.equal(old.wave,wave);assert(old.between);
+  old.rest=0;old.tick(.05,()=>{},()=>{});assert.equal(old.wave,wave+1);assert.equal(old.pending+1,nextCount);
+}
 // Old completed wave seven keeps counting instead of becoming terminal.
 const old=JSON.parse(serialize(shift));Object.assign(old.state.battle,{wave:7,engaged:false,pending:0,monsters:[],rest:.1,boarding:false});delete old.state.battle.boardingAt;
 const continued=restore(JSON.stringify(old));assert(continued);

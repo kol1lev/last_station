@@ -8,7 +8,7 @@ import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
 /** Increasing opening progression, then an endless twenty-four-enemy increment.
  * An active saved wave keeps its already assigned pending count. */
-export const WAVE_ENEMY_COUNTS=[16,24,36,52,68,88,112] as const;
+export const WAVE_ENEMY_COUNTS=[8,16,36,52,68,88,112] as const;
 export const waveEnemyCount=(wave:number)=>WAVE_ENEMY_COUNTS[wave-1]??(WAVE_ENEMY_COUNTS.at(-1)!+24*(wave-WAVE_ENEMY_COUNTS.length));
 export const MAX_ACTIVE_ENEMIES=36;
 // Only this receiving platform contributes to overall integrity; the
