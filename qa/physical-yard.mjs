@@ -18,7 +18,7 @@ function go(site, n = 0, q = m) {
 }
 go("wood", 0.98);
 assert.equal(m.bag.wood, 3);
-assert(m.sourcePiles.wood < 9);
+assert(m.nodes.some((n) => n.resource === "wood" && n.hp < n.maxHp));
 assert(m.transfers.some((e) => e.resource === "wood"));
 go("stove", 0.8);
 assert.equal(m.stoveBuild.wood, 2);

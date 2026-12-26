@@ -716,3 +716,470 @@ body:has(#modal:not([hidden])) #plan {
     font-size: 10px;
   }
 }
+
+/* v0.3: a compact icon HUD, never a block of text over the avatar. */
+#hud {
+  align-items: start;
+  gap: 3px;
+}
+.mission {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  max-width: min(50vw, 255px);
+  filter: none;
+}
+.mission .sr-only {
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  clip-path: inset(50%);
+  position: absolute;
+}
+.chapter {
+  padding: 2px 8px;
+  font-size: 10px;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+#taskDisplay {
+  display: flex;
+  justify-content: start;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  background: #e7f6fae8;
+  border-radius: 9px;
+  padding: 4px 6px;
+  color: #254653;
+  box-shadow: 0 2px 0 #8eb7c2;
+  font-size: 12px;
+  font-weight: 900;
+  flex-wrap: wrap;
+}
+.task-word {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.hud-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+#route {
+  width: 24px;
+  height: 24px;
+  text-align: center;
+  font-size: 15px;
+  padding: 0;
+  line-height: 1;
+  background: #e6f8faee;
+  box-shadow: 0 2px 0 #79aebd;
+  font-weight: 950;
+}
+.meters {
+  gap: 4px;
+}
+.primary {
+  gap: 4px;
+}
+.meter {
+  min-height: 32px;
+  font-size: 15px;
+  padding: 5px 8px;
+}
+.meter.heat {
+  padding-bottom: 8px;
+}
+.inventory {
+  font-size: 12px;
+  padding: 3px 5px;
+  gap: 6px;
+}
+.inventory small {
+  font-size: 9px;
+  color: #a16a29;
+}
+#pause {
+  width: 32px;
+  height: 32px;
+}
+#admitBadge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #a44d42;
+  color: #fffcf1;
+  box-shadow: 0 2px 0 #853c30;
+}
+#admitBadge[data-ready="true"] {
+  background: #4e9b68;
+  box-shadow: 0 2px 0 #377b50;
+}
+#stock {
+  display: none;
+}
+#dispatch {
+  top: calc(var(--top) + 82px);
+  right: 0;
+  background: #753e32ea;
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 4px 7px;
+  max-width: 50px;
+}
+#plan summary {
+  padding: 6px;
+  width: 33px;
+  height: 33px;
+}
+#plan summary svg {
+  width: 21px;
+  height: 21px;
+}
+#context #hint {
+  display: none;
+}
+#context {
+  max-width: min(64vw, 720px);
+}
+#actions {
+  gap: 5px;
+  max-height: 76px;
+  overflow-y: auto;
+  padding-bottom: 4px;
+}
+#actions button {
+  min-height: 30px;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  padding: 4px 6px;
+}
+#actions button .hud-chip {
+  font-size: 10px;
+}
+#actions button .icon {
+  width: 13px;
+  height: 13px;
+}
+#controlTip {
+  font-size: 10px;
+  padding: 3px 6px;
+}
+#toast {
+  display: none;
+}
+.icon.axe,
+.icon.pick,
+.icon.crew,
+.icon.shield,
+.icon.rail,
+.icon.wave,
+.icon.cart,
+.icon.meal,
+.icon.wall,
+.icon.gate,
+.icon.tower,
+.icon.check,
+.icon.pack {
+  position: relative;
+  background: #7398a5;
+  border: 1px solid #416474;
+  border-radius: 3px;
+}
+.icon.axe {
+  transform: rotate(-32deg);
+  background: linear-gradient(
+    90deg,
+    transparent 43%,
+    #785237 44% 58%,
+    transparent 59%
+  );
+  border: 0;
+}
+.icon.pick {
+  transform: rotate(-32deg);
+  background: linear-gradient(
+    90deg,
+    transparent 43%,
+    #785237 44% 58%,
+    transparent 59%
+  );
+  border: 0;
+}
+.icon.axe:after,
+.icon.pick:after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 3px;
+  width: 12px;
+  height: 7px;
+  background: linear-gradient(#daeaf0, #7897a8);
+  border: 1px solid #47677a;
+}
+.icon.axe:after {
+  border-radius: 2px 7px 6px 2px;
+}
+.icon.pick:after {
+  height: 4px;
+  width: 16px;
+  left: 1px;
+  border-radius: 50% 50% 0 0;
+  transform: rotate(-8deg);
+}
+.icon.crew {
+  border-radius: 50%;
+  background: #7c92af;
+}
+.icon.shield {
+  clip-path: polygon(0 12%, 50% 0, 100% 12%, 92% 63%, 50% 100%, 8% 63%);
+  background: #629dca;
+}
+.icon.rail {
+  border: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    #8e7156 0 3px,
+    transparent 3px 6px
+  );
+}
+.icon.rail:after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  border-left: 3px solid #4c6879;
+  border-right: 3px solid #4c6879;
+}
+.icon.wave {
+  border: 0;
+  clip-path: polygon(
+    0 85%,
+    20% 30%,
+    40% 55%,
+    55% 10%,
+    74% 62%,
+    87% 35%,
+    100% 85%
+  );
+  background: #689fc2;
+}
+.icon.wall,
+.icon.gate,
+.icon.tower {
+  background: repeating-linear-gradient(0deg, #b68b62 0 3px, #805d45 3px 4px);
+  border-color: #715947;
+}
+.icon.gate {
+  border: 2px solid #715947;
+}
+.icon.tower {
+  clip-path: polygon(
+    20% 0,
+    80% 0,
+    80% 20%,
+    100% 20%,
+    85% 100%,
+    15% 100%,
+    0 20%,
+    20% 20%
+  );
+}
+.icon.cart {
+  background: #438da4;
+  border-radius: 2px;
+  border-bottom: 3px solid #254957;
+}
+.icon.meal {
+  background: #ffe9ad;
+  border: 2px solid #ceac63;
+  border-radius: 50%;
+}
+.icon.pack {
+  border: 2px solid #92672e;
+  background: #d9b570;
+  border-radius: 3px 3px 6px 6px;
+}
+.icon.check {
+  background: #72b982;
+  clip-path: polygon(1% 45%, 20% 30%, 41% 60%, 81% 10%, 100% 25%, 45% 93%);
+}
+@media (max-width: 530px) {
+  #hud {
+    flex-wrap: nowrap;
+    gap: 4px;
+    inset: var(--top) var(--edge) auto;
+  }
+  .meters {
+    order: 0;
+    width: auto;
+    flex: none;
+    justify-items: end;
+  }
+  .mission {
+    margin: 0;
+    align-self: start;
+    max-width: calc(100vw - 190px);
+    min-width: 110px;
+  }
+  .task-word {
+    width: 100%;
+    font-size: 10px;
+  }
+  #taskDisplay {
+    max-width: 150px;
+    font-size: 11px;
+    gap: 3px;
+    padding: 4px;
+  }
+  .meter {
+    min-height: 28px;
+    font-size: 13px;
+    padding: 4px 6px 7px;
+  }
+  .inventory {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .inventory > div {
+    min-width: 21px;
+  }
+  .icon {
+    width: 14px;
+    height: 14px;
+  }
+  #pause {
+    width: 29px;
+    height: 29px;
+  }
+  #route {
+    width: 22px;
+    height: 22px;
+  }
+  #context {
+    left: auto;
+    right: var(--edge);
+    max-width: calc(100vw - 57px);
+    bottom: var(--bottom);
+  }
+  #actions {
+    max-height: 66px;
+    justify-content: end;
+  }
+  #controlTip {
+    bottom: var(--bottom);
+    max-width: 60vw;
+  }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  #hud .mission {
+    max-width: 180px;
+  }
+  #taskDisplay {
+    padding: 3px 5px;
+    font-size: 11px;
+  }
+  .chapter {
+    font-size: 9px;
+  }
+  #dispatch {
+    top: 72px;
+  }
+  .meters {
+    gap: 3px;
+  }
+  .primary .meter {
+    min-height: 26px;
+  }
+  .inventory {
+    padding: 2px 5px;
+  }
+  #context {
+    max-width: calc(100vw - 60px);
+  }
+  #actions {
+    max-height: 40px;
+  }
+  .mission #route {
+    width: 22px;
+    height: 22px;
+  }
+  #controlTip {
+    top: calc(var(--top) + 79px);
+    left: var(--edge);
+  }
+}
+
+#route {
+  position: relative;
+}
+#route::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 7px;
+  width: 8px;
+  height: 8px;
+  border-top: 3px solid #2e6579;
+  border-right: 3px solid #2e6579;
+  border-radius: 1px;
+}
+#route::before {
+  content: "";
+  position: absolute;
+  top: 11px;
+  left: 6px;
+  width: 10px;
+  height: 3px;
+  background: #2e6579;
+  transform: rotate(-45deg);
+  border-radius: 2px;
+}
+.inventory > div[data-full="true"] {
+  background: #d6ecc4;
+  border-radius: 5px;
+  color: #397047;
+}
+.meter.heat[data-ignited="false"] {
+  color: #51778d;
+}
+.meter.heat[data-ignited="false"] .fire {
+  background: #81b9d0;
+  clip-path: polygon(
+    45% 0,
+    55% 0,
+    55% 39%,
+    90% 17%,
+    96% 25%,
+    64% 48%,
+    100% 48%,
+    100% 58%,
+    65% 58%,
+    93% 84%,
+    87% 93%,
+    55% 67%,
+    55% 100%,
+    45% 100%,
+    45% 67%,
+    13% 93%,
+    7% 84%,
+    35% 58%,
+    0 58%,
+    0 48%,
+    36% 48%,
+    4% 25%,
+    10% 17%,
+    45% 39%
+  );
+}
+.meter.heat[data-ignited="false"] .fire:after {
+  content: none;
+}
+.meter.heat[data-ignited="false"] #heatTrack > div {
+  background: #6eafc9;
+}

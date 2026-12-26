@@ -1,0 +1,116 @@
+import type { AlphaShift } from "./alpha.ts";
+const badge = (icon: string, value: string | number, title: string) =>
+  '<span class="hud-chip" title="' +
+  title +
+  '"><i class="icon ' +
+  icon +
+  '"></i><b>' +
+  value +
+  "</b></span>";
+export function taskDisplay(m: AlphaShift): string {
+  if (!m.fixed)
+    return (
+      '<span class="task-word">Печь</span>' +
+      badge("logs", m.stoveBuild.wood + "/2", "Доски для ремонта") +
+      badge("metal", m.stoveBuild.scrap + "/1", "Металл для ремонта")
+    );
+  if (!m.fuelled || m.heat < 10)
+    return (
+      '<span class="task-word">Топка</span>' +
+      badge("coal", m.bag.coal, "Принеси уголь в печь") +
+      badge("fire", Math.floor(m.heat) + "%", "Тепло")
+    );
+  if (m.battle) {
+    return (
+      badge("wave", m.battle.wave + "/7", "Волны") +
+      badge("shield", Math.ceil(m.battle.integrity), "Защита") +
+      badge("rail", m.battle.repair + "/5", "Поезд")
+    );
+  }
+  return (
+    '<span class="task-word">' +
+    (m.phase === 1 ? "Приём" : "Бригада") +
+    "</span>" +
+    badge(
+      "guest",
+      Math.min(m.served, m.phase === 1 ? 5 : 14) +
+        "/" +
+        (m.phase === 1 ? 5 : 14),
+      "Согрето пассажиров",
+    ) +
+    (m.phase === 2
+      ? badge("crew", Math.min(m.crew.length, 2) + "/2", "Помощники")
+      : "")
+  );
+}
+const actionIcons: Record<string, string> = {
+  axe: "axe",
+  pick: "pick",
+  pack: "pack",
+  porter: "crew",
+  stoker: "fire",
+  cook: "meal",
+  mechanic: "metal",
+  deposit: "pack",
+  dispatch: "rail",
+  wall: "wall",
+  tower: "tower",
+  gate: "gate",
+  guard: "shield",
+  patch: "metal",
+  beam: "fire",
+  repair: "rail",
+  board: "guest",
+  depart: "rail",
+  inspect: "check",
+  cart: "cart",
+};
+const actionWords: Record<string, string> = {
+  axe: "Топоры",
+  pick: "Кирки",
+  pack: "Рюкзак",
+  porter: "Носильщик",
+  stoker: "Кочегар",
+  cook: "Повар",
+  mechanic: "Механик",
+  deposit: "Склад",
+  dispatch: "Линия",
+  wall: "Стена",
+  tower: "Башня",
+  gate: "Ворота",
+  guard: "Дозор",
+  patch: "Ремонт",
+  beam: "Луч",
+  repair: "Депо",
+  board: "Посадка",
+  depart: "Отъезд",
+  inspect: "Обход",
+  cart: "Дрезина",
+};
+export function actionDisplay(
+  m: AlphaShift,
+  key: string,
+  text: string,
+  fullLabel: string,
+): string {
+  const position = m.near(),
+    c = position && m.orderAt(position.id, key),
+    cost = m.costFor(key);
+  let result =
+    '<i class="icon ' +
+    (actionIcons[key] ?? "check") +
+    '"></i><span>' +
+    (actionWords[key] ?? "") +
+    "</span>";
+  if (c) return result + "<b>" + c.progress + "/" + c.total + "</b>";
+  if (cost) {
+    const groups = [];
+    if (cost.wood) groups.push(badge("logs", cost.wood, "Доски"));
+    if (cost.scrap) groups.push(badge("metal", cost.scrap, "Металл"));
+    if (cost.coins) groups.push(badge("coin", cost.coins, "Монеты"));
+    return result + groups.join("");
+  }
+  if (key === "beam" && m.battle && m.battle.lampCooldown > 0)
+    result += "<b>" + Math.ceil(m.battle.lampCooldown) + "с</b>";
+  return result;
+}

@@ -69,6 +69,11 @@ export function restore(text: string): AlphaShift | undefined {
       if (!["coal", "scrap", "wood"].includes(String(w.cargo)))
         throw Error("cargo");
       worker.cargo = w.cargo as typeof worker.cargo;
+      worker.load = finite(w.load, 0, 2)
+        ? Number(w.load)
+        : worker.returning && worker.job !== "cook"
+          ? 2
+          : 0;
       return worker;
     });
     if (m.phase === 3) {
@@ -164,6 +169,33 @@ export function restore(text: string): AlphaShift | undefined {
         });
       }
       m.resetPassengerIds();
+    }
+    // Existing alpha saves start with hand tools. Existing resource counts and progress are retained.
+    if (
+      obj(v.toolLevels) &&
+      Number.isInteger(v.toolLevels.wood) &&
+      Number.isInteger(v.toolLevels.coal) &&
+      finite(v.toolLevels.wood, 0, 3) &&
+      finite(v.toolLevels.coal, 0, 3)
+    )
+      m.toolLevels = {
+        wood: Number(v.toolLevels.wood),
+        coal: Number(v.toolLevels.coal),
+      };
+    if (Array.isArray(v.nodes)) {
+      for (const n of m.nodes) {
+        const saved = v.nodes.find((q) => obj(q) && q.id === n.id);
+        if (
+          !obj(saved) ||
+          saved.resource !== n.resource ||
+          !finite(saved.hp, 0, n.maxHp) ||
+          !Number.isInteger(saved.hp) ||
+          !finite(saved.regrow, 0, 10)
+        )
+          continue;
+        n.hp = Number(saved.hp);
+        n.regrow = n.hp === 0 ? Math.max(0.01, Number(saved.regrow)) : 0;
+      }
     }
     if (Array.isArray(v.construction)) {
       for (const c of v.construction.slice(0, 15)) {

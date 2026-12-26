@@ -1,3 +1,4 @@
+import { taskDisplay, actionDisplay } from "./hud.ts";
 import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
 import { readShift, persist, clearShift } from "./save.ts";
@@ -129,9 +130,9 @@ export class GameScene extends Phaser.Scene {
   private resize() {
     const { width: w, height: h } = this.scale;
     // Match the avatar to the viewport; camera fills the entire screen and follows continuously.
-    const z = Math.max(w / (w < h ? 440 : 715), h / (w < h ? 510 : 480));
+    const z = Math.max(w / (w < h ? 425 : 665), h / (w < h ? 500 : 445));
     this.cameras.main
-      .setBounds(0, 0, 960, 540)
+      .setBounds(-18, -20, 996, 585)
       .setZoom(Math.max(0.65, z))
       .startFollow(this.diorama.actor, true, 0.1, 0.1);
   }
@@ -149,6 +150,10 @@ export class GameScene extends Phaser.Scene {
       m.bag.wood,
       m.bag.scrap,
       m.bag.coal,
+      m.toolLevels.wood,
+      m.toolLevels.coal,
+      m.admission.reason,
+      m.admission.slots,
       m.stoveBuild.wood,
       m.stoveBuild.scrap,
       m.construction.map((c) => c.key + ":" + c.progress),
@@ -166,6 +171,29 @@ export class GameScene extends Phaser.Scene {
     if (summary === this.lastUI) return;
     this.lastUI = summary;
     $("app").dataset.phase = String(m.phase);
+    const task = taskDisplay(m);
+    if ($("taskDisplay").innerHTML !== task) $("taskDisplay").innerHTML = task;
+    $("axeLevel").hidden = m.toolLevels.wood === 0;
+    $("axeLevel").textContent = "+" + m.toolLevels.wood;
+    $("pickLevel").hidden = m.toolLevels.coal === 0;
+    $("pickLevel").textContent = "+" + m.toolLevels.coal;
+    const admission = m.admission;
+    $("admitBadge").dataset.ready = String(admission.ready);
+    $("admitBadge").textContent = admission.ready
+      ? "Приём " + admission.slots
+      : admission.reason === "cold"
+        ? "Холодно"
+        : admission.reason === "empty"
+          ? "Ожидание"
+          : "Ремонт";
+    $("admitBadge").title = admission.ready
+      ? "Есть тепло и пассажиры в очереди"
+      : admission.reason === "cold"
+        ? "Подложи уголь в печь"
+        : admission.reason === "empty"
+          ? "Пассажир пока не подошёл"
+          : "Сначала почини печь";
+
     $("warmth").textContent = Math.ceil(m.heat) + "%";
     $("heatTrack").firstElementChild?.setAttribute(
       "style",
@@ -178,10 +206,30 @@ export class GameScene extends Phaser.Scene {
     $("stock").hidden = m.phase < 2;
     $("stock").textContent =
       "Склад: " + m.stock.wood + " дос. · " + m.stock.scrap + " мет.";
-    $("app").dataset.active = Number(m.age > 6).toString();
+    $("app").dataset.active = Number(
+      m.age > 5 || m.bag.wood + m.bag.coal + m.bag.scrap > 0 || m.served > 0,
+    ).toString();
+    $("admitBadge").hidden = !m.fixed && site?.id !== "hall";
+    $("warmth").parentElement!.dataset.ignited = String(m.fixed && m.fuelled);
+    $("warmth").parentElement!.title =
+      m.fixed && m.fuelled
+        ? "Запас тепла для приёма пассажиров"
+        : "Запас тепла; печь пока не горит";
+    for (let k of ["wood", "scrap", "coal"] as const) {
+      const chip = $(k).parentElement!;
+      chip.dataset.full = String(m.bag[k] >= m.capacityFor(k));
+      chip.title =
+        k === "wood"
+          ? "Доски: " + m.bag[k] + "/" + m.capacityFor(k)
+          : k === "coal"
+            ? "Уголь: " + m.bag[k] + "/" + m.capacityFor(k)
+            : "Металл: " + m.bag[k] + "/" + m.capacityFor(k);
+    }
 
     let tgt = targetFor(m);
-    $("route").textContent = "Маршрут: " + stopLabel(tgt);
+    $("route").textContent = "";
+    $("route").title = "Маршрут: " + stopLabel(tgt);
+    $("route").setAttribute("aria-label", $("route").title);
     ($("route") as HTMLButtonElement).disabled =
       this.halted || m.done || m.lost;
     $("route").onclick = () => {
@@ -210,7 +258,8 @@ export class GameScene extends Phaser.Scene {
       }
     }
     $("goal").textContent = m.goal;
-    $("chapter").textContent = m.title;
+    $("chapter").textContent = "0" + m.phase + "/3";
+    $("chapter").title = m.title;
     $("readout").textContent =
       "Тепло " +
       Math.ceil(m.heat) +
@@ -226,7 +275,14 @@ export class GameScene extends Phaser.Scene {
         ? " · Склад: " + m.stock.wood + " дос. / " + m.stock.scrap + " мет."
         : "");
     $("dispatch").hidden = !m.battle;
-    $("dispatch").textContent = m.battleHUD;
+    $("dispatch").textContent = m.battle
+      ? m.battle.clear
+        ? "✓"
+        : m.battle.between
+          ? Math.max(0, Math.ceil(m.battle.rest)) + "с"
+          : "!"
+      : "";
+    $("dispatch").title = m.battleHUD;
     $("hint").textContent = site
       ? site.name +
         " · " +
@@ -258,7 +314,9 @@ export class GameScene extends Phaser.Scene {
         let b = document.createElement("button");
         b.dataset.action = a.key;
         b.dataset.pending = String(a.pending);
-        b.textContent = a.text;
+        b.innerHTML = actionDisplay(m, a.key, a.text, a.label);
+        b.setAttribute("aria-label", a.text);
+        b.title = a.text;
         b.onclick = () => {
           if (this.halted || this.shift.lost || this.shift.done) return;
           this.shift.purchase(a.key);
@@ -331,13 +389,7 @@ export class GameScene extends Phaser.Scene {
     if (m.noticeId !== this.lastNotice) {
       this.lastNotice = m.noticeId;
       this.noticeSince = m.age;
-      $("toast").textContent =
-        m.noticeId === 1 ||
-        m.notice.startsWith("+1") ||
-        m.notice.includes("Ремонт печи:") ||
-        m.notice.includes("Пассажир в тепле")
-          ? ""
-          : m.notice;
+      $("toast").textContent = "";
     }
     if (m.age - this.noticeSince > 2.4) $("toast").textContent = "";
     this.renderUI();

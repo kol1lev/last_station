@@ -1,3 +1,12 @@
+import {
+  createNodes,
+  harvestRadius,
+  harvestInterval,
+  regrowNodes,
+  type GatherNode,
+  type Strike,
+  type HarvestResource,
+} from "./harvest.ts";
 import { B } from "./balance.ts";
 import {
   walkPassenger,
@@ -19,8 +28,8 @@ export type Place =
   | "yardCart";
 export type Site = { id: Place; name: string; x: number; y: number };
 export const sites: Site[] = [
-  { id: "coal", name: "Уголь", x: 184, y: 205 },
-  { id: "wood", name: "Доски", x: 354, y: 456 },
+  { id: "coal", name: "Карьер", x: 184, y: 205 },
+  { id: "wood", name: "Лес", x: 354, y: 456 },
   { id: "scrap", name: "Металл", x: 755, y: 393 },
   { id: "stove", name: "Печь", x: 433, y: 283 },
   { id: "hall", name: "Вокзал", x: 588, y: 210 },
@@ -48,7 +57,108 @@ export class CoreShift {
   bag = { coal: 0, wood: 0, scrap: 0 };
   fixed = false;
   stoveBuild = { wood: 0, scrap: 0 };
+  // Wood and coal are supplied by independently depleted trees and rocks. The old piles remain for scrap only.
   sourcePiles = { wood: 9, coal: 9, scrap: 9 };
+  nodes: GatherNode[] = createNodes();
+  toolLevels: Record<HarvestResource, number> = { wood: 0, coal: 0 };
+  strikes: Strike[] = [];
+  private strikeSeq = 0;
+  private miningClock = 0;
+  capacityFor(k: Source) {
+    return this.capacity + (k === "scrap" ? 0 : this.toolLevels[k] * 3);
+  }
+  get admission() {
+    const readyPassengers = this.passengers.filter(
+      (p) => p.state === "wait",
+    ).length;
+    const reason = !this.fixed
+      ? "repair"
+      : !this.fuelled || this.heat < 10
+        ? "cold"
+        : !readyPassengers
+          ? "empty"
+          : "ready";
+    return {
+      ready: reason === "ready",
+      reason,
+      queue: this.queue,
+      slots:
+        reason === "ready"
+          ? Math.min(readyPassengers, Math.floor((this.heat - 2) / 8))
+          : 0,
+    } as const;
+  }
+  private attackNode(n: GatherNode, x: number, y: number) {
+    n.hp = Math.max(0, n.hp - 1);
+    if (n.hp === 0) n.regrow = n.resource === "wood" ? 10 : 9;
+    this.strikes.push({
+      seq: ++this.strikeSeq,
+      age: this.age,
+      node: n.id,
+      resource: n.resource,
+      x: n.x,
+      y: n.y,
+      actorX: x,
+      actorY: y,
+    });
+    while (this.strikes.length > 20) this.strikes.shift();
+    this.fly(n.resource, n.x, n.y - 22, x, y - 18);
+  }
+  gatherAt(
+    x: number,
+    y: number,
+    resource: HarvestResource,
+    count: number,
+    range = 52,
+  ): number {
+    const candidates = this.nodes
+      .filter(
+        (n) =>
+          n.resource === resource &&
+          n.hp > 0 &&
+          Math.hypot(n.x - x, n.y - y) <= range,
+      )
+      .sort(
+        (a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y),
+      );
+    let taken = 0;
+    for (let n of candidates.slice(0, count)) {
+      this.attackNode(n, x, y);
+      taken++;
+    }
+    return taken;
+  }
+  private gather(dt: number) {
+    const chosen = this.nodes
+      .filter(
+        (n) =>
+          n.hp > 0 &&
+          this.bag[n.resource] < this.capacityFor(n.resource) &&
+          Math.hypot(n.x - this.x, n.y - this.y) <=
+            harvestRadius(this.toolLevels[n.resource]),
+      )
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - this.x, a.y - this.y) -
+          Math.hypot(b.x - this.x, b.y - this.y),
+      )[0];
+    if (!chosen) {
+      this.miningClock = 0;
+      return;
+    }
+    const k = chosen.resource,
+      level = this.toolLevels[k];
+    this.miningClock += dt;
+    if (this.miningClock < harvestInterval(level)) return;
+    this.miningClock = 0;
+    const count = Math.min(1 + level, this.capacityFor(k) - this.bag[k]);
+    const took = this.gatherAt(this.x, this.y, k, count, harvestRadius(level));
+    if (took) {
+      this.bag[k] += took;
+      this.say("+" + took + " · " + (k === "wood" ? "Доски" : "Уголь"));
+    }
+  }
+
   private restockClock = 0;
 
   transfer?: Transfer;
@@ -105,7 +215,7 @@ export class CoreShift {
   fuelled = false;
   done = false;
   lost = false;
-  notice = "Печь погасла. Подбери две доски и металл.";
+  notice = "Добыча: подойди к дереву или камню.";
   noticeId = 1;
   say(s: string) {
     this.notice = s;
@@ -182,9 +292,10 @@ export class CoreShift {
     this.restockClock += dt;
     if (this.restockClock >= 1.1) {
       this.restockClock = 0;
-      for (let k of ["wood", "coal", "scrap"] as const)
-        this.sourcePiles[k] = Math.min(9, this.sourcePiles[k] + 1);
+      this.sourcePiles.scrap = Math.min(9, this.sourcePiles.scrap + 1);
     }
+    regrowNodes(this.nodes, dt);
+    this.gather(dt);
     this.crowd(dt);
     const site = this.near();
     if (site?.id !== this.last) {
@@ -204,7 +315,8 @@ export class CoreShift {
       return;
     this.work = 0;
     const id = site.id;
-    if (source(id)) {
+    if (id === "wood" || id === "coal") return;
+    if (id === "scrap") {
       if (this.bag[id] < this.capacity && this.sourcePiles[id] > 0) {
         this.sourcePiles[id]--;
         this.bag[id]++;
@@ -252,15 +364,7 @@ export class CoreShift {
   }
   protected extraWork(_id: Place) {}
   serve() {
-    if (
-      !this.done &&
-      !this.lost &&
-      this.fixed &&
-      this.fuelled &&
-      this.queue > 0 &&
-      this.passengers.some((p) => p.state === "wait") &&
-      this.heat >= 10
-    ) {
+    if (!this.done && !this.lost && this.admission.ready) {
       const p = this.passengers.find((p) => p.state === "wait")!;
       p.state = "leave";
       this.fly("coin", p.x, p.y - 24, this.x, this.y - 32);

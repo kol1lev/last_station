@@ -1,3 +1,4 @@
+import { toolPrice, type HarvestResource } from "./harvest.ts";
 import { bill, units, type MoneyCost, type Construction } from "./physical.ts";
 import { CoreShift, sites, source, type Place, type Source } from "./core.ts";
 import { B } from "./balance.ts";
@@ -85,6 +86,10 @@ export class Shift extends CoreShift {
   }
 
   protected price(key: string): MoneyCost | undefined {
+    if (key === "axe" || key === "pick") {
+      const lv = this.toolLevels[key === "axe" ? "wood" : "coal"];
+      if (lv < 3) return bill(toolPrice[lv]);
+    }
     if (key === "pack") return bill(8);
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
   }
@@ -181,6 +186,27 @@ export class Shift extends CoreShift {
   }
   override actions(id?: Place) {
     let a: { key: string; label: string }[] = [];
+    if (id === "wood" && this.toolLevels.wood < 3)
+      a.push({
+        key: "axe",
+        label:
+          "Топоры " +
+          (this.toolLevels.wood + 1) +
+          " · " +
+          toolPrice[this.toolLevels.wood] +
+          " жет.",
+      });
+    if (id === "coal" && this.toolLevels.coal < 3)
+      a.push({
+        key: "pick",
+        label:
+          "Кирки " +
+          (this.toolLevels.coal + 1) +
+          " · " +
+          toolPrice[this.toolLevels.coal] +
+          " жет.",
+      });
+
     if (id === "hall" && this.pack < 2)
       a.push({ key: "pack", label: "Рюкзак +2 · 8 жет." });
     if (this.phase >= 2) {
@@ -224,6 +250,17 @@ export class Shift extends CoreShift {
     this.performPurchase(key);
   }
   protected performPurchase(key: string) {
+    if (key === "axe" || key === "pick") {
+      const k: HarvestResource = key === "axe" ? "wood" : "coal";
+      this.toolLevels[k] = Math.min(3, this.toolLevels[k] + 1);
+      this.say(
+        (k === "wood" ? "Топоры" : "Кирки") +
+          ": " +
+          this.toolLevels[k] +
+          " · больше целей!",
+      );
+      return;
+    }
     if (key === "pack") {
       this.pack++;
       this.say("Новый рюкзак · вместимость " + this.capacity);
@@ -283,16 +320,30 @@ export class Shift extends CoreShift {
     this.supplyOrder(dt);
     if (this.phase === 1) return;
     for (let w of this.crew)
-      stepWorker(w, dt, (u) => {
-        if (u.job === "porter") {
-          this.stock[u.cargo] += 2;
-          this.fly(u.cargo, u.x, u.y - 20, u.x + 15, u.y + 8);
-        } else if (u.job === "stoker") {
-          this.fly("coal", u.x, u.y - 22, 433, 266);
-          this.heat = Math.min(100, this.heat + 25);
-          this.fuelled = true;
-        } else if (u.job === "cook") this.serve();
-        else this.stock.scrap += 2;
-      });
+      stepWorker(
+        w,
+        dt,
+        (u) => {
+          if (u.job === "porter") {
+            this.stock[u.cargo] += u.load;
+            this.fly(u.cargo, u.x, u.y - 20, u.x + 15, u.y + 8);
+          } else if (u.job === "stoker") {
+            if (u.load <= 0) return;
+            this.fly("coal", u.x, u.y - 22, 433, 266);
+            this.heat = Math.min(100, this.heat + 12.5 * u.load);
+            this.fuelled = true;
+          } else if (u.job === "cook") this.serve();
+          else this.stock.scrap += u.load;
+        },
+        (u) => {
+          if (u.cargo === "wood" || u.cargo === "coal") {
+            // Crews use standard hand tools and draw from the same regenerating nodes.
+            return this.gatherAt(u.x, u.y, u.cargo, 2, 65);
+          }
+          const n = Math.min(this.sourcePiles.scrap, 2);
+          this.sourcePiles.scrap -= n;
+          return n;
+        },
+      );
   }
 }

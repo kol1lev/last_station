@@ -15,6 +15,7 @@ export type Worker = {
   trips: number;
   wait: number;
   cargo: Source;
+  load: number;
 };
 export const at = (id: Place): Site => sites.find((p) => p.id === id)!;
 export function hire(job: Job): Worker {
@@ -27,12 +28,14 @@ export function hire(job: Job): Worker {
     trips: 0,
     wait: 1,
     cargo: "coal",
+    load: 0,
   };
 }
 export function stepWorker(
   w: Worker,
   dt: number,
   deliver: (w: Worker) => void,
+  collect?: (w: Worker) => number,
 ) {
   if (w.wait > 0) {
     w.wait -= dt;
@@ -63,10 +66,16 @@ export function stepWorker(
   w.y = ty;
   w.wait = 1.15;
   if (!w.returning) {
-    if (w.job === "porter") w.cargo = away as Source;
     if (w.job === "cook") deliver(w);
+    else {
+      w.cargo = away as Source;
+      w.load = collect?.(w) ?? 2;
+    }
   } else {
-    if (w.job !== "cook") deliver(w);
+    if (w.job !== "cook") {
+      deliver(w);
+      w.load = 0;
+    }
     w.trips++;
   }
   w.returning = !w.returning;

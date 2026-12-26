@@ -7,6 +7,12 @@ import type { Job } from "./crew";
 import { B } from "./balance";
 
 const ART = {
+  fir: [67, 92, 0x427968],
+  spruce: [67, 92, 0x4c897e],
+  stump: [38, 29, 0xb48055],
+  shale: [60, 42, 0x445c70],
+  slate: [60, 42, 0x587489],
+  "shale-chips": [42, 21, 0x718999],
   yard: [960, 540, 0xdce9e1],
   "water-tower": [90, 132, 0xbd7753],
   "platform-bench": [76, 47, 0x926f51],
@@ -35,6 +41,37 @@ const ART = {
 } as const;
 type ArtKey = keyof typeof ART;
 type Point = { x: number; y: number };
+type Ore = "wood" | "coal";
+type NodeView = {
+  id: number;
+  resource: Ore;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  regrow: number;
+};
+type StrikeView = {
+  seq: number;
+  age: number;
+  node: number;
+  x: number;
+  y: number;
+  resource: Ore;
+  actorX?: number;
+  actorY?: number;
+};
+type Extract = {
+  nodes?: NodeView[];
+  strikes?: StrikeView[];
+  toolLevels?: Record<Ore, number>;
+  admission?: {
+    ready: boolean;
+    reason: "cold" | "empty" | "ready" | "repair";
+    queue: number;
+    slots: number;
+  };
+};
 type BattleView = {
   monsters: Array<Point & { id: number; hp: number; maxHp: number }>;
   walls: number;
@@ -72,6 +109,11 @@ const jobColor: Record<Job, number> = {
 export class Diorama {
   readonly actor: Phaser.GameObjects.Container;
   private readonly keeper: Phaser.GameObjects.Image;
+  private readonly resources = new Map<number, Phaser.GameObjects.Image>();
+  private readonly closeProps: Phaser.GameObjects.Image[] = [];
+  private readonly chips: Phaser.GameObjects.Graphics;
+  private readonly gear: Phaser.GameObjects.Graphics;
+  private readonly signs: Phaser.GameObjects.Graphics;
   private readonly places: SiteView[] = [];
   private readonly guests: Phaser.GameObjects.Image[] = [];
   private readonly helpers: Phaser.GameObjects.Image[] = [];
@@ -134,12 +176,15 @@ export class Diorama {
       ["platform-bench", 536, 388, 0.43],
       ["baggage", 260, 388, 0.44],
     ] as const)
-      this.image(name, x, y, size).setDepth(y - 1);
+      this.closeProps.push(this.image(name, x, y, size).setDepth(y - 1));
     this.image("yard", 0, 0, 1).setOrigin(0).setDepth(-30);
     this.floor = scene.add.graphics().setDepth(-3);
     this.detail = scene.add.graphics().setDepth(650);
     this.sourceStacks = scene.add.graphics().setDepth(615);
     this.weather = scene.add.graphics().setDepth(780);
+    this.chips = scene.add.graphics().setDepth(818);
+    this.gear = scene.add.graphics().setDepth(819);
+    this.signs = scene.add.graphics().setDepth(635);
 
     for (let i = 0; i < 2; i++) {
       this.coaches.push(
@@ -209,12 +254,12 @@ export class Diorama {
       this.helpers.push(helper);
     }
 
-    this.keeper = this.image("keeper", 0, 0, 0.79);
+    this.keeper = this.image("keeper", 0, 0, 1.18);
     this.handCargo = scene.add.graphics();
     // Removing this image from the main display list is handled by Container.
     this.actor = scene.add
       .container(350, 320, [this.keeper, this.handCargo])
-      .setDepth(210);
+      .setDepth(800);
     this.reward = scene.add
       .text(0, 0, "", {
         fontFamily: "system-ui, sans-serif",
@@ -341,12 +386,17 @@ export class Diorama {
     const available = new Set(m.visible().map((s) => s.id));
     this.floor.clear();
     this.detail.clear();
+    this.chips.clear();
+    this.gear.clear();
+    this.signs.clear();
     this.sourceStacks.clear();
     this.goalArrow.clear();
     this.goalTag.setVisible(false);
     this.orderTag.setVisible(false);
     this.weather.clear();
 
+    const extract = m as Shift & Extract;
+    if (extract.nodes?.length) this.resourceTerrain();
     const departing = battle?.departure ?? -1;
     const trainTravel =
       departing < 0 ? 0 : clamp((departing - 0.22) / 0.78) * 520;
@@ -361,6 +411,13 @@ export class Diorama {
     for (const view of this.places) {
       const { site, label, image } = view;
       const shown = available.has(site.id);
+      // The old lumber and mine delivery racks are replaced by individual living nodes.
+      if ((site.id === "wood" || site.id === "coal") && extract.nodes?.length) {
+        image.setVisible(false);
+        label.setVisible(false);
+        this.piles.get(site.id)?.clear();
+        continue;
+      }
       // A distant locked depot is visible from the start as inert scenery.
       const lockedDepot = !shown && site.id === "train";
       const dormant =
@@ -402,15 +459,8 @@ export class Diorama {
             true,
           );
       }
-      label.setVisible(
-        shown &&
-          (active === site.id ||
-            site.id === objective ||
-            Math.hypot(m.x - site.x, m.y - site.y) < 99),
-      );
-      const labelColor = active === site.id ? "#925831" : "#2b4c5d";
-      if (label.style.backgroundColor !== labelColor)
-        label.setBackgroundColor(labelColor);
+      label.setVisible(false);
+      this.fadeBehindKeeper(image, m.x, m.y);
       const x = site.x,
         y = site.y;
       if (site.id === "stove") {
@@ -438,7 +488,7 @@ export class Diorama {
         image
           .setPosition(x + travel, y - 20 + travel * 0.041)
           .setDepth(y + travel * 0.041);
-        if (dep >= 0) label.setVisible(dep < 0.35);
+        if (dep >= 0) label.setVisible(false);
         else if (battle) {
           for (let part = 0; part < 5; part++) {
             const px = x - 18 + part * 9;
@@ -481,16 +531,12 @@ export class Diorama {
           n = order?.progress ?? m.stoveBuild.wood + m.stoveBuild.scrap,
           k = clamp(n / Math.max(1, total));
         this.dockMeter(x, y + 8, k);
-        if (order && (selected || m.zoneSelection?.site === site.id)) {
-          this.orderTag.setVisible(true).setPosition(x, y + 31);
-          const msg = order.label + " · " + n + "/" + total;
+        if (selected || isObjective) {
+          this.orderTag.setVisible(true).setPosition(x + 14, y + 9);
+          const msg = n + "/" + total;
           if (this.orderTag.text !== msg) this.orderTag.setText(msg);
         }
-        if (isStove && !order && (selected || isObjective)) {
-          const msg = "Печь  " + n + "/3";
-          if (label.text !== msg) label.setText(msg);
-        }
-      } else if (label.text !== site.name) label.setText(site.name);
+      }
       if (source(site.id)) {
         // Do not paint fake goods into the rack: each individual piece
         // corresponds to the source simulation and can be carried away.
@@ -541,15 +587,401 @@ export class Diorama {
         .strokeEllipse(dest.x, dest.y, 25 + 5 * Math.sin(t * 3), 12);
     }
 
+    for (const prop of this.closeProps) this.fadeBehindKeeper(prop, m.x, m.y);
+    this.renderNodes(m, extract);
     this.renderQueue(m, battle);
     this.renderHelpers(m);
     this.renderBattle(battle, t);
     this.renderPlayer(m, moving);
+    this.renderTools(m, extract);
     this.renderFeedback(m);
     this.renderWeather(m);
     this.renderTransfers(m);
     this.purchasePads(m);
     this.wayfinder(m, objective);
+  }
+
+  /** Natural terrain stays below canopies. Author the footprints around the two
+   * extraction sites once per frame with no random calls or changing silhouettes. */
+  private resourceTerrain() {
+    const g = this.floor;
+    const island = (
+      cx: number,
+      cy: number,
+      rx: number,
+      ry: number,
+      base: number,
+      edge: number,
+    ) => {
+      const angles = [
+        1, 0.9, 1.02, 0.93, 0.97, 0.88, 1.06, 0.91, 0.96, 0.89, 1.07, 0.97,
+        1.02, 0.92, 1.05, 0.94,
+      ];
+      const contour = (r: number, dy: number) =>
+        angles.map(
+          (v, i) =>
+            new Phaser.Math.Vector2(
+              cx + Math.cos((i * Math.PI) / 8) * rx * r * v,
+              cy + Math.sin((i * Math.PI) / 8) * ry * r * v + dy,
+            ),
+        );
+      g.fillStyle(0x8aa3a8, 0.16)
+        .fillPoints(contour(1.01, 3.5), true)
+        .fillStyle(edge, 1)
+        .fillPoints(contour(1, 0), true)
+        .fillStyle(base, 1)
+        .fillPoints(contour(0.91, -0.2), true);
+      for (let i = 0; i < 39; i++) {
+        const a = i * 2.39996,
+          f = Math.sqrt((i + 0.25) / 40) * 0.87,
+          x = cx + Math.cos(a) * rx * f,
+          y = cy + Math.sin(a) * ry * f;
+        if (base === 0xadc6ae) {
+          g.lineStyle(1.3, i % 3 === 0 ? 0x728e77 : 0x879f83, 0.69)
+            .lineBetween(x - 1.5, y + 1, x - 3.5, y - 2)
+            .lineBetween(x - 1, y + 1, x + 0.4, y - 2.5);
+          if (i % 3 === 0)
+            g.fillStyle(0xe5efdc, 0.78).fillEllipse(x + 2, y + 1, 8, 2.6);
+        } else {
+          g.fillStyle(i % 4 === 0 ? 0x637e87 : 0x90a7ad, 0.7).fillTriangle(
+            x - 2.8,
+            y,
+            x + 0.6,
+            y - 2.2,
+            x + 4.2,
+            y + 0.3,
+          );
+          if (i % 4 === 0)
+            g.lineStyle(0.8, 0xe3eded, 0.7).lineBetween(
+              x - 2.9,
+              y,
+              x + 0.6,
+              y - 2.2,
+            );
+        }
+      }
+    };
+    island(353, 460, 117, 52, 0xadc6ae, 0xccdfca);
+    island(188, 210, 93, 64, 0xb0c0c3, 0xd1e1e1);
+  }
+
+  private fadeBehindKeeper(
+    im: Phaser.GameObjects.Image,
+    px: number,
+    py: number,
+  ) {
+    if (!im.visible) return;
+    const h = im.displayHeight,
+      w = im.displayWidth;
+    // Only fade when the foreground silhouette touches the avatar's head/body.
+    const occludes =
+      im.y > py + 3 &&
+      im.y - h * 0.84 < py - 13 &&
+      Math.abs(im.x - px) < w * 0.39 + 5;
+    im.setAlpha(occludes ? 0.43 : 1);
+  }
+  private renderNodes(m: Shift, v: Extract) {
+    const nodes = v.nodes ?? [],
+      strikes = v.strikes ?? [];
+    for (const node of nodes) {
+      const wood = node.resource === "wood",
+        dead = node.hp <= 0;
+      const k: ArtKey = wood
+        ? dead
+          ? "stump"
+          : node.id % 2
+            ? "spruce"
+            : "fir"
+        : dead
+          ? "shale-chips"
+          : node.id % 2
+            ? "slate"
+            : "shale";
+      let im = this.resources.get(node.id);
+      if (!im) {
+        im = this.image(k, node.x, node.y, 1);
+        this.resources.set(node.id, im);
+      }
+      const salt = (node.id * 43 + 7) % 11,
+        sc = dead
+          ? wood
+            ? 0.83
+            : 0.84
+          : wood
+            ? 0.57 + salt * 0.012
+            : 0.66 + salt * 0.016;
+      const last = [...strikes].reverse().find((e) => e.node === node.id);
+      const dt = last ? m.age - last.age : 5;
+      const kick =
+        dt >= 0 && dt < 0.39 ? Math.exp(-dt * 9) * Math.sin(dt * 37 + 0.33) : 0;
+      const life = node.hp / Math.max(1, node.maxHp);
+      const regen = dead ? 1 : 1 - 0.045 * (1 - life);
+      const shrink = regen * (1 - Math.abs(kick) * 0.085);
+      if (im.texture.key !== tex(k)) im.setTexture(this.ensureTexture(k));
+      im.setDisplaySize(
+        ART[k][0] * sc * (1 + Math.abs(kick) * 0.035),
+        ART[k][1] * sc * shrink,
+      )
+        .setAngle(kick * (wood ? 8 : 4.2) * (node.x >= m.x ? 1 : -1))
+        .setPosition(node.x + (wood ? 0 : kick * 1.4), node.y)
+        .setDepth(node.y - 0.5)
+        .setVisible(true);
+      this.fadeBehindKeeper(im, m.x, m.y);
+      const near = Math.hypot(m.x - node.x, m.y - node.y);
+      if (!dead && life < 1 && near < 75) {
+        // Discrete damage notches replace floating text.
+        const w = 14,
+          x = node.x - w / 2,
+          y = node.y + 2;
+        this.floor
+          .fillStyle(0x264858, 0.79)
+          .fillRoundedRect(x - 1, y - 1, w + 2, 3.3, 1.6);
+        for (let i = 0; i < node.hp; i++)
+          this.floor
+            .fillStyle(wood ? 0xffbe74 : 0xa5d6e5, 1)
+            .fillRoundedRect(
+              x + (i * w) / node.maxHp,
+              y,
+              w / node.maxHp - 0.6,
+              1.6,
+              0.7,
+            );
+      }
+      if (dead && node.regrow > 0 && node.regrow < 2.1) {
+        const a = 1 - node.regrow / 2.1;
+        this.floor
+          .lineStyle(0.7, wood ? 0x72a374 : 0x78a8b7, 0.45)
+          .strokeEllipse(node.x, node.y, 13 + a * 7, 5 + a * 3);
+      }
+    }
+    for (const e of strikes) {
+      const age = m.age - e.age;
+      if (age < 0 || age > 0.43) continue;
+      const t = age / 0.43,
+        wood = e.resource === "wood",
+        salt = e.seq * 1.56;
+      const x = e.x,
+        y = e.y - (wood ? 15 : 10),
+        g = this.chips;
+      for (let k = 0; k < 6; k++) {
+        const th = (k * Math.PI) / 3 + salt,
+          dist = 6 + t * (16 + (k % 3) * 4),
+          px = x + Math.cos(th) * dist,
+          py =
+            y +
+            Math.sin(th) * dist * 0.42 -
+            18 * Math.sin(t * Math.PI) +
+            t * t * 4;
+        g.fillStyle(
+          k % 2 ? (wood ? 0xffcf86 : 0xc2e4e4) : wood ? 0xcb9053 : 0x7293a4,
+          1 - t,
+        ).fillTriangle(px - 1.5, py, px + 1.4, py - 1.6, px + 2.3, py + 1.1);
+      }
+      if (t < 0.33) {
+        g.lineStyle(1.2, 0xffefab, 1 - t * 3)
+          .beginPath()
+          .moveTo(x - 4, y + 1)
+          .lineTo(x - 1, y - 0.6)
+          .lineTo(x + 0.1, y - 5)
+          .lineTo(x + 1.4, y - 0.5)
+          .lineTo(x + 5, y)
+          .strokePath();
+      }
+    }
+  }
+  private badge(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    c: number,
+    r: number,
+  ) {
+    g.fillStyle(0x335560, 0.27)
+      .fillEllipse(x + 0.5, y + 1.4, r * 2.14, r * 2.1)
+      .fillStyle(0xe6ecdb, 1)
+      .fillCircle(x, y, r)
+      .fillStyle(c, 1)
+      .fillCircle(x, y, r - 1.25);
+  }
+  /** Draw a designed hand tool around its grip. The split blade silhouette reads at mobile scale. */
+  private tool(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    a: number,
+    kind: Ore,
+    sz: number,
+    gold: boolean,
+  ) {
+    const cs = Math.cos(a) * sz,
+      sn = Math.sin(a) * sz;
+    const pt = (u: number, v: number) =>
+      new Phaser.Math.Vector2(x + cs * u - sn * v, y + sn * u + cs * v);
+    const face = (c: number, ps: number[][]) =>
+      g.fillStyle(c, 1).fillPoints(
+        ps.map(([u, v]) => pt(u, v)),
+        true,
+      );
+    face(0x3b453e, [
+      [-3, -3],
+      [1, -4],
+      [16, -3],
+      [17, 0.3],
+      [0.5, 1.4],
+      [-3.4, 0.6],
+    ]);
+    face(gold ? 0xe8a342 : 0xc18751, [
+      [-4, -2],
+      [0.8, -3],
+      [16, -2.6],
+      [16, -0.8],
+      [0.6, 0.1],
+      [-4, 0.1],
+    ]);
+    face(0x875b3d, [
+      [-4, -2],
+      [-0.5, -2.4],
+      [-0.5, 0.7],
+      [-4, 0.8],
+    ]);
+    if (kind === "wood") {
+      face(0x2e4c59, [
+        [12, -6],
+        [16, -7],
+        [19, -3],
+        [20, 0],
+        [24, 4],
+        [23.5, 9],
+        [18, 12],
+        [14, 8],
+        [15, 3],
+        [12, 0],
+      ]);
+      face(gold ? 0xffcb58 : 0x7cb8bf, [
+        [12.8, -5],
+        [15.6, -6],
+        [18, -3],
+        [18.5, -0.2],
+        [23, 4.4],
+        [22.4, 7.2],
+        [17.7, 8.5],
+        [15.5, 5.8],
+        [16, 2.4],
+        [13.3, -0.5],
+      ]);
+      face(gold ? 0xffe8a1 : 0xe2f5ec, [
+        [15.5, 5.8],
+        [18.7, 7.6],
+        [23, 4.4],
+        [23.1, 7.8],
+        [18, 10.5],
+        [15, 8.6],
+      ]);
+    } else {
+      face(0x28485b, [
+        [11, -6],
+        [16, -10],
+        [24, -13],
+        [20, -7],
+        [16.5, -4],
+        [18, 0.2],
+        [19, 6],
+        [18, 12],
+        [15, 15],
+        [15, 7],
+        [13, 2.4],
+        [12, -1.5],
+      ]);
+      face(gold ? 0xffcf6d : 0x99c8cf, [
+        [12, -5.7],
+        [16, -8.6],
+        [23, -12],
+        [19.3, -7.1],
+        [15, -4.5],
+        [17.1, -0.3],
+        [18.2, 6],
+        [16.4, 11],
+        [16.1, 6.4],
+        [13.7, 1],
+        [12, -1.6],
+      ]);
+      face(0xe7eee1, [
+        [16, -8.6],
+        [23, -12],
+        [19.3, -7.1],
+        [18.9, -8],
+      ]);
+    }
+    const r = pt(14, -2);
+    g.fillStyle(gold ? 0xad7329 : 0x546971, 1).fillCircle(r.x, r.y, 1.15 * sz);
+  }
+  private renderTools(m: Shift, v: Extract) {
+    const nodes = v.nodes ?? [],
+      strikes = v.strikes ?? [],
+      levels = v.toolLevels ?? { wood: 0, coal: 0 };
+    const g = this.gear,
+      t = m.age;
+    for (const kind of ["wood", "coal"] as const) {
+      const n = Math.min(3, levels[kind] ?? 0);
+      if (n) {
+        const r = kind === "wood" ? 29 : 36,
+          speed = kind === "wood" ? 3.8 : -3.3;
+        for (let i = 0; i < n; i++) {
+          const a =
+            t * speed + (i * Math.PI * 2) / n + (kind === "wood" ? 0 : 1.6);
+          const x = m.x + Math.cos(a) * r,
+            y = m.y - 9 + Math.sin(a) * r * 0.54;
+          for (let j = 1; j <= 5; j++) {
+            const b = a - Math.sign(speed) * (j - 1) * 0.063,
+              c = b - Math.sign(speed) * 0.063;
+            g.lineStyle(
+              1.6,
+              kind === "wood" ? 0xffc472 : 0xb1edf0,
+              0.55 * (1 - j / 6),
+            ).lineBetween(
+              m.x + Math.cos(b) * r,
+              m.y - 9 + Math.sin(b) * r * 0.54,
+              m.x + Math.cos(c) * r,
+              m.y - 9 + Math.sin(c) * r * 0.54,
+            );
+          }
+          this.tool(g, x, y, a + Math.sign(speed) * 0.74, kind, 0.77, true);
+        }
+      }
+    }
+    const hit = [...strikes]
+      .reverse()
+      .find(
+        (e) =>
+          t - e.age < 0.58 &&
+          t >= e.age &&
+          !(levels[e.resource] ?? 0) &&
+          Math.hypot((e.actorX ?? m.x) - m.x, (e.actorY ?? m.y) - m.y) < 22,
+      );
+    const next = nodes
+      .filter((q) => q.hp > 0 && !levels[q.resource])
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y),
+      )[0];
+    const near =
+      next &&
+      Math.hypot(next.x - m.x, next.y - m.y) < 52 &&
+      m.bag[next.resource] < m.capacityFor(next.resource);
+    const node = hit ?? (near ? next : undefined);
+    if (!node) return;
+    const left = node.x < m.x ? -1 : 1,
+      hx = m.x + left * 10,
+      hy = m.y - 25;
+    const angle = Math.atan2(node.y - 14 - hy, node.x - hx);
+    const dt = hit ? t - hit.age : 1,
+      chop =
+        dt < 0.14
+          ? 1 - dt / 0.14
+          : dt < 0.48
+            ? -0.72 * Math.sin(((dt - 0.14) * Math.PI) / 0.34)
+            : -0.55;
+    this.tool(g, hx, hy, angle + left * chop, node.resource, 1.04, false);
   }
 
   private pad(
@@ -664,9 +1096,9 @@ export class Diorama {
         flight = Math.sin(Math.PI * t) * 15;
       const x = Phaser.Math.Linear(e.fromX, e.toX, f),
         y = Phaser.Math.Linear(e.fromY, e.toY, f);
-      this.detail.fillStyle(0x456979, 0.15).fillEllipse(x, y + 4, 10, 3.5);
+      this.chips.fillStyle(0x456979, 0.15).fillEllipse(x, y + 4, 10, 3.5);
       this.item(
-        this.detail,
+        this.chips,
         x,
         y - flight,
         e.resource,
@@ -706,12 +1138,24 @@ export class Diorama {
         inside || selected ? 0xffcf71 : 0x66bc93,
         inside || selected,
       );
-      const g = this.floor;
-      g.fillStyle(0x1c745d, 0.92)
-        .fillCircle(x, y, 5)
-        .lineStyle(1.4, 0xfaf1bd, 0.98)
-        .lineBetween(x - 2.5, y, x + 2.5, y)
-        .lineBetween(x, y - 2.5, x, y + 2.5);
+      const g = this.signs;
+      if (p.key === "axe" || p.key === "pick") {
+        this.badge(g, x, y - 1, 0x28665d, 8.5);
+        this.tool(
+          g,
+          x - 2,
+          y + 2,
+          -0.63,
+          p.key === "axe" ? "wood" : "coal",
+          0.34,
+          true,
+        );
+      } else
+        g.fillStyle(0x1c745d, 0.92)
+          .fillCircle(x, y, 5)
+          .lineStyle(1.4, 0xfaf1bd, 0.98)
+          .lineBetween(x - 2.5, y, x + 2.5, y)
+          .lineBetween(x, y - 2.5, x, y + 2.5);
       const order = m.construction.find(
         (o) => o.key === p.key && o.site === p.site,
       );
@@ -727,10 +1171,10 @@ export class Diorama {
         const st = sites.find((s) => s.id === p.site)!,
           dir = p.x < st.x ? -1 : 1;
         tag.setPosition(x + dir * 11, y + 15);
-        const price = p.label.match(/\d+\s*(?:жет\.?|монет|₽)/i)?.[0];
+        const price = p.label.match(/(\d+)\s*(?:жет\.?|монет|₽)/i)?.[1];
         const msg = order
           ? order.progress + " / " + order.total
-          : (price ?? p.label.slice(0, 17));
+          : (price ?? "");
         if (tag.text !== msg) tag.setText(msg);
       }
     }
@@ -772,15 +1216,19 @@ export class Diorama {
     const cam = this.scene.cameras.main,
       view = cam.worldView;
     if (!m.near() && !view.contains(to.x, to.y) && d > 90) {
-      this.goalTag.setVisible(true).setPosition(wx + nx * 5, wy + 8);
-      if (this.goalTag.text !== to.name) this.goalTag.setText(to.name);
+      if (id === "wood" || id === "coal") {
+        const g = this.goalArrow;
+        this.badge(g, wx + nx * 13, wy + ny * 13, 0x486c72, 7);
+        this.tool(g, wx + nx * 13 - 2, wy + ny * 13 + 2, -0.63, id, 0.28, true);
+      }
     }
   }
   private renderPlayer(m: Shift, moving: boolean) {
     const dx = m.x - this.previousPosition.x;
     if (moving && Math.abs(dx) > 0.025) this.facingLeft = dx < 0;
     this.previousPosition = { x: m.x, y: m.y };
-    this.actor.setPosition(m.x, m.y).setDepth(m.y + 3);
+    // Player and carried stack stay in front even inside a tall canopy or roof.
+    this.actor.setPosition(m.x, m.y).setDepth(800);
     const step = moving ? Math.sin(m.age * 13) : Math.sin(m.age * 2) * 0.13;
     this.keeper
       .setFlipX(this.facingLeft)
@@ -800,10 +1248,10 @@ export class Diorama {
           side = this.facingLeft ? 1 : -1;
         this.item(
           g,
-          side * (9 + col * 5),
-          -21 - row * 3.7 - Math.abs(step) * 2 + col,
+          side * (15 + col * 5),
+          -28 - row * 4.4 - Math.abs(step) * 2 + col,
           k,
-          0.7,
+          0.88,
         );
       }
   }
@@ -852,15 +1300,71 @@ export class Diorama {
         .setDepth(y + 1)
         .setAngle(Math.sin(m.age * 2 + i) * 0.9);
     }
+    // A semaphore attached to the entrance explains availability without covering
+    // the queue or the player's face. Shape is redundant with colour for accessibility.
+    const admission = (m as Shift & Extract).admission;
+    const near = Math.hypot(m.x - hall.x, m.y - hall.y) < 154;
+    const sx = hall.x + 39,
+      sy = hall.y - 9,
+      ready = admission?.ready ?? false;
     this.queueLabel
-      .setVisible(
-        !evacuating &&
-          m.queue > 0 &&
-          Math.hypot(m.x - hall.x, m.y - hall.y) < 110,
-      )
-      .setPosition(hall.x + 35, hall.y + 18);
-    const text = "Очередь: " + m.queue;
-    if (text !== this.queueLabel.text) this.queueLabel.setText(text);
+      .setVisible(!evacuating && near)
+      .setPosition(sx + 12, sy - 6);
+    if (!evacuating) {
+      const g = this.signs,
+        c = ready
+          ? 0x16825f
+          : admission?.reason === "empty"
+            ? 0x6c8392
+            : 0xbe6148;
+      g.lineStyle(2.8, 0x38606b, 1).lineBetween(sx, sy + 3, sx, sy + 11);
+      this.badge(g, sx, sy, c, 10);
+      if (ready) {
+        g.lineStyle(2.1, 0xf4ffe3)
+          .beginPath()
+          .moveTo(sx - 4, sy)
+          .lineTo(sx - 1.4, sy + 3)
+          .lineTo(sx + 4.2, sy - 3.1)
+          .strokePath();
+        for (let q = 0; q < 2; q++) {
+          const yy = hall.y + 9 + q * 6;
+          g.lineStyle(1.5, 0x55bf81, 0.8)
+            .beginPath()
+            .moveTo(hall.x - 4, yy + 1.8)
+            .lineTo(hall.x, yy - 1)
+            .lineTo(hall.x + 4, yy + 1.8)
+            .strokePath();
+        }
+      } else if (admission?.reason === "cold") {
+        for (let i = 0; i < 6; i++) {
+          const th = (i * Math.PI) / 3,
+            x1 = sx + Math.cos(th) * 5.5,
+            y1 = sy + Math.sin(th) * 5.5;
+          g.lineStyle(1.1, 0xf4ffff).lineBetween(sx, sy, x1, y1);
+          const bx = sx + Math.cos(th) * 3,
+            by = sy + Math.sin(th) * 3;
+          g.lineBetween(
+            bx,
+            by,
+            bx + Math.cos(th - 0.65) * 2.5,
+            by + Math.sin(th - 0.65) * 2.5,
+          );
+        }
+      } else if (admission?.reason === "repair") {
+        g.lineStyle(2.1, 0xfff0ce)
+          .lineBetween(sx - 3.3, sy + 4, sx + 2.0, sy - 2.8)
+          .lineBetween(sx - 0.6, sy - 4, sx + 4.2, sy - 0.6);
+      } else {
+        g.lineStyle(1.6, 0xf0f7ee)
+          .strokeCircle(sx, sy, 4.6)
+          .lineBetween(sx, sy, sx, sy - 2.7)
+          .lineBetween(sx, sy, sx + 2.5, sy + 1.1);
+      }
+      const n = String(
+        ready ? (admission?.slots ?? 0) : (admission?.queue ?? m.queue),
+      );
+      if (this.queueLabel.text !== n) this.queueLabel.setText(n);
+    }
   }
 
   private renderHelpers(m: Shift) {
@@ -884,7 +1388,7 @@ export class Diorama {
       this.detail
         .fillStyle(color, 1)
         .fillRoundedRect(worker.x - 4, worker.y - 50, 8, 6, 2);
-      if (worker.returning && worker.job !== "cook") {
+      if (worker.returning && worker.job !== "cook" && worker.load > 0) {
         const k =
           worker.job === "porter"
             ? worker.cargo
@@ -1037,11 +1541,9 @@ export class Diorama {
     if (m.noticeId !== this.lastNotice) {
       this.lastNotice = m.noticeId;
       let label = "";
-      if (m.notice.startsWith("+")) label = m.notice;
-      else if (m.notice.includes("Пассажир")) label = "+6 жетонов";
-      else if (m.notice.includes("разгорелся")) label = "+18 тепла";
-      else if (m.notice.includes("Печь починена")) label = "Печь починена!";
-      else if (m.notice.includes("смену!")) label = "Новый помощник";
+      // Most feedback is already physical (flight, cut, impact). Keep only money.
+      if (/пассажир/i.test(m.notice) && /\+?6|жетон/i.test(m.notice))
+        label = "+6";
       if (label) {
         this.rewardText = label;
         this.rewardStart = m.age;

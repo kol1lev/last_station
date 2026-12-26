@@ -28,7 +28,8 @@
       <section id="hud" aria-label="Игровой интерфейс">
         <div class="mission">
           <div class="chapter" id="chapter">СЕВЕРНАЯ ЛИНИЯ</div>
-          <h1 id="goal">Почини печь</h1>
+          <h1 id="goal" class="sr-only">Почини печь</h1>
+          <div id="taskDisplay" aria-hidden="true"></div>
           <button id="route" title="Необязательная помощь с маршрутом">
             Цель
           </button>
@@ -48,19 +49,22 @@
           </div>
           <div class="inventory">
             <div title="Доски">
-              <i class="icon logs"></i><span id="wood">0</span>
+              <i class="icon logs"></i><span id="wood">0</span
+              ><small id="axeLevel" title="Уровень топоров" hidden></small>
             </div>
             <div title="Металл">
               <i class="icon metal"></i><span id="scrap">0</span>
             </div>
             <div title="Уголь">
-              <i class="icon coal"></i><span id="coal">0</span>
+              <i class="icon coal"></i><span id="coal">0</span
+              ><small id="pickLevel" title="Уровень кирок" hidden></small>
             </div>
             <div id="guestCount" title="Согрето пассажиров">
               <i class="icon guest"></i><span>0</span>
             </div>
           </div>
           <small id="stock" hidden></small>
+          <div id="admitBadge" aria-label="Приём пассажиров"></div>
         </div>
         <output id="readout" class="sr-only"></output>
         <div id="dispatch" hidden></div>
@@ -76,7 +80,7 @@
               stroke-linecap="round"
               stroke-linejoin="round"
             /></svg
-          ><span>Карта</span>
+          ><span class="sr-only">Карта</span>
         </summary>
         <nav id="stops" aria-label="Маршрут по станции"></nav>
       </details>
@@ -85,8 +89,8 @@
         <div id="actions"></div>
       </div>
       <div id="controlTip">
-        <span class="desktop-tip">WASD / стрелки · подойди к площадке</span
-        ><span class="touch-tip">Коснись поля и тяни палец, чтобы идти</span>
+        <span class="desktop-tip">WASD · подойди к дереву</span
+        ><span class="touch-tip">Удерживай и тяни палец</span>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
