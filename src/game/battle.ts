@@ -176,10 +176,10 @@ export class Battle {
     }
     if (k === "wall") {
       this.walls++;
-      this.integrity = Math.min(this.maxHP, this.integrity + 35);
+      this.integrity = Math.min(this.maxHP, this.integrity + 28);
     } else if (k === "gate") {
       this.gates++;
-      this.integrity = Math.min(this.maxHP, this.integrity + 20);
+      this.integrity = Math.min(this.maxHP, this.integrity + 15);
     } else if (k === "tower") this.towers++;
     else if (k === "guard") this.guards++;
     else if (k === "patch")
@@ -204,7 +204,7 @@ export class Battle {
     // station a genuine local risk. Other attackers keep short compact approaches.
     const districtApproach:Partial<Record<FortId,{x:number;y:number}>>={
       "fort-10":{x:980,y:1180},"fort-15":{x:1700,y:1230},
-      "fort-9":{x:1960,y:970},"fort-16":{x:610,y:575},"fort-17":{x:850,y:450},
+      "fort-16":{x:610,y:575},"fort-17":{x:850,y:450},
     };
     const {x,y}=districtApproach[f.id]??{x:f.x+(f.axis==="y"?offset:0),y:f.y+(f.axis==="x"?offset:0)};
     let hp = 16 + this.wave * 4;

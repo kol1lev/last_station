@@ -41,7 +41,8 @@ export const sites: Site[] = [
   { id: "workshop", name: "Мастерская", ...POINTS.workshop },
   { id: "store", name: "Склад", ...POINTS.store },
   { id: "canteen", name: "Столовая", ...POINTS.canteen },
-  { id: "defense", name: "Штаб", ...POINTS.defense },
+  // Internal legacy key for automatic platform maintenance; never a visible site.
+  { id: "defense", name: "Приёмный перрон", ...POINTS.defense },
   { id: "train", name: "Депо", ...POINTS.train },
   { id: "siding", name: "Разъезд", ...POINTS.siding },
   { id: "yardCart", name: "Дрезина", ...POINTS.yardCart },

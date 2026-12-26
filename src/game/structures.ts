@@ -3,7 +3,7 @@ import { insideFort } from "./perimeter.ts";
 export const STRUCTURES={
  hall:{maxHp:68,radius:38},stove:{maxHp:48,radius:30},
  workshop:{maxHp:58,radius:33},store:{maxHp:54,radius:33},
- canteen:{maxHp:50,radius:32},defense:{maxHp:62,radius:33},
+ canteen:{maxHp:50,radius:32},
  siding:{maxHp:42,radius:30},yardCart:{maxHp:44,radius:30},
 } as const;
 export type StructureId=keyof typeof STRUCTURES;

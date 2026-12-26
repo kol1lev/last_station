@@ -16,6 +16,7 @@ export class Shift extends CoreShift {
   bottomless = false;
   sword = 0;
   cookCart=false;
+  stokerBoost=false;
   construction: Construction[] = [];
   zoneSelection?: { site: Place; key: string };
   private buildClock = 0;
@@ -23,6 +24,7 @@ export class Shift extends CoreShift {
   private heldPad?: string;
   private padClock = 0;
   private padLatched = false;
+  private padCompleted = false;
   get pads() {
     const out: {
       site: Place;
@@ -120,31 +122,40 @@ export class Shift extends CoreShift {
     return this.padLatched&&this.heldPad===site+":"+key;
   }
   resetUpgradeHold(){
-    const p=this.upgradePadAt();
-    // An already completed upgrade must not silently re-buy after pause.
-    if(p&&this.upgradeReady(p.site,p.key)&&!this.orderAt(p.site,p.key))return;
-    this.padClock=0;this.padLatched=false;
+    const p=this.purchasePadAt();
+    // A completed purchase must not silently repeat after pause on the same tile.
+    if(p&&this.heldPad===p.site+":"+p.key&&this.padLatched&&this.padCompleted)return;
+    this.padClock=0;this.padLatched=false;this.padCompleted=false;
   }
   private visitPad(dt:number,moving=false) {
-    const p=this.pads.find(p=>Math.hypot(p.x-this.x,p.y-this.y)<p.radius);
-    if(!p){this.heldPad=undefined;this.padClock=0;this.padLatched=false;return;}
-    const identity=p.site+":"+p.key,upgrade=isUpgrade(p.key);
-    if(this.heldPad!==identity){this.heldPad=identity;this.padClock=0;this.padLatched=false;}
-    if(upgrade&&moving){this.resetUpgradeHold();return;}
-    if(this.padLatched)return;
-    this.padClock+=dt;
-    if(this.padClock>=(upgrade?B.upgradeHoldSec:.48)){
-      // Internal activation only occurs after the uninterrupted dwell.
-      this.padLatched=true;
-      this.beginPurchase(p.key);
+    const p=this.purchasePadAt();
+    if(!p){
+      this.heldPad=undefined;this.padClock=0;this.padLatched=false;this.padCompleted=false;return;
     }
+    const identity=p.site+":"+p.key,upgrade=isUpgrade(p.key);
+    if(this.heldPad!==identity){
+      this.heldPad=identity;this.padClock=0;this.padLatched=false;this.padCompleted=false;
+    }
+    if(upgrade&&moving){this.resetUpgradeHold();return;}
+    if(this.padCompleted)return;
+    if(this.padLatched&&this.orderAt(p.site,p.key))return;
+    this.padClock=Math.min(upgrade?B.upgradeHoldSec:.48,this.padClock+dt);
+    if(this.padClock<(upgrade?B.upgradeHoldSec:.48))return;
+    // The tile selected here is the same tile used by action display and
+    // material/coin transfer. Never latch a request that did not start.
+    const priced=!!this.price(p.key);
+    this.padLatched=this.beginPurchase(p.key,p.site);
+    if(this.padLatched&&!priced)this.padCompleted=true;
   }
-  restoreUpgradeLatch(held:unknown,latched:unknown){
-    const p=this.upgradePadAt();
-    // Pending orders always need a fresh hold after reload. A completed
-    // purchase retains its latch so remaining on the pad is not a second buy.
-    if(p&&held===p.site+":"+p.key&&latched===true&&!this.orderAt(p.site,p.key)){
-      this.heldPad=String(held);this.padLatched=true;this.padClock=0;
+  restoreUpgradeLatch(held:unknown,latched:unknown,completed?:unknown){
+    const p=this.purchasePadAt();
+    // Retain a completed visit across reload (legacy files had only latch).
+    // Pending upgrades still require a fresh intentional hold.
+    const legacyCompleted=completed===undefined&&p&&(
+      p.key==="pack"?this.pack>0:p.key==="axe"?this.toolLevels.wood>0:
+      p.key==="pick"?this.toolLevels.coal>0:p.key==="sword"?this.sword>0:false);
+    if(p&&held===p.site+":"+p.key&&latched===true&&(completed===true||legacyCompleted)&&!this.orderAt(p.site,p.key)){
+      this.heldPad=String(held);this.padLatched=true;this.padCompleted=true;this.padClock=0;
     }
   }
   costFor(key: string) {
@@ -158,6 +169,7 @@ export class Shift extends CoreShift {
     }
     if (key === "pack") return bill(B.packPrice);
     if (key === "bottomless") return bill(B.bottomlessPrice);
+    if(key==="stokerBoost"&&this.phase===3&&!this.stokerBoost&&this.crew.some(w=>w.job==="stoker"))return bill(B.stokerBoostPrice);
     if(key==="cookCart"&&this.phase===3&&!this.cookCart&&this.crew.some(w=>w.job==="cook"))return bill(B.cookCartPrice);
     if (key === "sword" && this.sword < 3) return bill([24,45,80][this.sword]);
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
@@ -177,18 +189,27 @@ export class Shift extends CoreShift {
     this.stock[k] -= b;
     return a + b;
   }
-  /** Service and purchase proximity are independent: a distant shop pad cannot serve passengers. */
-  upgradePadAt() {return this.pads.find(p=>isUpgrade(p.key)&&Math.hypot(p.x-this.x,p.y-this.y)<p.radius);}
+  /** The exact rendered purchase square is a distinct interaction area.
+   * Using service proximity here would select another nearby site, latch
+   * without an order, and keep a stationary player stuck forever. */
+  purchasePadAt(){
+    return this.pads.filter(p=>{
+      const dx=Math.abs(p.x-this.x),dy=Math.abs(p.y-this.y),r=p.radius;
+      return isUpgrade(p.key)?dx/(r*1.28)+dy/(r*.7)<=1.015:Math.hypot(dx,dy)<=r;
+    }).sort((a,b)=>Math.hypot(a.x-this.x,a.y-this.y)-Math.hypot(b.x-this.x,b.y-this.y)||
+      Number(isUpgrade(b.key))-Number(isUpgrade(a.key))||a.site.localeCompare(b.site))[0];
+  }
+  upgradePadAt() {const p=this.purchasePadAt();return p&&isUpgrade(p.key)?p:undefined;}
   purchaseSite(){
-    const p=this.upgradePadAt();
-    return p ? sites.find(s=>s.id===p.site) : this.near();
+    const p=this.purchasePadAt();
+    return p?sites.find(s=>s.id===p.site):this.near();
   }
   actionsForPlayer(){
-    const p=this.upgradePadAt(),s=this.near();
-    return p?this.actions(p.site).filter(a=>a.key===p.key):this.actions(s?.id).filter(a=>!isUpgrade(a.key));
+    const p=this.purchasePadAt(),s=this.purchaseSite();
+    return p&&isUpgrade(p.key)?this.actions(p.site).filter(a=>a.key===p.key):this.actions(s?.id).filter(a=>!isUpgrade(a.key));
   }
   private supplyOrder(dt: number) {
-    const upgrade=this.upgradePadAt(),site=this.near();
+    const pad=this.purchasePadAt(),upgrade=pad&&isUpgrade(pad.key)?pad:undefined,site=this.purchaseSite();
     // Unfinished upgrades never draw a single coin outside their own pad.
     const eligible=(v:Construction)=>v.playerApproved!==false && (v.key!=="mechanic"||this.phase>=3) && (isUpgrade(v.key)
       ? !!upgrade && v.site===upgrade.site && v.key===upgrade.key && this.upgradeReady(v.site,v.key)
@@ -211,7 +232,7 @@ export class Shift extends CoreShift {
       if (n === 0) continue;
       c.remaining[k] -= n;
       c.progress += n;
-      const destination=upgrade??site!;
+      const destination=pad??site!;
       this.fly(k === "coins" ? "coin" : k,this.x,this.y-25,destination.x,destination.y);
       this.completeOrder(c);
       break;
@@ -220,6 +241,7 @@ export class Shift extends CoreShift {
   protected completeOrder(c:Construction) {
     if(units(c.remaining)!==0 || !this.construction.includes(c))return false;
     this.construction=this.construction.filter(v=>v!==c);
+    if(this.heldPad===c.site+":"+c.key&&this.padLatched)this.padCompleted=true;
     if(this.zoneSelection?.site===c.site&&this.zoneSelection.key===c.key)this.zoneSelection=undefined;
     this.performPurchase(c.key,c.site);
     return true;
@@ -292,6 +314,8 @@ export class Shift extends CoreShift {
       a.push({ key: "pack", label: "Рюкзак +2 · "+B.packPrice+" жет." });
     if (id === "store" && this.pack >= 2 && !this.bottomless)
       a.push({ key: "bottomless", label: "Бездонный рюкзак · "+B.bottomlessPrice+" жет." });
+    if(this.phase===3&&id==="stove"&&!this.stokerBoost&&this.crew.some(w=>w.job==="stoker"))
+      a.push({key:"stokerBoost",label:"Ускорение кочегара · "+B.stokerBoostPrice+" жет."});
     if(this.phase===3&&id==="canteen"&&!this.cookCart&&this.crew.some(w=>w.job==="cook"))
       a.push({key:"cookCart",label:"Тележка повара · "+B.cookCartPrice+" жет."});
     if (this.phase >= 2 && id === "workshop" && this.sword < 3)
@@ -317,21 +341,21 @@ export class Shift extends CoreShift {
       // An early click cannot bypass the hold. A deliberate click after
       // completion can start a new hold for the next level.
       if(this.upgradeReady(p.site,key)&&!this.orderAt(p.site,key)){
-        this.padLatched=false;this.padClock=0;
+        this.padLatched=false;this.padCompleted=false;this.padClock=0;
       }
       return;
     }
     this.beginPurchase(key);
   }
-  private beginPurchase(key:string){
-    if(this.done||this.lost)return;
+  private beginPurchase(key:string,explicitSite?:Place):boolean{
+    if(this.done||this.lost)return false;
     const site=this.purchaseSite(), a=this.actionsForPlayer().find(v=>v.key===key);
-    if(!site||!a)return;
+    if(!site||!a||(explicitSite!==undefined&&site.id!==explicitSite))return false;
     const pending = this.orderAt(site.id, key);
     if (pending) {
       pending.playerApproved=true;
       this.zoneSelection = { site: site.id, key };
-      return;
+      return true;
     }
     const cost = this.price(key);
     if (cost) {
@@ -347,11 +371,19 @@ export class Shift extends CoreShift {
       this.construction.push(c);
       this.zoneSelection = { site: site.id, key };
       this.say("Площадка: стой рядом, чтобы вкладывать ресурсы.");
-      return;
+      return true;
     }
-    this.performPurchase(key,site.id);
+    this.performPurchase(key,site.id);return true;
   }
   protected performPurchase(key: string, _site?: Place) {
+    if(key==="stokerBoost"){
+      if(this.phase===3&&!this.stokerBoost&&this.crew.some(w=>w.job==="stoker")){
+        // Existing cargo and destination remain untouched; extra capacity
+        // becomes useful only when the next real load is collected.
+        this.stokerBoost=true;this.say("Кочегар · скорость и груз");
+      }
+      return;
+    }
     if(key==="cookCart"){
       const worker=this.crew.find(w=>w.job==="cook");
       if(this.phase===3&&!this.cookCart&&worker){
@@ -437,10 +469,14 @@ export class Shift extends CoreShift {
   /** A stoker fetches real coal from storage first, or mines it when storage
    * is empty. Every carried unit is burnt only when a full heat unit fits. */
   private stepStoker(w:Worker,dt:number){
+    const boost=this.phase===3&&this.stokerBoost;
+    const speed=boost?B.stokerBoostSpeed:B.stokerSpeed;
+    const carry=boost?B.stokerBoostCarry:B.stokerCarry;
+    const mineCarry=boost?B.stokerBoostMineCarry:B.stokerMineCarry;
     if(w.wait>0){w.wait=Math.max(0,w.wait-dt);return;}
     if(w.returning||w.load>0){
       w.returning=true;
-      if(!walkWorker(w,POINTS.stove.x+10,POINTS.stove.y+10,dt,B.stokerSpeed))return;
+      if(!walkWorker(w,POINTS.stove.x+10,POINTS.stove.y+10,dt,speed))return;
       if(w.load<=0){w.returning=false;w.fuelSource=undefined;w.fuelFromStock=undefined;w.trips++;w.wait=.25;return;}
       const cap=w.fuelFromStock===false?B.stokerMineHeat:100;
       const n=Math.max(0,Math.min(B.fuelBatch,w.load,Math.floor((cap-this.heat)/B.coalHeat)));
@@ -453,13 +489,13 @@ export class Shift extends CoreShift {
     }
     w.fuelSource??=this.stock.coal>0?"store":"coal";
     const target=POINTS[w.fuelSource];
-    if(!walkWorker(w,target.x+10,target.y+10,dt,B.stokerSpeed))return;
+    if(!walkWorker(w,target.x+10,target.y+10,dt,speed))return;
     if(w.fuelSource==="store"){
-      const n=Math.min(B.stokerCarry,this.stock.coal);
+      const n=Math.min(carry,this.stock.coal);
       if(!n){w.fuelSource="coal";return;}
       this.stock.coal-=n;w.load=n;w.fuelFromStock=true;
       this.fly("coal",POINTS.store.x,POINTS.store.y-16,w.x,w.y-20,Math.min(n,4));
-    }else {w.fuelFromStock=false;w.load=this.gatherAt(w.x,w.y,"coal",B.stokerMineCarry,86,false);}
+    }else {w.fuelFromStock=false;w.load=this.gatherAt(w.x,w.y,"coal",mineCarry,86,false);}
     if(w.load>0){w.cargo="coal";w.returning=true;w.fuelSource=undefined;w.wait=.35;}
     else w.wait=.45;
   }
@@ -494,11 +530,12 @@ export class Shift extends CoreShift {
   protected stepMechanic(_w:Worker,_dt:number){}
   protected automatedWorkFactor(_w:Worker){return 1;}
   override tick(dt: number, dx: number, dy: number) {
+    const x0=this.x,y0=this.y;
     if(this.near()?.id!=="store")this.unloadBatch=undefined;
     super.tick(dt, dx, dy);
     if (this.lost || this.done) return;
     dt = Math.min(0.08, dt);
-    this.visitPad(dt,Math.hypot(dx,dy)>.05);
+    this.visitPad(dt,Math.hypot(this.x-x0,this.y-y0)>dt*5);
     this.supplyOrder(dt);
     if (this.phase === 1) return;
     for (let w of this.crew) {

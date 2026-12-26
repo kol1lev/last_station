@@ -105,6 +105,65 @@ def terrain():
   edge=hull([p for n in ns for p in corners(n,19)])
   assert all(contains(inner,p) for n in ns for p in corners(n,0)),k
   all_biomes[k]=(inner,edge)
+ def union_polygons(polys):
+  """Exact external edge union for simple convex polygons, no raster mask seams."""
+  from math import atan2
+  def sub(a,b):return a[0]-b[0],a[1]-b[1]
+  def det(a,b):return a[0]*b[1]-a[1]*b[0]
+  def dot(a,b):return a[0]*b[0]+a[1]*b[1]
+  edges=[(a,b)for p in polys for a,b in zip(p,p[1:]+p[:1])]
+  kept=set()
+  for a,b in edges:
+   v=sub(b,a);vv=dot(v,v)
+   if vv<1e-10:continue
+   cuts=[0.,1.]
+   for c,d in edges:
+    u=sub(d,c);w=sub(c,a);den=det(v,u)
+    if abs(den)>1e-9:
+     t=det(w,u)/den;q=det(w,v)/den
+     if -1e-8<=t<=1+1e-8 and -1e-8<=q<=1+1e-8:cuts.append(max(0,min(1,t)))
+    elif abs(det(w,v))<1e-7:
+     for q in [c,d]:
+      t=dot(sub(q,a),v)/vv
+      if 0<t<1:cuts.append(t)
+   cuts=sorted(set(round(t,10)for t in cuts))
+   for lo,hi in zip(cuts,cuts[1:]):
+    if hi-lo<1e-8:continue
+    t=(lo+hi)*.5;scale=.005/sqrt(vv)
+    # Every input is CCW. A probe just to the right is outside that polygon;
+    # if another polygon covers it this segment is internal to the union.
+    outside=(a[0]+t*v[0]+v[1]*scale,a[1]+t*v[1]-v[0]*scale)
+    if any(contains(p,outside)for p in polys):continue
+    p=tuple(round(a[i]+lo*v[i],4)for i in (0,1));q=tuple(round(a[i]+hi*v[i],4)for i in (0,1))
+    if p!=q:kept.add((p,q))
+  loops=[]
+  while kept:
+   a,b=min(kept);kept.remove((a,b));loop=[a,b]
+   while loop[-1]!=a:
+    q=loop[-1];candidates=[x for p,x in kept if p==q]
+    if not candidates:raise RuntimeError('open union boundary '+str(q))
+    v=sub(q,loop[-2])
+    # At a shared point choose the clockwise-most path to trace outer edges.
+    n=min(candidates,key=lambda x:atan2(det(v,sub(x,q)),dot(v,sub(x,q))))
+    kept.remove((q,n));loop.append(n)
+   loop.pop()
+   if len(loop)>=3:
+    area=sum(det(p,q)for p,q in zip(loop,loop[1:]+loop[:1]))*.5
+    if abs(area)>1e-4:loops.append(loop)
+  return loops
+ def point_inside(poly,p):
+  # General nonconvex polygon, only used by merged contours.
+  hit=False
+  for a,b in zip(poly,poly[1:]+poly[:1]):
+   if (a[1]>p[1])!=(b[1]>p[1]):
+    if p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]:hit=not hit
+  return hit
+ def union_fill(polys,c,kind):
+  loops=union_polygons(polys)
+  # One path is an actual exterior boundary union, with even-odd hole handling.
+  d=' '.join('M'+' L'.join(f'{x:.2f},{y:.2f}' for x,y in loop)+'Z'for loop in loops)
+  path(d,c,f'fill-rule="evenodd" data-biome-layer="{kind}"')
+  return loops
  def safe(x,y):
   # Margin keeps painted background trees, stakes and rocks out of live plots.
   return not any(any(contains(edge,(x+dx,y+dy)) for dx in [-18,0,18] for dy in [-18,0,18]) for _,edge in all_biomes.values())
@@ -130,10 +189,8 @@ def terrain():
   line(f'M{x-10} {y}l10 -5 -3 -6 12 -8','#85b9cc',1.2,'opacity=".45"')
  # Each irregular source field contains its actual runtime nodes, even
  # after a later relocation for clearance. Snow edging stays outside the hull.
- def biome(resource,cx,cy,base,edge,hulls):
+ def biome(resource,cx,cy,base,edge,hulls,prior):
   inner,outer=hulls
-  poly([(x,y+9) for x,y in outer],'#9bbdc3')
-  poly(outer,edge);poly(inner,base)
   loX,hiX=min(x for x,y in inner),max(x for x,y in inner)
   loY,hiY=min(y for x,y in inner),max(y for x,y in inner)
   centerX=(loX+hiX)/2;centerY=(loY+hiY)/2
@@ -141,7 +198,7 @@ def terrain():
   for i in range(145):
    a2=i*2.39996;f=sqrt((i+.25)/145)*.97
    x=centerX+cos(a2)*rx*f;y=centerY+sin(a2)*ry*f
-   if not contains(inner,(x,y)):continue
+   if not contains(inner,(x,y)) or any(contains(p,(x,y)) for p in prior):continue
    if resource=='wood':
     line(f'M{x-3} {y+1}l-2 -4 m3 4 l4 -5','#7a9d77',1.6,'opacity=".73"')
     if i%4==0:ell(x+3,y+2,8,2.5,'#e6efe1',.68)
@@ -151,57 +208,156 @@ def terrain():
    else:
     poly([(x-5,y),(x+1,y-3.5),(x+4,y),(x+1,y+2)],'#8aabb4' if i%3 else '#738f9f')
     if i%3==0:line(f'M{x-5} {y}l6 -3.5','#d6e6e5',1.2)
- for (resource,cx,cy),hulls in all_biomes.items():
+ # All snow shadows, snow rims and ground surfaces are true unions.
+ # No field draws an edging over an adjacent field of the same resource.
+ resource_groups={k:[(z,h)for z,h in all_biomes.items()if z[0]==k]for k in ('wood','coal','scrap')}
+ merged_outer={}
+ for resource,items in resource_groups.items():
   base,edge={'wood':('#aac6a7','#d1e4c9'),'coal':('#aebfc6','#d4e6e3'),'scrap':('#c4cdcf','#e5ece8')}[resource]
-  biome(resource,cx,cy,base,edge,hulls)
- new_paths=[
- 'M300 500 Q370 584 418 679 Q480 745 600 880',
- 'M300 500 Q303 409 360 354 Q394 316 430 250',
- 'M430 865 Q452 989 500 1070 Q562 1160 620 1190',
- 'M370 1230 Q435 1245 490 1250 Q534 1220 620 1190',
- 'M820 1190 Q940 1330 1090 1396 Q1240 1460 1440 1420',
- 'M1440 1420 Q1670 1460 1730 1220 Q1820 1180 2080 1320',
- 'M2080 1320 Q2260 1240 2250 1080 Q2180 998 1978 1021',
- 'M1850 640 Q1982 634 2114 729 Q2244 819 2070 940',
- 'M1850 640 Q1800 575 1620 530'
- ]
- outer_paths=[
- 'M405 190 Q382 285 410 350 Q313 412 270 526 Q277 588 260 640 Q291 720 434 776 Q555 870 665 795',
- 'M665 795 Q576 890 480 950 Q586 1040 732 1017 Q907 1062 1250 825',
- 'M1250 825 Q1340 915 1390 980 Q1541 1012 1638 781 Q1645 703 1450 695',
- 'M1280 290 Q1392 340 1474 532 Q1531 626 1450 695'
- ]
- paths=[
- 'M707 770 Q701 669 717 614 L720 452 Q726 380 720 322 Q711 250 715 181',
- 'M475 445 Q518 421 704 450 Q810 441 855 410 Q921 429 1010 445',
- 'M720 452 Q805 441 855 410 Q823 371 804 353 Q765 329 720 322',
- 'M475 445 Q400 420 350 328 Q286 255 210 220',
- 'M430 180 Q476 244 534 269 Q622 313 720 322',
- 'M720 322 Q864 281 1015 245 Q1060 213 1080 160',
- 'M475 445 Q443 540 465 665 Q504 731 635 757 Q719 784 790 772 Q986 767 1050 695',
- 'M1010 445 Q1171 487 1250 565 Q1200 644 1050 695',
- 'M1010 445 Q1058 341 1015 245',
- 'M735 451 Q805 481 889 558 Q990 625 1050 695'
- ]
- d='M720 322 Q691 392 648 437 Q582 471 566 531 Q554 596 465 665'
- # Compound widening layers are composed at every intersection before the
- # next narrower stroke. All routes share the same world pattern origin.
- import re
- def worldpath(d,dx,dy):
-  # Every route in this function uses absolute M / L / Q coordinates.
-  coords=iter([dx,dy]*len(d))
-  return re.sub(r'-?\d+(?:\.\d+)?',lambda m:str(float(m.group(0))+next(coords)),d)
+  union_fill([[(x,y+9)for x,y in h[1]]for _,h in items],'#9bbdc3',resource+'-shadow')
+  merged_outer[resource]=union_fill([h[1]for _,h in items],edge,resource+'-outer')
+  union_fill([h[0]for _,h in items],base,resource+'-inner')
+  prior=[]
+  for (_,cx,cy),h in items:
+   biome(resource,cx,cy,base,edge,h,prior);prior.append(h[0])
+ # Visibility routing around every outer resource hull and its grounding shadow.
+ # Buffer is a conservative square expansion: road outer radius + 4px clear
+ # snow margin, plus 2px used by the tiny corner rounding / serialization.
+ from heapq import heappush,heappop
+ from functools import lru_cache
+ from math import hypot
+ def dist(a,b):return hypot(a[0]-b[0],a[1]-b[1])
+ def strict_inside(poly,p):
+  return all(cross(poly[i-1],poly[i],p)>1e-5 for i in range(len(poly)))
+ def obstacle_set(w,extra=2):
+  pad=w*.5+5+4+extra
+  return [hull([(x+dx,y+dy+shift)for x,y in outer for dx in [-pad,pad]for dy in [-pad,pad]for shift in (0,9)])
+          for _,outer in all_biomes.values()]
+ def point_clear(p,obs):return not any(strict_inside(q,p)for q in obs)
+ def segment_clear(a,b,obs):
+  # Cyrus-Beck interval clipping against convex CCW obstacles. Open interior
+  # only: touching a buffered corner is allowed because real pavement is inset.
+  ax,ay=a;bx,by=b
+  for p in obs:
+   if max(ax,bx)<min(x for x,y in p) or min(ax,bx)>max(x for x,y in p) or max(ay,by)<min(y for x,y in p) or min(ay,by)>max(y for x,y in p):continue
+   lo,hi=0.,1.
+   for x,y in zip(p,p[1:]+p[:1]):
+    va=cross(x,y,a)-.0001;vb=cross(x,y,b)-.0001;delta=vb-va
+    if abs(delta)<1e-10:
+     if va<=0:lo,hi=1.,0.;break
+    elif delta>0:lo=max(lo,-va/delta)
+    else:hi=min(hi,-va/delta)
+    if lo>=hi-1e-8:break
+   if lo<hi-1e-8:return False
+  return True
+ @lru_cache(None)
+ def routing_data(w):
+  obs=obstacle_set(w)
+  loops=union_polygons(obs)
+  verts=sorted(set(p for loop in loops for p in loop if point_clear(p,obs)))
+  @lru_cache(None)
+  def clear(a,b):return segment_clear(a,b,obs)
+  return obs,loops,verts,clear
+ def closest_on(a,b,p):
+  v=(b[0]-a[0],b[1]-a[1]);vv=v[0]**2+v[1]**2
+  if vv<1e-9:return a
+  t=max(0,min(1,((p[0]-a[0])*v[0]+(p[1]-a[1])*v[1])/vv))
+  return tuple(round(a[i]+t*v[i],4)for i in (0,1))
+ def boundary_candidates(target,origin,w):
+  obs,loops,verts,clear=routing_data(w)
+  # The connected expanded obstacle surrounding this resource point.
+  relevant=[q for q in loops if point_inside(q,target)]
+  if not relevant:relevant=loops
+  cand=set()
+  for loop in relevant:
+   for a,b in zip(loop,loop[1:]+loop[:1]):
+    cand.add(a);cand.add(closest_on(a,b,origin));cand.add(closest_on(a,b,target))
+  # Prefer a boundary of the requested field itself, not a distant lobe
+  # accidentally connected only by the invisible clearance buffers.
+  ks=list(all_biomes)
+  key=next((k for k in ks if (k[1],k[2])==target),None)
+  if key is not None:
+   own=obs[ks.index(key)]
+   for a,b in zip(own,own[1:]+own[:1]):
+    cand.add(a);cand.add(closest_on(a,b,origin));cand.add(closest_on(a,b,target))
+   specific=[p for p in cand if point_clear(p,obs) and min(dist(p,closest_on(a,b,p))for a,b in zip(own,own[1:]+own[:1]))<.01]
+   if specific:cand=set(specific)
+  cand=[p for p in cand if point_clear(p,obs)]
+  return sorted(cand,key=lambda p:dist(p,origin)+.35*dist(p,target))
+ def snap_anchor(p,w):
+  obs,loops,verts,clear=routing_data(w)
+  if point_clear(p,obs):return p
+  choices=boundary_candidates(p,p,w)
+  if not choices:raise RuntimeError('No visible approach to '+str(p))
+  return min(choices,key=lambda q:dist(p,q))
+ def find_route(start,end,w,target_resource=False):
+  obs,loops,verts,clear=routing_data(w)
+  a=snap_anchor(start,w)
+  # Resource centres are never themselves paved. Reach their enclosing union
+  # at its nearest clear edge, choosing the shortest compatible approach.
+  goals=set(boundary_candidates(end,a,w)[:12]) if target_resource and not point_clear(end,obs) else {snap_anchor(end,w)}
+  if not goals:raise RuntimeError('no route goals '+str(end))
+  direct=[p for p in goals if clear(a,p)]
+  if direct:
+   return [a,min(direct,key=lambda q:dist(a,q)+(.25*dist(q,end)if target_resource else 0))]
+  points=sorted(set(verts+[a]+list(goals)));cost={a:0.};prev={};queue=[(0.,a)];done=set();best=None
+  while queue:
+   g,p=heappop(queue)
+   if p in done:continue
+   done.add(p)
+   if p in goals:
+    best=p;break
+   for q in points:
+    if q==p or q in done:continue
+    ng=g+dist(p,q)
+    if ng>=cost.get(q,1e99)-1e-7 or not clear(p,q):continue
+    cost[q]=ng;prev[q]=p;heappush(queue,(ng,q))
+  if best is None:raise RuntimeError(f'No physical route from {start} to {end}, width {w}')
+  out=[best]
+  while out[-1]!=a:out.append(prev[out[-1]])
+  return out[::-1]
+ def chain(w,*targets):
+  """A real branch path, resource targets only at final destination."""
+  path=[]
+  for i,(a,b) in enumerate(zip(targets,targets[1:])):
+   p=find_route(a,b,w,target_resource=(i==len(targets)-2 and b in resource_targets))
+   if path and p[0]!=path[-1]:raise RuntimeError(f'route branch discontinuity {a}')
+   path+=p if not path else p[1:]
+  return path
+ resource_targets={(cx,cy)for _,cx,cy in groups}
+ # Shared road branch anchors always resolve to a single point.
+ cross_width=24;service_width=20;outer_width=16
+ west=(1080,778);east=(1470,778);hall=(1260,692);workshop=(1005,1035)
+ store=(1590,1065);canteen=(1555,615)
+ spine=chain(cross_width,hall,(1260,865),(1260,1095))
+ quarry=find_route(west,(860,815),cross_width,True)[::-1]
+ cross_lane=quarry+chain(cross_width,west,(1260,820),(1395,780),east)[1:]
+ # Two central branches, all outer areas served by simple edge approaches.
+ workshop_lane=chain(service_width,west,workshop)
+ nw=chain(outer_width,west,(970,550),(750,590),(300,500))
+ junction=snap_anchor((820,1040),outer_width)
+ west_woods=chain(outer_width,workshop,junction,(370,1230))
+ wood1=chain(outer_width,junction,(820,1190))
+ store_lane=chain(service_width,east,store,(1730,1220))
+ canteen_lane=chain(service_width,east,canteen,(1620,530))
+ mine_lane=chain(outer_width,canteen,(1850,640))
+ paths=[(cross_width,spine),(cross_width,cross_lane),(service_width,workshop_lane),
+        (outer_width,nw),(outer_width,west_woods),(outer_width,wood1),
+        (service_width,store_lane),(service_width,canteen_lane),(outer_width,mine_lane)]
+ def path_string(points,w):
+  # Assert all true segments against actual outer-radius + 4px margin, then
+  # emit rounded joins. Our planner used an extra 2px of buffer.
+  obs=obstacle_set(w,0)
+  assert all(segment_clear(a,b,obs)for a,b in zip(points,points[1:])),(w,points)
+  return 'M'+' L'.join(f'{x:.2f} {y:.2f}'for x,y in points)
+ # One central spine, one cross, and purposeful tree branches.
  groups={}
- def road(d,w,dx=0,dy=0):
-  groups.setdefault(w,[]).append(worldpath(d,dx,dy))
- for d0 in new_paths:road(d0,20)
- # Accepted passengers use this visible passage from hall to the north platform.
- road('M1260 692 Q1300 730 1354 730 Q1373 730 1373 714 Q1383 708 1383 688 L1383 632 L1383 564 Q1383 544 1368 537',22)
- # The westward quarry move has a continuous connector to the main service route.
- road('M1015 815 Q944 799 860 815',25)
- for d0 in outer_paths:road(d0,19,340,240)
- for i,d0 in enumerate(paths):road(d0,35 if i<2 else 25,540,370)
- road(d,24,540,370)
+ for w,points in paths:
+  compact=[p for i,p in enumerate(points)if i==0 or dist(p,points[i-1])>.05]
+  if len(compact)>1:groups.setdefault(w,[]).append(path_string(compact,w))
+ # Exact accepted-passenger route; resources are far outside this corridor.
+ passenger='M1260 692 Q1300 730 1354 730 Q1373 730 1373 714 Q1383 708 1383 688 L1383 632 L1383 564 Q1383 544 1368 537'
+ groups.setdefault(22,[]).append(passenger)
  # All outer borders first, then snow edging, then a unified stone surface.
  # A whole layer uses the same colour/pattern, and transparent highlights
  # are deliberately omitted: they would double up at a T or cross junction.
@@ -226,12 +382,17 @@ def terrain():
    poly([(x+t-3,y+5),(x+t-3,y-11),(x+t,y-13),(x+t+3,y-10),(x+t+3,y+5)],'#b69a76')
    line(f'M{x+t-2} {y-10}l4 -2','#f2f6ec',2)
  a.append('<g transform="translate(200 130)">')
+ # Start at x=970 world, beyond the NW quarry's eastern rim (x947);
+ # the 30px-wide ballast retains clearance while the platform starts at x971.
+ railStart=430
+ railRun=1700-railStart
  for yy in [50,91]:
-  d=f'M390 {yy+450*.041:.1f}L1700 {yy+1760*.041:.1f}';line(d,'#95b2b7',30);line(d,'#819ca1',24);line(d,'#90aaae',18)
-  for i in range(33,143):
+  y0=yy+(railStart+60)*.041
+  d=f'M{railStart} {y0:.1f}L1700 {yy+1760*.041:.1f}';line(d,'#95b2b7',30);line(d,'#819ca1',24);line(d,'#90aaae',18)
+  for i in range(36,143):
    x=i*12;y=yy+(x+60)*.041;poly([(x-4,y-12),(x+1,y-12),(x+6,y+12),(x+1,y+12)],'#607e88')
   for v in [-7.8,7.8]:
-   line(f'M390 {yy+v+450*.041:.1f}l1310 {1310*.041:.2f}','#42616f',4.5);line(f'M390 {yy+v-1+450*.041:.1f}l1310 {1310*.041:.2f}','#e5eeeb',1.5)
+   line(f'M{railStart} {y0+v:.1f}l{railRun} {railRun*.041:.2f}','#42616f',4.5);line(f'M{railStart} {y0+v-1:.1f}l{railRun} {railRun*.041:.2f}','#e5eeeb',1.5)
  # Raised rail platform aligned to the restored train and its two coaches.
  A=[(431,112),(1147,142),(1249,182),(533,152)]
  poly(A,'#dba573');poly([A[3],A[2],(1249,195),(533,165)],'#99674e');poly([A[0],A[3],(533,165),(431,125)],'#af8362')
@@ -247,7 +408,7 @@ def terrain():
  for i in range(10):
   q=(i+.4)*pi/5;line(f'M{855+cos(q)*37:.1f} {404+sin(q)*17:.1f}L{855+cos(q)*68:.1f} {404+sin(q)*31:.1f}','#b89c7b',1.6)
  # Loading yard, useful foundations, and later unlocked building footprints.
- grounds=[(855,396,70,30),(720,305,107,40),(465,650,76,30),(1050,680,82,35),(1015,224,80,30),(1250,548,82,29)]
+ grounds=[(855,396,70,30),(720,305,107,40),(465,650,76,30),(1050,680,82,35),(1015,224,80,30)]
  for n,(x,y,w,d) in enumerate(grounds):
   tile(x,y,w,d,5,'#edf4e5','#819fa8');tile(x,y,w-4,d-1,2,'#bbcfc7' if n not in [0,1] else '#cdc6a9','#afc2ba')
   for i in range(1,7):
@@ -257,8 +418,8 @@ def terrain():
    xx=x+k*dx;yy=y+k*dy;line(f'M{xx} {yy-8}l{dx} {dy}','#837c70',4)
   for k in range(count):
    xx=x+k*dx;yy=y+k*dy;poly([(xx-3,yy),(xx-3,yy-17),(xx,yy-20),(xx+4,yy-17),(xx+4,yy)],'#999d8c');line(f'M{xx-2} {yy-16}l2 -2 2 .5','#f6fff5',2.5)
- fence(575,298,5,10,4.1);fence(856,300,6,10,3.1);fence(1065,414,6,10,4);fence(306,540,6,10,-4);fence(860,767,6,10,-4.1);fence(1162,531,6,9,3.1)
- for x,y in [(610,406),(828,420),(720+70,503),(656,525),(875,485),(612,613),(844,544),(603,315),(874,327),(1122,368),(1037,502),(890,651),(544,727),(397,641),(327,285),(511,267),(825,211),(1194,596),(1290,485)]:sign(x,y)
+ fence(575,298,5,10,4.1);fence(856,300,6,10,3.1);fence(1065,414,6,10,4);fence(306,540,6,10,-4);fence(860,767,6,10,-4.1)
+ for x,y in [(610,406),(828,420),(720+70,503),(656,525),(875,485),(612,613),(844,544),(603,315),(874,327),(1122,368),(1037,502),(890,651),(544,727),(397,641),(327,285),(511,267),(825,211)]:sign(x,y)
  # Peripheral landscape details will be drawn in world coordinates.
  for x,y in [(187,445),(269,531),(282,638),(376,794),(543,568),(610,477),(827,376),(857,531),(1080,628),(1287,680),(1321,464),(1027,318),(1190,253)]:
   poly([(x-11,y),(x-7,y-8),(x+4,y-10),(x+12,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-9,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')

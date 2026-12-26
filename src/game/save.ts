@@ -107,6 +107,7 @@ export function restore(text: string): AlphaShift | undefined {
     m.bag = cargo(v.bag);
     m.stock = cargo(v.stock);
     if (!Array.isArray(v.crew) || v.crew.length > 4) throw Error("crew");
+    m.stokerBoost=v.stokerBoost===true&&m.phase===3&&v.crew.some(w=>obj(w)&&w.job==="stoker");
     m.crew = v.crew.map((w) => {
       if (!obj(w) || !Object.hasOwn(roles, String(w.job))) throw Error("crew");
       let worker = hire(w.job as Job);
@@ -116,7 +117,7 @@ export function restore(text: string): AlphaShift | undefined {
       if (!["coal", "scrap", "wood"].includes(String(w.cargo)))
         throw Error("cargo");
       worker.cargo = w.cargo as typeof worker.cargo;
-      worker.load = finite(w.load, 0, worker.job==="stoker"?B.stokerCarry:2)
+      worker.load = finite(w.load, 0, worker.job==="stoker"?(m.stokerBoost?B.stokerBoostCarry:B.stokerCarry):2)
         ? Number(w.load)
         : worker.returning && worker.job !== "cook"
           ? 2
@@ -333,7 +334,19 @@ export function restore(text: string): AlphaShift | undefined {
       }
     }
     if (Array.isArray(v.construction)) {
+      let refundedHeadquarters=false;
       for (const c of v.construction.slice(0, 100)) {
+        // The obsolete building disappeared. Return its legitimately prepaid
+        // repair materials to shared storage once; retain platform repairs.
+        if(obj(c)&&c.site==="defense"&&c.key==="rebuild"){
+          const r=c.remaining;
+          if(!refundedHeadquarters&&m.phase===3&&c.total===3&&obj(r)&&r.coins===0&&
+             finite(r.wood,0,2)&&finite(r.scrap,0,1)&&Number.isInteger(r.wood)&&Number.isInteger(r.scrap)&&
+             c.progress===3-Number(r.wood)-Number(r.scrap)){
+            m.stock.wood+=2-Number(r.wood);m.stock.scrap+=1-Number(r.scrap);refundedHeadquarters=true;
+          }
+          continue;
+        }
         if(obj(c)&&c.site==="hall"&&(c.key==="pack"||c.key==="bottomless"))c.site="store";
         if(obj(c)&&c.site==="defense"&&["wall","gate","tower","guard"].includes(String(c.key))&&m.battle){
           const k=c.key as FortKind;
@@ -345,7 +358,7 @@ export function restore(text: string): AlphaShift | undefined {
           typeof c.key !== "string" ||
           typeof c.label !== "string" ||
           c.label.length > 100 ||
-          !(m.visible().some((s) => s.id === c.site)||(c.site==="store"&&(c.key==="pack"||c.key==="bottomless"))) ||
+          !(m.visible().some((s) => s.id === c.site)||(c.site==="store"&&(c.key==="pack"||c.key==="bottomless"))||(m.phase===3&&c.site==="defense"&&c.key==="patch")) ||
           !obj(c.remaining) ||
           !finite(c.progress, 0, 1000) ||
           !finite(c.total, 1, 1000)
@@ -404,11 +417,11 @@ export function restore(text: string): AlphaShift | undefined {
           progress: paid,
           total,
           remaining,
-          ...(typeof c.playerApproved==="boolean"?{playerApproved:c.playerApproved}:{}),
+          ...(site.id==="defense"&&c.key==="patch"?{playerApproved:false}:typeof c.playerApproved==="boolean"?{playerApproved:c.playerApproved}:{}),
         });
       }
     }
-    m.restoreUpgradeLatch(v.heldPad,v.padLatched);
+    m.restoreUpgradeLatch(v.heldPad,v.padLatched,v.padCompleted);
     if (typeof v.runId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(v.runId))
       m.runId = v.runId;
     m.say(

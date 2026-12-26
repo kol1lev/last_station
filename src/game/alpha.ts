@@ -46,7 +46,7 @@ export class AlphaShift extends Shift {
       return super
         .visible()
         .filter((s) => s.id !== "siding" && s.id !== "yardCart");
-    return sites;
+    return sites.filter(s=>s.id!=="defense");
   }
   override get goal(): string {
     let b = this.battle;
@@ -59,7 +59,7 @@ export class AlphaShift extends Shift {
     if (b.embarkable)
       return "Путь свободен: отправь эвакуационный поезд из депо.";
     if (!b.towers) return "Метель близко! Построй тепловую башню на участке периметра.";
-    if (b.integrity < 45) return "Перрон повреждён! Почини его у штаба.";
+    if (b.integrity < 45) return this.crew.some(w=>w.job==="mechanic")?"Перрон повреждён. Механик чинит его из запасов склада.":"Перрон повреждён. Найми механика в мастерской.";
     if (b.repair < trainParts.length)
       return "Восстанови «" + trainParts[b.repair] + "» в депо.";
     return "Депо готово. Удержи вокзал до отбоя последней метели.";
@@ -124,7 +124,7 @@ export class AlphaShift extends Shift {
     if (this.inspection && id === this.inspection)
       a.push({
         key: "inspect",
-        label: "Осмотреть линию · +2 металла, +12 щита",
+        label: "Осмотреть линию · +2 металла",
       });
     if(structureId(id) && (b.structureRepairable(id)||this.orderAt(id,"rebuild")))
       a.unshift({key:"rebuild",label:blueprints.rebuild.name+" · "+abbreviated(blueprints.rebuild)});
@@ -138,17 +138,9 @@ export class AlphaShift extends Shift {
         a.push({key,label:p.name+" · "+abbreviated(p)});
       }
     }
-    if (id === "defense") {
-      if(b.integrity<b.maxHP-1 || this.orderAt("defense","patch"))a.push({key:"patch",label:"Ремонт перрона · "+abbreviated(blueprints.patch)});
-      if (b.monsters.length)
-        a.push({
-          key: "beam",
-          label:
-            b.lampCooldown > 0
-              ? "Прожектор: " + Math.ceil(b.lampCooldown) + " с"
-              : "Включить прожектор",
-        });
-    }
+    // The station's structural repair is mechanic-only. The legacy defense
+    // key survives solely as an automatic repair ledger, not as a shop.
+    if(id==="defense")return [];
     if (id === "train") {
       if (b.repair < trainParts.length) {
         let p = partCost(b.repair);
@@ -173,12 +165,7 @@ export class AlphaShift extends Shift {
     if (key === "inspect") {
       b.inspectedWave = b.wave;
       this.stock.scrap += 2;
-      b.integrity = Math.min(b.maxHP, b.integrity + 12);
-      this.say("Обход завершён: запас металла +2, щит +12");
-      return;
-    }
-    if (key === "beam") {
-      if (b.beam()) this.say("Прожектор отогнал ледяных тварей!");
+      this.say("Обход завершён: запас металла +2");
       return;
     }
     if (key === "repair") {
@@ -264,7 +251,8 @@ export class AlphaShift extends Shift {
   }
   private mechanicNeeded(t:MechanicTask,actor:Worker) {
     const cost=this.mechanicCost(t);if(!cost)return false;
-    const left=this.orderAt(t.site,t.key)?.remaining??cost;
+    const order=this.orderAt(t.site,t.key),left=order?.remaining??cost;
+    if(order&&units(left)===0)return true;
     // Reserve the outstanding materials of other assigned repairs. This
     // prevents two mechanics splitting the sole full repair kit across sites.
     let wood=0,scrap=0;

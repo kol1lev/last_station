@@ -137,16 +137,14 @@ while (!m.done && !m.lost && m.age < 1500) {
     continue;
   }
   if(!b.monsters.length&&!m.crew.some(w=>w.job==="mechanic")&&m.coins>=18){act("workshop","mechanic");continue;}
-  if (b.integrity < 92 && m.canAfford(blueprints.patch)) {
-    act("defense", "patch");
-    continue;
-  }
+  if(b.integrity<45&&!m.crew.some(w=>w.job==="mechanic")&&m.coins>=18){act("workshop","mechanic");continue;}
   // A faster cook consumes fuel much more quickly. Buy the two inexpensive
   // capacity improvements and a pick before adopting the three-meal cart;
   // this is a normal paid progression route, not an injected economy state.
   if(process.env.STATION_COOK_CART==="1"&&b.towers>=2&&!b.monsters.length){
     if(m.pack<2&&m.coins>=m.costFor("pack").coins){act("store","pack");continue;}
     if(m.toolLevels.coal===0&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
+    if(process.env.STATION_STOKER_BOOST==="1"&&!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){act("stove","stokerBoost");snap("stokerBoost");continue;}
     if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
   if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
@@ -189,3 +187,5 @@ if (m.age < 600 || m.age > 1500)
   throw Error("Expected 10–15 minutes; got " + m.age);
 
 if(process.env.STATION_COOK_CART==="1")assert(m.cookCart&&m.crew.find(w=>w.job==="cook")?.cartReady,"cook cart route never acquired the upgrade");
+
+if(process.env.STATION_STOKER_BOOST==="1")assert(m.stokerBoost,"route never purchased stoker boost");

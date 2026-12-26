@@ -40,7 +40,7 @@ const ART = {
   workshop: [164, 128, 0x546d79],
   store: [164, 128, 0x8c7058],
   canteen: [164, 128, 0xcc8a65],
-  defense: [164, 128, 0x9e7650],
+  "resource-coal":[48,48,0x2f424c],
   train: [224, 112, 0x385b68],
   coach: [180, 94, 0xa97955],
   siding: [112, 104, 0x9f9f88],
@@ -246,6 +246,7 @@ export class Diorama {
       );
     }
     for (const site of sites) {
+      if(site.id==="defense")continue;
       const scale =
         site.id === "train"
           ? 1.04
@@ -477,7 +478,7 @@ export class Diorama {
       }
       // A translucent, unmistakable preview of each future building.
       // It never changes model collision, interaction or unlock state.
-      const preview = !shown && ["workshop","store","canteen","train","defense","siding","yardCart"].includes(site.id);
+      const preview = !shown && ["workshop","store","canteen","train","siding","yardCart"].includes(site.id);
       image.setVisible(shown||preview).setAlpha(shown?1:.29);
       const structural=shown&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
       const ruined=!!structural&&structural.hp<=0;
@@ -1345,7 +1346,7 @@ export class Diorama {
           }[];
         }
       ).pads ?? [];
-    const seen = new Set<string>();
+    const seen = new Set<string>(),activePad=m.purchasePadAt();
     for (const p of pads) {
       const identity=p.site+":"+p.key;
       if(!this.inView(p.x,p.y,100))continue;
@@ -1356,7 +1357,7 @@ export class Diorama {
       const selected =
         m.zoneSelection?.key === p.key && m.zoneSelection?.site === p.site;
       const close = Math.hypot(m.x - x, m.y - y) < 94,
-        inside = Math.hypot(m.x - x, m.y - y) <= r + 1;
+        inside = activePad?.site===p.site&&activePad?.key===p.key;
       if(isUpgrade(p.key)){
         // Large ground square under the marker; never lost behind the icon.
         const pts=[new Phaser.Math.Vector2(x-r*1.28,y),new Phaser.Math.Vector2(x,y-r*.7),
@@ -1620,13 +1621,14 @@ export class Diorama {
             : worker.job === "stoker"
               ? "coal"
               : worker.cargo;
-        for (let j = 0; j < Math.min(4,worker.load); j++)
+        const expanded=worker.job==="stoker"&&m.stokerBoost;
+        for (let j = 0; j < Math.min(expanded?10:4,worker.load); j++)
           this.item(
             this.detail,
-            worker.x + (image.flipX ? 7 : -7),
-            worker.y - 18 - j * 3,
+            worker.x + (image.flipX ? 7 : -7)+(expanded?(j<5?-4:4):0),
+            worker.y - 18 - (expanded?j%5:j) * 3,
             k,
-            0.54,
+            expanded?.49:.54,
           );
       }
     }

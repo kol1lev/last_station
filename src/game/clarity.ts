@@ -107,8 +107,8 @@ const defaultInfo: Partial<Record<Place, Info>> = {
     recipeTitle: "Найм",
   },
   defense: {
-    title: "Штаб",
-    body: "Управляй прожектором и ремонтируй вокзал.",
+    title: "Приёмный перрон",
+    body: "Перрон ремонтируется механиком из материалов склада.",
     effect: "Стены, башни и дозорные покупаются на площадках периметра.",
     recipeTitle: "Ремонт",
   },
@@ -137,6 +137,7 @@ const actionEffect: Record<string, string> = {
   bottomless: "Постой на отдельной площадке у склада. Больше нет ограничения на количество ресурсов в рюкзаке.",
   sword: "Вращающийся меч поражает несколько ледяных тварей поблизости. Следующий уровень быстрее, сильнее и дальше.",
   porter: "Носильщик сам привозит доски, металл и уголь на склад.",
+  stokerBoost: "Кочегар идёт в полтора раза быстрее и носит до "+B.stokerBoostCarry+" угля со склада или "+B.stokerBoostMineCarry+" из карьера. Топливо не пропадает.",
   stoker: "Кочегар берёт до "+B.stokerCarry+" угля со склада; без склада сам добывает до "+B.stokerMineCarry+" и поддерживает рабочее тепло. Полный прогрев требует запасов.",
   cook: "Повар автоматически обслуживает очередь при тепле.",
   cookCart: "Возит до трёх порций на тележке и принимает до трёх пассажиров за подход. На каждого требуется обычный запас тепла. Остаток еды не пропадает.",
@@ -154,7 +155,7 @@ const actionEffect: Record<string, string> = {
   depart: "Отправляет пассажиров в безопасную зону.",
   deposit: "Материалы из сумки перейдут на склад.",
   beam: "Прожектор поражает тварей; затем перезаряжается.",
-  inspect: "Осмотр даст 2 металла и 12 защиты.",
+  inspect: "Осмотр даст 2 металла для ремонта.",
 };
 export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
   const fort=fortById(id);
@@ -197,6 +198,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
       empty: "Пока никто не подошёл. Дождись пассажира.",
     })[a.reason];
     info.effect = `Для входа нужно ${a.minimum} тепла. За человека уходит ${a.cost}, а не ${a.minimum}.`;
+    if(m.battle)info.effect+=" Прочность перрона: "+Math.ceil(m.battle.integrity)+"/"+m.battle.maxHP+". Повреждения устраняет механик из запасов склада.";
     info.recipeTitle = "Запас / минимум";
     info.rows = [{ icon: "fire", current: a.current, needed: a.minimum }];
     return info;
@@ -218,6 +220,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
   }
   if (action && actionEffect[action]) {
     if((action==="pack"||action==="bottomless")&&id==="store")info.body="Площадка рюкзака доступна сразу. Стой на ней, пока заполнится индикатор."
+    if(action==="stokerBoost"&&id==="stove")info.body="После найма кочегара отдельная площадка улучшения доступна в третьей фазе. Стой на ней до заполнения индикатора."
     if(action==="cookCart"&&id==="canteen")info.body="Площадка улучшения повара доступна в третьей фазе после найма. Стой на ней, пока заполнится индикатор."
     info.effect = actionEffect[action];
     const p = m.orderAt(id, action),
@@ -328,8 +331,8 @@ export function nextStep(m: AlphaShift): { target: Place; text: string } {
   return {
     target,
     text:
-      target === "defense"
-        ? "Штаб · защита от волн"
+      target === "workshop"
+        ? "Мастерская · найми механика"
         : target === "train"
           ? "Депо · подготовь последний рейс"
           : "Осмотри линию",

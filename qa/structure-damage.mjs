@@ -80,4 +80,4 @@ while(visitor.passengers.some(p=>p.id===1)&&steps<180){
 }
 assert(wentNorth&&steps<180&&!visitor.passengers.some(p=>p.id===1));
 assert.deepEqual(lastPoint,PASSENGER_EXIT.at(-1));
-console.log("PASS all 8 natural structure approach routes, phase III faster arrivals and continuous northbound platform exit");
+console.log("PASS every remaining natural structure approach routes, phase III faster arrivals and continuous northbound platform exit");

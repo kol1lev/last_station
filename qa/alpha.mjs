@@ -106,9 +106,9 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
   if (b.departure >= 0) {wait(1);continue;}
   if(m.heat<43&&(!b.monsters.length||m.heat<26)){refuel(78);continue;}
   if(!b.monsters.length&&!m.crew.some(w=>w.job==="mechanic")&&m.coins>=18){visit("workshop");purchase("mechanic");}
-  if (b.integrity < 90 && m.stock.wood >= 2) {
-    visit("defense");
-    purchase("patch");
+  // Platform maintenance is exclusively the hired mechanic's physical job.
+  if (b.integrity < 45 && !m.crew.some(w=>w.job==="mechanic") && m.coins>=18) {
+    visit("workshop");purchase("mechanic");
   }
   if (
     b.towers < 5 && !b.monsters.length &&
