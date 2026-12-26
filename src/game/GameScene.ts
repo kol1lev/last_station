@@ -10,7 +10,7 @@ import {
 import { threatIndicators } from "./threat-indicators.ts";
 import { B } from "./balance.ts";
 import { WORLD, SPAWN, POINTS, ARCHER_TOWER } from "./layout.ts";
-import { taskDisplay, actionDisplay } from "./hud.ts";
+import { taskDisplay, actionDisplay,compactHudQuantity } from "./hud.ts";
 import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
 import { readShiftSession, persist, clearShift, capturePhaseCheckpoint, repeatPhase, type PhaseCheckpoint } from "./save.ts";
@@ -630,13 +630,14 @@ export class GameScene extends Phaser.Scene {
     $("tokens").title=String(m.coins);
     $("tokens").parentElement?.setAttribute("aria-label","Монеты: "+m.coins);
     $("bagInfinity").hidden=!m.bottomless;
-    for (let k of ["wood", "scrap", "coal"] as const)
-      $(k).textContent = m.bag[k] < 10000000 ? String(m.bag[k]) :
-        new Intl.NumberFormat("ru",{notation:"compact",maximumFractionDigits:1}).format(m.bag[k]);
+    for (let k of ["wood", "scrap", "coal"] as const)$(k).textContent=compactHudQuantity(m.bag[k]);
     $("guestCount").lastElementChild!.textContent = String(m.served);
-    $("stock").hidden = m.phase < 2;
-    $("stock").textContent =
-      "Склад: " + m.stock.wood + " дос. · " + m.stock.scrap + " мет.";
+    const stock=$("stock");stock.hidden=m.phase<2;$("bagLabel").hidden=m.phase<2;
+    for(const [k,id,name] of [["wood","stockWood","Доски"],["scrap","stockScrap","Металл"],["coal","stockCoal","Уголь"]] as const){
+      const el=$(id);el.textContent=compactHudQuantity(m.stock[k]);el.parentElement!.title=name+" на складе: "+m.stock[k];
+    }
+    stock.setAttribute("aria-label","Склад: доски "+m.stock.wood+", металл "+m.stock.scrap+", уголь "+m.stock.coal);
+    stock.title=stock.getAttribute("aria-label")!;
     $("app").dataset.active = Number(
       m.age > 5 || m.bag.wood + m.bag.coal + m.bag.scrap > 0 || m.served > 0,
     ).toString();

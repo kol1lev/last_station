@@ -426,7 +426,7 @@ export class AlphaShift extends Shift {
     const b=this.battle;if(!b?.cart||b.departure>=0)return;
     const w=b.freight??(b.freight=hireFreight());
     if(w.wait>0){w.wait=Math.max(0,w.wait-dt);return;}
-    const speed=FREIGHT_SPEED*(b.getStructure("yardCart").hp<=0?.55:1);
+    const speed=FREIGHT_SPEED; // Cargo carriers and their carts are never damaged by enemies.
     // Retain the exact current waypoint list during a trip. If a node was
     // exhausted by the player or porter, choose another living node only
     // after reaching the existing destination; there is no teleport.

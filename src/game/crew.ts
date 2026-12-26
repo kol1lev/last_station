@@ -50,7 +50,7 @@ export function stepWorker(
   w: Worker,
   dt: number,
   deliver: (w: Worker) => void | boolean,
-  collect?: (w: Worker) => number,
+  collect?: (w: Worker,remaining:number) => number,
   porterSlot=0,
 ) {
   // Mechanics no longer collect raw resources. AlphaShift assigns real repair work.
@@ -91,8 +91,16 @@ export function stepWorker(
     }
     else {
       w.cargo = away as Source;
-      w.load = collect?.(w) ?? 2;
-      if(w.job==="porter"&&w.load===0){w.wait=.45;return;}
+      if(w.job==="porter"){
+        // Two actual harvest strikes per pulse until the larger pack fills.
+        // If the nearby source is depleted, bring the genuine partial load
+        // back instead of manufacturing resources or getting stuck forever.
+        const remaining=Math.max(0,B.porterCarry-w.load);
+        const got=remaining?collect?.(w,remaining)??0:0;
+        w.load+=Math.min(remaining,got);
+        if(w.load<B.porterCarry&&got>0){w.wait=B.porterHarvestSec;return;}
+        if(w.load===0){w.wait=B.porterHarvestSec;return;}
+      }else w.load=collect?.(w,2)??2;
     }
   } else {
     if (w.job !== "cook") {

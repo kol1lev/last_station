@@ -57,8 +57,8 @@ for(let id=0;id<ENEMY_ENTRY_ROUTES.length;id++){
   assert(arrived,JSON.stringify([id,e]));assert(firstDamage>=2,JSON.stringify([id,firstDamage]));if(route.length>1)assert(reloaded);
   travelTimes.push(firstDamage);
 }
-assert(STRUCTURE_IDS.every(id=>actualStructures.has(id)),Array.from(actualStructures));
-console.log('PASS 20 remote spawn locations',Math.round(Math.min(...minSpawn))+'–'+Math.round(Math.max(...minSpawn)),'from platform, actual outer resource/shadow gap >=38, all waypoint sweeps min',Math.min(...routeGaps).toFixed(2),', physical paths and live save progress, all 7 structures, first damage',Math.min(...travelTimes).toFixed(2)+'–'+Math.max(...travelTimes).toFixed(2)+'s');
+assert(STRUCTURE_IDS.every(id=>actualStructures.has(id)),Array.from(actualStructures));assert(!actualStructures.has("yardCart"));
+console.log('PASS 20 remote spawn locations',Math.round(Math.min(...minSpawn))+'–'+Math.round(Math.max(...minSpawn)),'from platform, actual outer resource/shadow gap >=38, all waypoint sweeps min',Math.min(...routeGaps).toFixed(2),', physical paths and live save progress, all '+STRUCTURE_IDS.length+' damageable structures, first damage',Math.min(...travelTimes).toFixed(2)+'–'+Math.max(...travelTimes).toFixed(2)+'s');
 assert.equal(ENEMY_DAMAGE_FACTOR,.8);
 const safe={left:24,top:70,right:366,bottom:700};
 const indicators=b=>threatIndicators(b.damagingMonsters,{left:0,top:0},1,390,844,safe);

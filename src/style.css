@@ -817,8 +817,24 @@ body:has(#modal:not([hidden])) #plan {
   height: 32px;
 }
 #stock {
-  display: none;
+  display:flex;align-items:center;justify-content:flex-end;gap:5px;
+  min-height:23px;padding:3px 6px;
+  background:#d3ebe0f5;color:#214c46;border:1px solid #92b8a7;border-radius:9px;
+  font-size:12px;line-height:1.1;font-weight:900;font-variant-numeric:tabular-nums;
+  white-space:nowrap;box-shadow:0 2px 0 #6aa4b566;
 }
+#stock .stock-label{font-size:10px;color:#315f55}
+#stock .stock-chip{display:flex;align-items:center;gap:2px;flex:none}
+#stock .icon{width:14px;height:14px}
+.inventory>.bag-kind{width:14px;height:14px;flex:none}
+@media(max-width:370px){
+  #stock{gap:3px;padding:2px 4px;font-size:10px;min-height:21px}
+  #stock .stock-label{font-size:9px}
+  #stock .icon{width:12px;height:12px}
+  .inventory>.bag-kind{display:none}
+}
+@media(max-height:490px) and (orientation:landscape){#stock{padding:2px 5px;min-height:21px}}
+
 #dispatch {
   top: calc(var(--top) + 82px);
   right: 0;
@@ -1729,3 +1745,18 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 .phase-role .icon{width:12px;height:12px;flex:none}
 .phase-role[data-ready="true"]{background:#e6f5da;color:#226849}
 .phase-role b{font-weight:900}
+
+/* The right HUD has a bounded column on narrow phones. Very large
+   bottomless inventory values may wrap within it, never push the warehouse
+   and wave timer off their respective sides of the viewport. */
+@media(max-width:530px){
+  #hud .meters{min-width:0;max-width:calc(100vw - 134px);grid-template-columns:minmax(0,1fr)}
+  #hud .primary,#hud .inventory,#stock{max-width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-end}
+}
+@media(max-width:370px){
+  .inventory{gap:2px;padding:2px 4px;font-size:10px}
+  .inventory>div{gap:1px;min-width:0}
+  .inventory .icon{width:12px;height:12px}
+  .inventory small{font-size:8px}
+  #bagInfinity{font-size:13px}
+}

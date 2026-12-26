@@ -28,7 +28,7 @@ for(const [site,key,n] of [...STRUCTURE_IDS.flatMap(id=>[1,2].map(n=>[id,"rebuil
  assert.deepEqual({wood:m.stock.wood+m.bag.wood,scrap:m.stock.scrap+m.bag.scrap},{wood:before.wood-1,scrap:before.scrap-1});
  assert.equal(m.coins,100);
 }
-console.log("PASS every 7 building ×1/2 mechanics and 12 fort repairs, actual mechanic payment then manual shared exact pad/reload/remaining cost");
+console.log("PASS every damageable building ×1/2 mechanics and 12 fort repairs, actual mechanic payment then manual shared exact pad/reload/remaining cost");
 let m=fresh(0);m.stock={wood:0,scrap:0,coal:0};let p=m.pads.find(p=>p.key==="mechanic");at(m,p);until(m,()=>m.crew.length===1,100);
 m.battle.structures.workshop=0;p=m.pads.find(p=>p.site==="workshop"&&p.key==="rebuild");assert(p&&m.purchasePadAt().key==="rebuild");
 // New material-only damage on the same occupied tile immediately begins

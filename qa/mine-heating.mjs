@@ -24,7 +24,7 @@ const moved=restore(JSON.stringify(old));assert(moved);
 const same=moved.nodes.find(n=>n.id===473);assert.deepEqual([same.resource,same.hp,same.regrow],["coal",0,7]);
 assert.deepEqual([moved.drops[0].resource,moved.drops[0].count,moved.drops[0].x,moved.drops[0].y],["coal",73,same.x+12,same.y+9]);
 let porter=new AlphaShift();porter.phase=2;porter.fixed=porter.fuelled=true;porter.heat=95;const w=hire("porter");w.trips=1;w.wait=0;at(w,{x:POINTS.scrap.x+10,y:POINTS.scrap.y+10});porter.crew=[w];const hp=porter.nodes.filter(n=>n.resource==="scrap").reduce((a,n)=>a+n.hp,0);
-tick(porter,.05);assert(w.load>0&&w.cargo==="scrap"&&w.returning);
+tick(porter,.05);assert(w.load>0&&w.cargo==="scrap");for(let i=0;i<30&&!w.returning;i++)tick(porter,.05);assert(w.returning&&w.load<=4);
 assert.equal(hp-porter.nodes.filter(n=>n.resource==="scrap").reduce((a,n)=>a+n.hp,0),w.load);
 const f=new CoreShift();f.fixed=f.fuelled=true;f.heat=30;f.bag.coal=100;at(f,POINTS.stove);tick(f,1);
 assert.equal(100-f.bag.coal,11);assert(f.heat>95);

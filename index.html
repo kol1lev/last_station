@@ -82,7 +82,8 @@
               <i class="pause-icon"></i>
             </button>
           </div>
-          <div class="inventory">
+          <div class="inventory" aria-label="Рюкзак и спасённые пассажиры">
+            <i id="bagLabel" class="icon pack bag-kind" hidden title="Рюкзак" aria-hidden="true"></i>
             <div
               title="Доски"
               data-info-resource="wood"
@@ -120,7 +121,12 @@
               <i class="icon guest"></i><span>0</span>
             </div>
           </div>
-          <small id="stock" hidden></small>
+          <div id="stock" hidden aria-label="Ресурсы на складе">
+            <b class="stock-label">Склад</b>
+            <span class="stock-chip"><i class="icon logs" aria-hidden="true"></i><span id="stockWood">0</span></span>
+            <span class="stock-chip"><i class="icon metal" aria-hidden="true"></i><span id="stockScrap">0</span></span>
+            <span class="stock-chip"><i class="icon coal" aria-hidden="true"></i><span id="stockCoal">0</span></span>
+          </div>
         </div>
         <output id="readout" class="sr-only"></output>
       </section>

@@ -17,7 +17,7 @@ import { migrateFreight,freightWalkable,freightSegmentClear,hireFreight,type Fre
 import { units,costAmount,PAYMENT_KEYS } from "./physical.ts";
 import { Battle, ARCHER_CAP,legacyPartCost,previousPartCost,expensivePartCost,trainParts,partCost } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
-import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
+import {STRUCTURES,STRUCTURE_IDS,damageableStructureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
 import { validEnemyEntryStep } from "./enemy-entry.ts";
 const KEY = "sever.station.shift.v1";
@@ -135,7 +135,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         throw Error("cargo");
       worker.cargo = w.cargo as typeof worker.cargo;
       if(worker.job==="porter"&&(w.porterTarget==="wood"||w.porterTarget==="scrap"||w.porterTarget==="coal"))worker.porterTarget=w.porterTarget;
-      worker.load = finite(w.load, 0, worker.job==="stoker"?(m.stokerBoost?B.stokerBoostCarry:B.stokerCarry):2)
+      worker.load = finite(w.load, 0, worker.job==="stoker"?(m.stokerBoost?B.stokerBoostCarry:B.stokerCarry):worker.job==="porter"?B.porterCarry:2)
         ? Number(w.load)
         : worker.returning && worker.job !== "cook"
           ? 2
@@ -150,7 +150,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         const site=sites.find(s=>s.id===mapped)?.id;
         const valid=site && (t.key==="repair"&&site==="train"&&Number.isInteger(t.part)&&finite(t.part,0,4)
           || t.key==="patch"&&(site==="defense"||!!fortById(site))&&t.part===-1
-          || t.key==="rebuild"&&structureId(site)&&t.part===-1);
+          || t.key==="rebuild"&&damageableStructureId(site)&&t.part===-1);
         if(valid&&finite(t.clock,0,1)&&typeof t.working==="boolean")
           worker.mechanicTask={site:site as Place,key:t.key as "repair"|"patch"|"rebuild",part:Number(t.part),clock:Number(t.clock),working:t.working};
         if(worker.mechanicTask&&legacy&&from>=3&&worker.mechanicTask.key==="patch"){
@@ -227,7 +227,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         // Missing target fields in older saves are intentional: a beast will
         // select one nearby living structure along its actual next approach.
         const target = {
-          ...(structureId(e.structureTarget)?{structureTarget:e.structureTarget}:{}),
+          ...(damageableStructureId(e.structureTarget)?{structureTarget:e.structureTarget}:{}),
           ...(typeof e.approachChecked==="boolean"?{approachChecked:e.approachChecked}:{}),
           ...(!legacy&&validEnemyEntryStep(a.id,e.entryStep)?{entryStep:e.entryStep}:{}),
           ...(typeof e.structureHandled==="boolean"?{structureHandled:e.structureHandled}:{}),
@@ -449,6 +449,14 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         refunded.add(key);m.stock.wood+=cost.wood-Number(r.wood);m.stock.scrap+=cost.scrap-Number(r.scrap);m.coins+=cost.coins-Number(r.coins);
       };
       for (const c of v.construction.slice(0, 100)) {
+        // The loading trolley no longer takes damage. Preserve the actual
+        // hired courier, route and load above; only its obsolete rebuild
+        // ledger is retired, returning its verified paid resources once.
+        if(obj(c)&&c.site==="yardCart"&&c.key==="rebuild"){
+          if(m.phase===3&&obj(c.remaining)&&(c.remaining.coal??0)===0)
+            refundOrder(c,{wood:2,scrap:1,coins:0});
+          continue;
+        }
         // The obsolete building disappeared. Return its legitimately prepaid
         // repair materials to shared storage once; retain platform repairs.
         if(obj(c)&&c.site==="defense"&&c.key==="rebuild"){
@@ -523,7 +531,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         const valid =
           dormantFrame||m.actions(site.id).some((a) => a.key === c.key) ||
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
-          (c.key==="rebuild"&&m.phase===3&&structureId(site.id)) ||
+          (c.key==="rebuild"&&m.phase===3&&damageableStructureId(site.id)) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
         // Validate the exact historical recipe and each paid material. This
         // also handles a locked phase-II first frame: preserve its ledger

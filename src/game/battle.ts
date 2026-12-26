@@ -5,7 +5,7 @@ import { ARCHER_TOWER } from "./layout.ts";
 import type { MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import { enemyEntryRoute,validEnemyEntryStep } from "./enemy-entry.ts";
-import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
+import {STRUCTURES,structurePoint,structureOnPath,damageableStructureId,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
 /** Increasing opening progression, then an endless twenty-four-enemy increment.
  * An active saved wave keeps its already assigned pending count. */
@@ -133,10 +133,10 @@ export class Battle {
   forts: Partial<Record<FortId,Fort>> = {};
   // A missing entry is a fully intact structure, including in older saves.
   structures: Partial<Record<StructureId,number>>={};
-  getStructure(id:StructureId){const maxHp=STRUCTURES[id].maxHp;return {hp:this.structures[id]??maxHp,maxHp};}
-  structureRepairable(id:StructureId){const f=this.getStructure(id);return f.hp<f.maxHp-.001;}
-  restoreStructure(id:StructureId){const f=this.getStructure(id);this.structures[id]=Math.min(f.maxHp,f.hp+45);}
-  private damageStructure(id:StructureId,damage:number){this.structures[id]=Math.max(0,this.getStructure(id).hp-damage);}
+  getStructure(id:StructureId){const maxHp=STRUCTURES[id].maxHp;return {hp:damageableStructureId(id)?this.structures[id]??maxHp:maxHp,maxHp};}
+  structureRepairable(id:StructureId){if(!damageableStructureId(id))return false;const f=this.getStructure(id);return f.hp<f.maxHp-.001;}
+  restoreStructure(id:StructureId){if(!damageableStructureId(id)){delete this.structures[id];return;}const f=this.getStructure(id);this.structures[id]=Math.min(f.maxHp,f.hp+45);}
+  private damageStructure(id:StructureId,damage:number){if(damageableStructureId(id))this.structures[id]=Math.max(0,this.getStructure(id).hp-damage);}
   private chooseStructure(e:IceBeast,to:{x:number;y:number},inside:boolean){
     return structureOnPath(e,to,id=>this.getStructure(id).hp>0,inside);
   }
@@ -149,6 +149,9 @@ export class Battle {
   private stepStructure(e:IceBeast,dt:number){
     const id=e.structureTarget;
     if(!id||e.structureHandled)return false;
+    // An old in-progress attack may still point at the now-indestructible
+    // loading cart. Release it in place and resume the physical fort route.
+    if(!damageableStructureId(id)){delete e.structureTarget;return false;}
     if(this.getStructure(id).hp<=0){
       e.structureHandled=true;delete e.structureTarget;return false;
     }
@@ -193,7 +196,7 @@ export class Battle {
   get underAttack() { return this.departure<0&&this.lastHit>0 && this.aliveTime-this.lastHit<.26; }
   attackTarget(e:IceBeast):{x:number;y:number;kind:"fort"|"structure"|"platform";site?:StructureId}|undefined {
     if(e.hp<=0||this.departure>=0||validEnemyEntryStep(e.id,e.entryStep))return;
-    if(e.structureTarget&&!e.structureHandled){
+    if(damageableStructureId(e.structureTarget)&&!e.structureHandled){
       const id=e.structureTarget,p=structurePoint(id);
       if(this.getStructure(id).hp>0&&Math.hypot(e.x-p.x,e.y-p.y)<=STRUCTURES[id].radius)
         return {...p,kind:"structure",site:id};

@@ -1,5 +1,5 @@
 import type { AlphaShift } from "./game/alpha.ts";
-export const VERSION = "0.7.109-alpha";
+export const VERSION = "0.7.110-alpha";
 export const EVENT_NAMES=["run_start","stove_repaired","first_guest","phase_enter","worker_hired","wave_cleared","train_departed","run_end"] as const;
 export type EventName=typeof EVENT_NAMES[number];
 type EndReason="evacuated"|"station_lost"|"cold"|"restart";

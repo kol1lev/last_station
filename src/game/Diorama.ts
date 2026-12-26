@@ -1683,7 +1683,11 @@ export class Diorama {
         }
         if(work)tool.setDisplaySize(25,25);
       }else this.detail.fillStyle(color,1).fillRoundedRect(worker.x-4,worker.y-50,8,6,2);
-      if ((worker.returning||mechanic) && worker.job !== "cook" && worker.load > 0) {
+      if(worker.job==="porter"&&!worker.returning){
+        const strike=m.strikes.find(s=>m.age-s.age<.4&&Math.hypot(s.actorX-worker.x,s.actorY-worker.y)<4&&s.resource===worker.cargo);
+        if(strike)this.tool(this.detail,worker.x+(image.flipX?-12:12),worker.y-23,-.8+Math.sin((m.age-strike.age)*20)*.65,worker.cargo,.65,false);
+      }
+      if ((worker.returning||mechanic||worker.job==="porter") && worker.job !== "cook" && worker.load > 0) {
         const k =
           worker.job === "porter"
             ? worker.cargo

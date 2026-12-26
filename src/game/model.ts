@@ -425,6 +425,11 @@ export class Shift extends CoreShift {
       // hire or another action without leaving/re-entering the square.
       // Material-only payment starts on the next real simulation tick.
       if(this.heldPad!==pad.site+":"+key||!this.sameHeldTile(pad)||this.padCompleted)this.rearmPad(pad);
+      if(key==="patch"||key==="rebuild"){
+        // Explicit zero-hold selection creates/approves the shared ledger
+        // immediately. Actual material transfer still occurs on the tick.
+        this.padLatched=this.beginPurchase(key,pad.site);
+      }
       return;
     }
     if(isUpgrade(key)||((key==="repair"||key==="dispatch")&&pad?.key===key)){
@@ -660,12 +665,13 @@ export class Shift extends CoreShift {
         (u) => {
           if (u.job === "porter") {
             this.stock[u.cargo] += u.load;
-            this.fly(u.cargo, u.x, u.y - 20, u.x + 15, u.y + 8);
+            this.fly(u.cargo, u.x, u.y - 20, u.x + 15, u.y + 8,Math.min(u.load,B.porterCarry));
           } else if (u.job === "cook") return this.serve();
         },
-        (u) => {
-          // Porters gather actual wood, coal or silver ore from the same nodes as the hero.
-          return this.gatherAt(u.x,u.y,u.cargo,2,65,false);
+        (u,remaining) => {
+          // Porters hit the actual nodes that supply the keeper, in short
+          // visible work pulses. Capacity changes never create extra cargo.
+          return this.gatherAt(u.x,u.y,u.cargo,Math.min(B.porterHarvestBatch,remaining),65,false);
         },porterSlot,
       );
     }

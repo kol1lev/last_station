@@ -8,7 +8,14 @@ export const STRUCTURES={
 } as const;
 export type StructureId=keyof typeof STRUCTURES;
 export function structureId(id:unknown):id is StructureId{return typeof id==="string"&&Object.hasOwn(STRUCTURES,id);}
-export const STRUCTURE_IDS=Object.keys(STRUCTURES) as StructureId[];
+// yardCart remains a typed historical site/HP record, but both transport
+// trolleys are permanently usable. Only these six workplaces can be
+// targeted, damaged, assigned repairs, or emit structural attack warnings.
+export type DamageableStructureId=Exclude<StructureId,"yardCart">;
+export function damageableStructureId(id:unknown):id is DamageableStructureId{return structureId(id)&&id!=="yardCart";}
+export const DAMAGEABLE_STRUCTURE_IDS=(Object.keys(STRUCTURES) as StructureId[]).filter(damageableStructureId);
+/** The existing gameplay iteration contract is specifically damageable structures. */
+export const STRUCTURE_IDS=DAMAGEABLE_STRUCTURE_IDS;
 // Foundations are drawn around the published site coordinates. The receiving
 // platform is a separate, visible apron immediately in front of the station.
 export const PLATFORM_ATTACK_POINT={x:POINTS.hall.x+2,y:POINTS.hall.y+43};

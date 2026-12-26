@@ -2,6 +2,14 @@ import { isUpgrade,isArchery } from "./upgrades.ts";
 import { B } from "./balance.ts";
 import type { AlphaShift } from "./alpha.ts";
 import {tutorialGoal} from "./tutorial.ts";
+/** Normal game quantities are exact; rare huge bottomless piles are
+ * compact in the HUD, with the exact integer retained in title/ARIA. */
+export function compactHudQuantity(n:number){
+  if(n<10000)return String(n);
+  const [scale,suffix]=n>=1e9?[1e9,"млрд"]:n>=1e6?[1e6,"млн"]:[1e3,"к"];
+  const value=n/scale;
+  return (value>=10||suffix==="млрд"?Math.floor(value).toString():value.toFixed(1).replace(/\.0$/,"").replace(".",","))+suffix;
+}
 const badge = (icon: string, value: string | number, title: string) =>
   '<span class="hud-chip" title="' +
   title +
