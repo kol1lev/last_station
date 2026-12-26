@@ -1,3 +1,4 @@
+import { B } from "./balance.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
 export const WAVES = 7;
 export interface IceBeast {
@@ -38,7 +39,8 @@ export const partCost = (i: number): Defence => ({
 export class Battle {
   boarding = false;
   wave = 0;
-  rest = 35;
+  rest: number = B.openingAlarmSec;
+  inspectedWave = 0;
   aliveTime = 0;
   integrity = 90;
   walls = 0;
@@ -199,7 +201,7 @@ export class Battle {
     }
     if (this.engaged && !this.pending && !this.monsters.length) {
       this.engaged = false;
-      this.rest = 38;
+      this.rest = B.waveRestSec;
       onWave("Отбой! В бригаде пополнение запасов.", 5 + this.wave);
     }
   }

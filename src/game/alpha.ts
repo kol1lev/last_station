@@ -1,3 +1,4 @@
+import { B } from "./balance.ts";
 import { Shift } from "./model.ts";
 import { sites, type Place, type Source } from "./core.ts";
 import {
@@ -107,11 +108,30 @@ export class AlphaShift extends Shift {
     this.coins -= p.coins;
     return true;
   }
+  get inspection(): Place | undefined {
+    const b = this.battle;
+    if (
+      !b ||
+      !b.between ||
+      b.wave < 1 ||
+      b.wave > 5 ||
+      b.inspectedWave === b.wave
+    )
+      return;
+    return (["siding", "workshop", "yardCart", "store", "stove"] as const)[
+      b.wave - 1
+    ];
+  }
   override actions(id?: Place) {
     let b = this.battle;
     if (!b) return super.actions(id);
     if (b.departure >= 0) return [];
     let a = super.actions(id).filter((v) => v.key !== "dispatch");
+    if (this.inspection && id === this.inspection)
+      a.push({
+        key: "inspect",
+        label: "Осмотреть линию · +2 металла, +12 щита",
+      });
     if (id === "defense") {
       for (let [key, p] of Object.entries(blueprints)) {
         if (
@@ -157,6 +177,13 @@ export class AlphaShift extends Shift {
     let b = this.battle;
     if (!b) return super.purchase(key);
     if (!this.actions(this.near()?.id).some((a) => a.key === key)) return;
+    if (key === "inspect") {
+      b.inspectedWave = b.wave;
+      this.stock.scrap += 2;
+      b.integrity = Math.min(b.maxHP, b.integrity + 12);
+      this.say("Обход завершён: запас металла +2, щит +12");
+      return;
+    }
     if (key === "beam") {
       if (b.beam()) this.say("Прожектор отогнал ледяных тварей!");
       return;
@@ -174,7 +201,7 @@ export class AlphaShift extends Shift {
     if (key === "board") {
       if (b.canBoard) {
         b.boarding = true;
-        b.rest = 8;
+        b.rest = B.boardingAlarmSec;
         this.say("Люди идут к вагонам. Обороняй вокзал до отбоя!");
       }
       return;
@@ -261,7 +288,10 @@ export class AlphaShift extends Shift {
       b.maxHP +
       " · Поезд " +
       b.repair +
-      "/5"
+      "/5" +
+      (this.inspection
+        ? " · Обход: " + sites.find((s) => s.id === this.inspection)?.name
+        : "")
     );
   }
 }

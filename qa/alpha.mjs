@@ -4,9 +4,17 @@ import assert from "node:assert/strict";
 import { AlphaShift } from "../src/game/alpha.ts";
 import { sites } from "../src/game/core.ts";
 import { partCost } from "../src/game/battle.ts";
-const m = new AlphaShift();
+import { StationMetrics } from "../src/analytics.ts";
+const m = new AlphaShift(),
+  events = [],
+  meter = new StationMetrics((e) => events.push(e));
+meter.begin(m, false);
+function tick(dt, dx, dy) {
+  m.tick(dt, dx, dy);
+  meter.observe(m);
+}
 function wait(n) {
-  for (let f = 0; f < n * 20; f++) m.tick(0.05, 0, 0);
+  for (let f = 0; f < n * 20; f++) tick(0.05, 0, 0);
 }
 function visit(id, sec = 0) {
   let t = sites.find((i) => i.id === id);
@@ -16,7 +24,7 @@ function visit(id, sec = 0) {
     k < 300 && Math.hypot(m.x - t.x, m.y - t.y) > 4 && !m.done && !m.lost;
     k++
   )
-    m.tick(0.05, t.x - m.x, t.y - m.y);
+    tick(0.05, t.x - m.x, t.y - m.y);
   wait(sec);
 }
 visit("wood", 3);
@@ -89,6 +97,10 @@ for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
     m.purchase("repair");
     built.push([Math.round(m.age), b.repair]);
   }
+  if (m.inspection) {
+    visit(m.inspection);
+    m.purchase("inspect");
+  }
   if (b.canBoard) {
     visit("train");
     m.purchase("board");
@@ -127,3 +139,14 @@ console.log(
 assert(m.done && !m.lost && m.battle.won);
 assert(m.battle.wave === 7 && m.battle.repair === 5);
 assert(m.age >= 600 && m.age <= 900, "10–15 min alpha: " + m.age);
+
+assert.equal(events.filter((e) => e.event === "wave_cleared").length, 7);
+assert.equal(events.filter((e) => e.event === "worker_hired").length, 4);
+assert.equal(events.filter((e) => e.event === "phase_enter").length, 2);
+assert.equal(events.filter((e) => e.event === "run_start").length, 1);
+assert.equal(events.filter((e) => e.event === "run_end").length, 1);
+assert.equal(events.at(-1).properties.reason, "evacuated");
+assert.equal(new Set(events.map((e) => e.event)).size, 8);
+console.log(
+  "Full route produced all 8 event types, including exactly seven cleared waves, four hires and one completed attempt.",
+);

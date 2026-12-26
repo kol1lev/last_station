@@ -10,6 +10,7 @@ export function targetFor(m: Shift): Place {
     if (b.departure >= 0 || b.canBoard || b.embarkable) return "train";
     if (!b.towers || b.integrity < 45) return "defense";
     if (b.repair < 5) return "train";
+    if (m.inspection) return m.inspection;
     return "defense";
   }
   if (!m.crew.some((w) => w.job === "stoker") && m.coins >= 15) return "stove";

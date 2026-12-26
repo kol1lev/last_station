@@ -15,4 +15,7 @@ export const B = {
   crewSpeed: 54,
   unlockTrainGuests: 14,
   maxQueue: 15,
+  waveRestSec: 45,
+  openingAlarmSec: 35,
+  boardingAlarmSec: 8,
 } as const;

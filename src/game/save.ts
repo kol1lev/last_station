@@ -75,6 +75,9 @@ export function restore(text: string): AlphaShift | undefined {
       if (!obj(v.battle)) return;
       let r = v.battle,
         b = new Battle();
+      // Saves from earlier alpha builds did not have optional patrols.
+      if (finite(r.inspectedWave, 0, 7))
+        b.inspectedWave = Number(r.inspectedWave);
       copy(b, r, [
         "boarding",
         "wave",
