@@ -1,16 +1,17 @@
+import {metricsForPage} from '../analytics.ts';
 import {readShift,persist,clearShift} from './save.ts';
 import {targetFor,stopLabel} from './guidance.ts';
 import {Diorama} from './Diorama';
 import Phaser from 'phaser';import {AlphaShift as Shift} from './alpha.ts';import {source} from './core.ts';
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 export class GameScene extends Phaser.Scene {
- private shift=new Shift();private keys!:Record<string,Phaser.Input.Keyboard.Key>;private diorama!:Diorama;private dest?:{x:number;y:number};private lastNotice=-1;private lastUI='';private halted=false;private nextSave=5;private finishedSaved=false;private noticeSince=0;
+ private shift=new Shift();private metrics=metricsForPage();private keys!:Record<string,Phaser.Input.Keyboard.Key>;private diorama!:Diorama;private dest?:{x:number;y:number};private lastNotice=-1;private lastUI='';private halted=false;private nextSave=5;private finishedSaved=false;private noticeSince=0;
  constructor(){super('GameScene')}
  preload(){Diorama.preload(this)}
- create(){this.shift=readShift()??this.shift;this.nextSave=this.shift.age+5;window.addEventListener('pagehide',()=>persist(this.shift));const kb=this.input.keyboard;if(kb)this.keys=kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT') as typeof this.keys;
+ create(){const resumed=readShift();this.shift=resumed??this.shift;this.metrics.begin(this.shift,!!resumed);this.nextSave=this.shift.age+5;window.addEventListener('pagehide',()=>persist(this.shift));const kb=this.input.keyboard;if(kb)this.keys=kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT') as typeof this.keys;
  this.diorama=new Diorama(this);
  this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>{if(!this.halted&&!this.shift.done&&!this.shift.lost){let w=this.cameras.main.getWorldPoint(p.x,p.y);const node=this.shift.visible().find(s=>Math.abs(s.x-w.x)<45&&w.y>s.y-67&&w.y<s.y+15);this.dest=node?{x:node.x,y:node.y}:w}});
- $('again').onclick=()=>{clearShift();this.finishedSaved=false;this.nextSave=5;this.shift=new Shift();this.dest=undefined;this.halted=false;this.lastUI='';this.lastNotice=-1;this.renderUI()};
+ $('again').onclick=()=>{this.metrics.finish(this.shift,'restart');clearShift();this.finishedSaved=false;this.nextSave=5;this.shift=new Shift();this.metrics.begin(this.shift,false);this.dest=undefined;this.halted=false;this.lastUI='';this.lastNotice=-1;this.renderUI()};
  $('resume').onclick=()=>{this.halted=false;this.renderUI()};
  const toggle=()=>{if(this.shift.done||this.shift.lost)return;this.halted=!this.halted;this.dest=undefined;this.input.keyboard?.resetKeys();this.renderUI()};$('pause').hidden=false;$('pause').onclick=toggle;window.addEventListener('keydown',(e:KeyboardEvent)=>{if((e.code==='KeyP'||e.code==='Escape')&&!e.repeat){e.preventDefault();toggle()}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&!this.halted&&!this.shift.done&&!this.shift.lost)toggle()});this.resize();this.scale.on('resize',()=>this.resize());this.renderUI()}
  private resize(){const {width:w,height:h}=this.scale;const z=Math.min(w/(w<550?490:730),h/450);this.cameras.main.setBounds(0,0,960,540).setZoom(Math.max(.18,z,w/960,h/540)).startFollow(this.diorama.actor,true,.14,.14)}
@@ -20,5 +21,5 @@ export class GameScene extends Phaser.Scene {
  let actions=$('actions');actions.replaceChildren();for(let a of this.halted||m.lost||m.done?[]:m.actions(site?.id)){let b=document.createElement('button');b.dataset.action=a.key;b.textContent=a.label;b.onclick=()=>{if(this.halted||this.shift.lost||this.shift.done)return;this.shift.purchase(a.key);this.renderUI()};actions.append(b)}
  $('modal').hidden=!m.done&&!m.lost&&!this.halted;if(!$('modal').hidden){$('modal').querySelector('h2')!.textContent=this.halted?'Пауза':m.outcome;$('modal').querySelector('p')!.textContent=this.halted?'Смена остановлена.':m.ending;$('resume').hidden=!this.halted}}
  update(_t:number,ms:number){const m=this.shift;let dx=0,dy=0;if(!this.halted&&!m.lost&&!m.done){let k=this.keys;if(k){dx=+(k.D.isDown||k.RIGHT.isDown)-+(k.A.isDown||k.LEFT.isDown);dy=+(k.S.isDown||k.DOWN.isDown)-+(k.W.isDown||k.UP.isDown)}if(dx||dy)this.dest=undefined;else if(this.dest){dx=this.dest.x-m.x;dy=this.dest.y-m.y;if(Math.hypot(dx,dy)<5){dx=dy=0;this.dest=undefined}}m.tick(ms/1000,dx,dy)}
- if(m.age>=this.nextSave){persist(m);this.nextSave=m.age+5}if((m.done||m.lost)&&!this.finishedSaved){persist(m);this.finishedSaved=true}this.diorama.render(m,!!(dx||dy),this.halted||m.done||m.lost,this.dest);if(m.noticeId!==this.lastNotice){this.lastNotice=m.noticeId;this.noticeSince=m.age;$('toast').textContent=m.notice}if(m.age-this.noticeSince>4.8)$('toast').textContent='';this.renderUI()}
+ this.metrics.observe(m);if(m.age>=this.nextSave){persist(m);this.nextSave=m.age+5}if((m.done||m.lost)&&!this.finishedSaved){persist(m);this.finishedSaved=true}this.diorama.render(m,!!(dx||dy),this.halted||m.done||m.lost,this.dest);if(m.noticeId!==this.lastNotice){this.lastNotice=m.noticeId;this.noticeSince=m.age;$('toast').textContent=m.notice}if(m.age-this.noticeSince>4.8)$('toast').textContent='';this.renderUI()}
 }

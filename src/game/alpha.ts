@@ -2,7 +2,7 @@ import {Shift} from './model.ts';import {sites,type Place,type Source} from './c
 import {Battle,WAVES,blueprints,trainParts,partCost,type Defence} from './battle.ts';
 const abbreviated=(p:Defence)=>[p.wood?p.wood+' дос.':'',p.scrap?p.scrap+' мет.':'',p.coins?p.coins+' жет.':''].filter(Boolean).join(' / ');
 export class AlphaShift extends Shift{
- battle:Battle|undefined;
+ runId:string=globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2)+'-'+Date.now().toString(36);battle:Battle|undefined;
  override get title():string{return this.phase<3?super.title:'03 / ПОСЛЕДНИЙ РЕЙС'}
  protected override completeDispatch(){this.phase=3;this.battle=new Battle;this.stock.wood+=6;this.stock.scrap+=5;this.coins+=12;this.say('Глава III · В депо есть аварийный запас. Поставь башню у бастионов!')}
  override visible(){if(this.phase<3)return super.visible().filter(s=>s.id!=='siding'&&s.id!=='yardCart');return sites}
