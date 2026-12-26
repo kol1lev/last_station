@@ -1,8 +1,8 @@
-name: Import verified Last Station v0.7.95
+name: Import verified Last Station v0.7.96
 on:
   push:
     branches: [main]
-    paths: [last-station-v95.bundle]
+    paths: [last-station-v96.bundle]
 permissions:
   contents: write
 jobs:
@@ -17,11 +17,11 @@ jobs:
           set -euo pipefail
           git fetch --unshallow origin || true
           git fetch origin refs/heads/station:refs/remotes/origin/station
-          test "$(git rev-parse refs/remotes/origin/station)" = "8b809746adc0fff00f0bcec06d3d7a92032c6c90"
-          git bundle verify last-station-v95.bundle
-          git fetch ./last-station-v95.bundle refs/heads/station:refs/heads/station
-          test "$(git rev-parse station)" = "72f410c2afd50cc86283d45282c5d6d81094ed4c"
-          test "$(git rev-list --count station)" = 46
+          test "$(git rev-parse refs/remotes/origin/station)" = "72f410c2afd50cc86283d45282c5d6d81094ed4c"
+          git bundle verify last-station-v96.bundle
+          git fetch ./last-station-v96.bundle refs/heads/station:refs/heads/station
+          test "$(git rev-parse station)" = "eb32a9d6ce2ff44f9531c69cc90e65569c519f5f"
+          test "$(git rev-list --count station)" = 47
           git merge-base --is-ancestor refs/remotes/origin/station station
           git diff --exit-code refs/remotes/origin/station station -- .github/workflows
           git push origin refs/heads/station:refs/heads/station
