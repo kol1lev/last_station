@@ -13,7 +13,11 @@ function go(site, n = 0, q = m) {
     i < 1000 && Math.hypot(p.x - q.x, p.y - q.y) > 2 && !q.lost;
     i++
   )
-    q.tick(0.025, p.x - q.x, p.y - q.y);
+    q.tick(
+      0.025,
+      (p.x - q.x) / Math.max(3.625, Math.hypot(p.x - q.x, p.y - q.y)),
+      (p.y - q.y) / Math.max(3.625, Math.hypot(p.x - q.x, p.y - q.y)),
+    );
   wait(n, q);
 }
 go("wood", 1.3);

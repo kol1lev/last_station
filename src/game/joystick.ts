@@ -11,7 +11,7 @@ export class FloatingStick {
   constructor(
     private canvas: HTMLCanvasElement,
     private indicator: HTMLElement,
-    private onTap: (x: number, y: number) => void,
+    private onTap: (x: number, y: number, touch: boolean) => void,
     private enabled: () => boolean,
     private onStart: (touch: boolean) => void,
   ) {
@@ -71,13 +71,15 @@ export class FloatingStick {
   private up = (e: PointerEvent) => {
     if (this.pointer !== e.pointerId) return;
     e.preventDefault();
-    const mouseTap = this.mouse && this.distance <= DEADZONE && this.enabled();
+    const tap = this.distance <= DEADZONE && this.enabled(),
+      touch = !this.mouse;
     this.reset();
-    if (mouseTap) {
+    if (tap) {
       let rect = this.canvas.getBoundingClientRect();
       this.onTap(
         ((e.clientX - rect.left) * this.canvas.width) / rect.width,
         ((e.clientY - rect.top) * this.canvas.height) / rect.height,
+        touch,
       );
     }
   };

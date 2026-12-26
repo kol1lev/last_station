@@ -224,11 +224,11 @@ old.state.x = 350;
 old.state.y = 320;
 const migrated = restore(JSON.stringify(old));
 assert(migrated);
-assert.deepEqual([migrated.x, migrated.y], [720, 450]);
+assert.deepEqual([migrated.x, migrated.y], [920, 580]);
 assert.deepEqual(migrated.bag, m.bag);
 assert.equal(migrated.coins, m.coins);
 assert.equal(migrated.fixed, m.fixed);
-assert.equal(migrated.nodes.length, 50);
+assert.equal(migrated.nodes.length, 98);
 assert.equal(migrated.drops.length, 0);
 console.log(
   "PASS exact resource conservation before regrowth and legacy coordinate migration",

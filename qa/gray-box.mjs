@@ -7,7 +7,11 @@ function run(n, dx = 0, dy = 0) {
 function visit(id, seconds) {
   let p = sites.find((i) => i.id === id);
   for (let k = 0; k < 200 && Math.hypot(m.x - p.x, m.y - p.y) > 3; k++)
-    m.tick(0.04, p.x - m.x, p.y - m.y);
+    m.tick(
+      0.04,
+      (p.x - m.x) / Math.max(5.8, Math.hypot(p.x - m.x, p.y - m.y)),
+      (p.y - m.y) / Math.max(5.8, Math.hypot(p.x - m.x, p.y - m.y)),
+    );
   run(seconds);
 }
 visit("wood", 3.2);

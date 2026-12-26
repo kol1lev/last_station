@@ -30,17 +30,28 @@
           <div class="chapter" id="chapter">СЕВЕРНАЯ ЛИНИЯ</div>
           <h1 id="goal" class="sr-only">Почини печь</h1>
           <div id="taskDisplay" aria-hidden="true"></div>
+          <div id="nextStep" aria-live="polite"></div>
           <button id="route" title="Необязательная помощь с маршрутом">
             Цель
           </button>
         </div>
         <div class="meters" aria-label="Ресурсы">
           <div class="primary">
-            <div class="meter heat">
+            <div
+              class="meter heat"
+              data-info-resource="heat"
+              role="button"
+              tabindex="0"
+            >
               <i class="icon fire"></i><span id="warmth">85%</span>
               <div id="heatTrack"><div></div></div>
             </div>
-            <div class="meter token">
+            <div
+              class="meter token"
+              data-info-resource="coins"
+              role="button"
+              tabindex="0"
+            >
               <i class="icon coin"></i><span id="tokens">0</span>
             </div>
             <button id="pause" aria-label="Пауза">
@@ -48,18 +59,39 @@
             </button>
           </div>
           <div class="inventory">
-            <div title="Доски">
+            <div
+              title="Доски"
+              data-info-resource="wood"
+              role="button"
+              tabindex="0"
+            >
               <i class="icon logs"></i><span id="wood">0</span
               ><small id="axeLevel" title="Уровень топоров" hidden></small>
             </div>
-            <div title="Металл">
+            <div
+              title="Металл"
+              data-info-resource="scrap"
+              role="button"
+              tabindex="0"
+            >
               <i class="icon metal"></i><span id="scrap">0</span>
             </div>
-            <div title="Уголь">
+            <div
+              title="Уголь"
+              data-info-resource="coal"
+              role="button"
+              tabindex="0"
+            >
               <i class="icon coal"></i><span id="coal">0</span
               ><small id="pickLevel" title="Уровень кирок" hidden></small>
             </div>
-            <div id="guestCount" title="Согрето пассажиров">
+            <div
+              id="guestCount"
+              title="Согрето пассажиров"
+              data-info-resource="guests"
+              role="button"
+              tabindex="0"
+            >
               <i class="icon guest"></i><span>0</span>
             </div>
           </div>
@@ -84,6 +116,13 @@
         </summary>
         <nav id="stops" aria-label="Маршрут по станции"></nav>
       </details>
+      <aside id="siteInfo" hidden aria-live="polite">
+        <strong id="infoTitle"></strong>
+        <p id="infoBody"></p>
+        <p id="infoEffect"></p>
+        <div id="infoRecipe"></div>
+      </aside>
+      <div id="feedback" hidden role="status"></div>
       <div id="context" aria-live="off">
         <div id="hint"></div>
         <div id="actions"></div>

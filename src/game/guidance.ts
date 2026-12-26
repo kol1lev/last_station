@@ -1,12 +1,13 @@
 import type { AlphaShift as Shift } from "./alpha.ts";
 import { sites, type Place } from "./core.ts";
 export function targetFor(m: Shift): Place {
-  if (!m.fixed)
-    return m.bag.wood + m.stoveBuild.wood < 2
-      ? "wood"
-      : m.bag.scrap + m.stoveBuild.scrap < 1
-        ? "scrap"
-        : "stove";
+  if (!m.fixed) {
+    // Guide one actual delivery at a time, so the player sees why it was needed.
+    if (m.stoveBuild.wood < 2)
+      return m.bag.wood >= 2 - m.stoveBuild.wood ? "stove" : "wood";
+    if (m.stoveBuild.scrap < 1) return m.bag.scrap >= 1 ? "stove" : "scrap";
+    return "stove";
+  }
   if (!m.fuelled || m.heat < 34) return m.bag.coal > 0 ? "stove" : "coal";
   if (m.phase === 1) return "hall";
   if (m.battle) {

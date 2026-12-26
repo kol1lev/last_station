@@ -1,4 +1,15 @@
-import { WORLD } from "./layout.ts";
+import {
+  nearInfo,
+  hitInfo,
+  nextStep,
+  infoFor,
+  feedbackFor,
+  materialName,
+  type InfoChoice,
+  type ResourceInfo,
+} from "./clarity.ts";
+import { B } from "./balance.ts";
+import { WORLD, SPAWN } from "./layout.ts";
 import { taskDisplay, actionDisplay } from "./hud.ts";
 import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
@@ -24,6 +35,81 @@ export class GameScene extends Phaser.Scene {
   private noticeSince = 0;
   private stick!: FloatingStick;
   private actionSignature = "";
+  private focusInfo?: InfoChoice;
+  private focusUntil = 0;
+  private infoSignature = "";
+  private feedbackUntil = 0;
+  private showInfo(choice: InfoChoice) {
+    this.focusInfo = choice;
+    this.focusUntil = this.shift.age + 6;
+    this.renderInfo();
+  }
+  private renderInfo() {
+    const m = this.shift,
+      card = $("siteInfo"),
+      step = nextStep(m);
+    if ($("nextStep").textContent !== step.text)
+      $("nextStep").textContent = step.text;
+    $("nextStep").dataset.target = step.target;
+    if (this.halted || m.lost || m.done) {
+      card.hidden = true;
+      $("feedback").hidden = true;
+      return;
+    }
+    if (m.age >= this.focusUntil) this.focusInfo = undefined;
+    const near = nearInfo(m);
+    const chosen = this.focusInfo ?? (near ? { site: near } : undefined);
+    if (!chosen) {
+      card.hidden = true;
+      this.infoSignature = "";
+      return;
+    }
+    const info = infoFor(m, chosen),
+      sig = JSON.stringify([chosen, info]);
+    if (sig === this.infoSignature && !card.hidden) return;
+    this.infoSignature = sig;
+    card.hidden = false;
+    card.dataset.site = "site" in chosen ? chosen.site : "";
+    card.dataset.resource = "resource" in chosen ? chosen.resource : "";
+    $("infoTitle").textContent = info.title;
+    $("infoBody").textContent = info.body;
+    $("infoEffect").textContent = info.effect;
+    let list = $("infoRecipe");
+    list.replaceChildren();
+    if (info.rows?.length) {
+      if (info.recipeTitle) {
+        let label = document.createElement("small");
+        label.textContent = info.recipeTitle;
+        list.append(label);
+      }
+      for (const r of info.rows) {
+        const item = document.createElement("span");
+        item.className = "recipe-chip";
+        item.dataset.icon = r.icon;
+        item.dataset.complete = String(r.current >= r.needed);
+        let i = document.createElement("i");
+        i.className =
+          "icon " +
+          (r.icon === "wood"
+            ? "logs"
+            : r.icon === "scrap"
+              ? "metal"
+              : r.icon === "coin"
+                ? "coin"
+                : r.icon === "guest"
+                  ? "guest"
+                  : r.icon);
+        item.append(
+          i,
+          document.createTextNode(
+            (materialName[r.icon] ?? "") + " " + r.current + "/" + r.needed,
+          ),
+        );
+        list.append(item);
+      }
+    }
+  }
+
   constructor() {
     super("GameScene");
   }
@@ -44,8 +130,15 @@ export class GameScene extends Phaser.Scene {
     this.stick = new FloatingStick(
       this.game.canvas,
       $("stick"),
-      (x, y) => {
-        let w = this.cameras.main.getWorldPoint(x, y);
+      (x, y, touch) => {
+        const w = this.cameras.main.getWorldPoint(x, y),
+          id = hitInfo(this.shift, w.x, w.y);
+        if (id) this.showInfo({ site: id });
+        else {
+          this.focusInfo = undefined;
+          this.renderInfo();
+        }
+        if (touch) return;
         const pad = this.shift.pads.find(
           (p) => Math.hypot(p.x - w.x, p.y - w.y) < p.radius + 6,
         );
@@ -53,18 +146,9 @@ export class GameScene extends Phaser.Scene {
           this.dest = { x: pad.x, y: pad.y };
           return;
         }
-        const node = this.shift
-          .visible()
-          .find(
-            (s) => Math.abs(s.x - w.x) < 38 && w.y > s.y - 58 && w.y < s.y + 28,
-          );
-        if (node && this.shift.near()?.id === node.id) {
-          const order = this.shift.construction.find((c) => c.site === node.id);
-          if (order) {
-            this.shift.purchase(order.key);
-            return;
-          }
-        }
+        const node = id
+          ? this.shift.visible().find((s) => s.id === id)
+          : undefined;
         this.dest = node ? { x: node.x, y: node.y } : w;
       },
       ready,
@@ -73,6 +157,24 @@ export class GameScene extends Phaser.Scene {
         $("app").dataset.input = touch ? "touch" : "mouse";
       },
     );
+    document
+      .querySelectorAll<HTMLElement>("[data-info-resource]")
+      .forEach((el) => {
+        const open = () => {
+          if (ready()) {
+            this.showInfo({
+              resource: el.dataset.infoResource as ResourceInfo,
+            });
+          }
+        };
+        el.onclick = open;
+        el.onkeydown = (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            open();
+          }
+        };
+      });
     $("app").dataset.input = matchMedia("(pointer:coarse)").matches
       ? "touch"
       : "mouse";
@@ -93,7 +195,13 @@ export class GameScene extends Phaser.Scene {
       this.halted = false;
       this.lastUI = "";
       this.lastNotice = -1;
+      this.focusInfo = undefined;
+      this.infoSignature = "";
+      this.focusUntil = 0;
+      this.feedbackUntil = 0;
+      $("feedback").hidden = true;
       this.renderUI();
+      this.renderInfo();
     };
     $("resume").onclick = () => {
       this.halted = false;
@@ -131,11 +239,18 @@ export class GameScene extends Phaser.Scene {
   private resize() {
     const { width: w, height: h } = this.scale;
     // Match the avatar to the viewport; camera fills the entire screen and follows continuously.
-    const z = Math.max(w / (w < h ? 385 : 700), h / (w < h ? 450 : 460));
+    const reveal =
+      w < h &&
+      !this.shift.fixed &&
+      Math.hypot(this.shift.x - SPAWN.x, this.shift.y - SPAWN.y) < 70;
+    const z = Math.max(
+      w / (w < h ? 385 : 700),
+      h / (w < h ? (reveal ? 535 : 450) : 460),
+    );
     this.cameras.main
       .setBounds(0, 0, WORLD.width, WORLD.height)
       .setZoom(Math.max(0.65, z))
-      .startFollow(this.diorama.actor, true, 0.1, 0.1, 0, 28);
+      .startFollow(this.diorama.actor, true, 0.1, 0.1, reveal ? -40 : 0, 28);
   }
   private renderUI() {
     let m = this.shift;
@@ -169,6 +284,7 @@ export class GameScene extends Phaser.Scene {
       this.halted,
       m.actions(site?.id).map((a) => a.label),
     ].join("/");
+    this.renderInfo();
     if (summary === this.lastUI) return;
     this.lastUI = summary;
     $("app").dataset.phase = String(m.phase);
@@ -234,7 +350,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     let tgt = targetFor(m);
-    $("route").textContent = "";
+    $("route").textContent = "К цели";
     $("route").title = "Маршрут: " + stopLabel(tgt);
     $("route").setAttribute("aria-label", $("route").title);
     ($("route") as HTMLButtonElement).disabled =
@@ -327,6 +443,7 @@ export class GameScene extends Phaser.Scene {
         b.onclick = () => {
           if (this.halted || this.shift.lost || this.shift.done) return;
           this.shift.purchase(a.key);
+          if (site) this.showInfo({ site: site.id, action: a.key });
           this.renderUI();
         };
         actions.append(b);
@@ -357,11 +474,13 @@ export class GameScene extends Phaser.Scene {
       if (dx || dy) {
         this.dest = undefined;
         this.stick.reset();
+        this.focusInfo = undefined;
         $("app").dataset.input = "mouse";
       } else if (Math.hypot(this.stick.vector.x, this.stick.vector.y) > 0.03) {
         dx = this.stick.vector.x;
         dy = this.stick.vector.y;
         this.dest = undefined;
+        this.focusInfo = undefined;
       }
       if (dx || dy) this.dest = undefined;
       else if (this.dest) {
@@ -371,12 +490,29 @@ export class GameScene extends Phaser.Scene {
           dx = dy = 0;
           this.dest = undefined;
         } else {
-          const d = Math.hypot(dx, dy);
-          dx /= d;
-          dy /= d;
+          const d = Math.hypot(dx, dy),
+            step = B.speed * Math.min(0.08, ms / 1000);
+          const scale = Math.min(1, d / Math.max(0.001, step));
+          dx = (dx / d) * scale;
+          dy = (dy / d) * scale;
         }
       }
       m.tick(ms / 1000, dx, dy);
+    }
+    const cam = this.cameras.main;
+    const portrait = this.scale.width < this.scale.height;
+    if (portrait) {
+      const reveal = !m.fixed && Math.hypot(m.x - SPAWN.x, m.y - SPAWN.y) < 70;
+      const desired = Math.max(
+        this.scale.width / 385,
+        this.scale.height / (reveal ? 535 : 450),
+      );
+      if (Math.abs(cam.zoom - desired) > 0.003)
+        cam.setZoom(Phaser.Math.Linear(cam.zoom, desired, 0.1));
+      cam.setFollowOffset(
+        Phaser.Math.Linear(cam.followOffset.x, reveal ? -40 : 0, 0.12),
+        28,
+      );
     }
     this.metrics.observe(m);
     if (m.age >= this.nextSave) {
@@ -396,9 +532,16 @@ export class GameScene extends Phaser.Scene {
     if (m.noticeId !== this.lastNotice) {
       this.lastNotice = m.noticeId;
       this.noticeSince = m.age;
+      const feedback = feedbackFor(m.notice);
+      if (feedback) {
+        $("feedback").textContent = feedback;
+        $("feedback").hidden = false;
+        this.feedbackUntil = m.age + 2.6;
+      }
       $("toast").textContent = "";
     }
     if (m.age - this.noticeSince > 2.4) $("toast").textContent = "";
+    if (m.age >= this.feedbackUntil) $("feedback").hidden = true;
     this.renderUI();
   }
 }

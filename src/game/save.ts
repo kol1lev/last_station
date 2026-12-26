@@ -1,4 +1,11 @@
-import { WORLD, SPAWN, POINTS, oldPoints, migratePosition } from "./layout.ts";
+import {
+  WORLD,
+  SPAWN,
+  POINTS,
+  oldPoints,
+  previousPoints,
+  migratePosition,
+} from "./layout.ts";
 import { AlphaShift } from "./alpha.ts";
 import { Battle } from "./battle.ts";
 import { roles, hire, type Job } from "./crew.ts";
@@ -36,10 +43,26 @@ export function restore(text: string): AlphaShift | undefined {
     if (!obj(env) || env.v !== 1 || !obj(env.state)) return;
     let v = env.state,
       m = new AlphaShift();
-    const legacy = v.layoutVersion !== WORLD.revision;
+    const from =
+      v.layoutVersion === 2
+        ? 2
+        : v.layoutVersion === WORLD.revision
+          ? WORLD.revision
+          : 1;
+    const legacy = from !== WORLD.revision;
+    const old = from === 2 ? previousPoints : oldPoints;
+
     if (
-      !finite(v.x, WORLD.left, legacy ? 920 : WORLD.right) ||
-      !finite(v.y, WORLD.top, legacy ? 512 : WORLD.bottom) ||
+      !finite(
+        v.x,
+        WORLD.left,
+        from === 1 ? 920 : from === 2 ? 1397 : WORLD.right,
+      ) ||
+      !finite(
+        v.y,
+        WORLD.top,
+        from === 1 ? 512 : from === 2 ? 857 : WORLD.bottom,
+      ) ||
       !finite(v.heat, 0, 100) ||
       ![1, 2, 3].includes(Number(v.phase)) ||
       v.done ||
@@ -62,8 +85,12 @@ export function restore(text: string): AlphaShift | undefined {
       "pack",
     ]);
     if (legacy) {
-      m.x = SPAWN.x;
-      m.y = SPAWN.y;
+      if (from === 2) {
+        Object.assign(m, migratePosition(m.x, m.y, from));
+      } else {
+        m.x = SPAWN.x;
+        m.y = SPAWN.y;
+      }
       m.work = 0;
     }
     m.bag = cargo(v.bag);
@@ -73,7 +100,8 @@ export function restore(text: string): AlphaShift | undefined {
       if (!obj(w) || !Object.hasOwn(roles, String(w.job))) throw Error("crew");
       let worker = hire(w.job as Job);
       copy(worker, w, ["x", "y", "trips", "wait", "returning"]);
-      if (legacy) Object.assign(worker, migratePosition(worker.x, worker.y));
+      if (legacy)
+        Object.assign(worker, migratePosition(worker.x, worker.y, from));
       if (!["coal", "scrap", "wood"].includes(String(w.cargo)))
         throw Error("cargo");
       worker.cargo = w.cargo as typeof worker.cargo;
@@ -126,8 +154,8 @@ export function restore(text: string): AlphaShift | undefined {
         const a = { id: 0, x: 0, y: 0, hp: 0, maxHp: 0, speed: 0 };
         copy(a, e, Object.keys(a));
         if (legacy) {
-          a.x += POINTS.hall.x - oldPoints.hall.x;
-          a.y += POINTS.hall.y - oldPoints.hall.y;
+          a.x += POINTS.hall.x - old.hall.x;
+          a.y += POINTS.hall.y - old.hall.y;
         }
         return a;
       });
@@ -177,8 +205,8 @@ export function restore(text: string): AlphaShift | undefined {
         ids.add(Number(p.id));
         m.passengers.push({
           id: Number(p.id),
-          x: Number(p.x) + (legacy ? POINTS.hall.x - oldPoints.hall.x : 0),
-          y: Number(p.y) + (legacy ? POINTS.hall.y - oldPoints.hall.y : 0),
+          x: Number(p.x) + (legacy ? POINTS.hall.x - old.hall.x : 0),
+          y: Number(p.y) + (legacy ? POINTS.hall.y - old.hall.y : 0),
           state: p.state as "arrive" | "wait" | "leave",
         });
       }
@@ -211,7 +239,7 @@ export function restore(text: string): AlphaShift | undefined {
         n.regrow = n.hp === 0 ? Math.max(0.01, Number(saved.regrow)) : 0;
       }
     }
-    if (!legacy && Array.isArray(v.drops)) {
+    if (from >= 2 && Array.isArray(v.drops)) {
       const ids = new Set<number>();
       for (const p of v.drops.slice(0, m.nodes.length)) {
         if (

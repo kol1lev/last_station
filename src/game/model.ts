@@ -72,29 +72,14 @@ export class Shift extends CoreShift {
         { icon: "wood", current: this.stoveBuild.wood, needed: 2 },
         { icon: "scrap", current: this.stoveBuild.scrap, needed: 1 },
       ];
-    if (id === "stove" && this.fixed) {
-      const req = [
+    if (id === "stove" && this.fixed)
+      return [
         {
           icon: "coal",
           current: this.fuelled && this.heat >= 96 ? 1 : 0,
           needed: 1,
         },
       ];
-      const pending = this.construction.find((c) => c.site === id);
-      if (!pending && !this.actions(id).some((a) => a.key === "stoker"))
-        return req;
-      if (!pending)
-        return req.concat({
-          icon: "coin",
-          current: 0,
-          needed: roles.stoker.cost,
-        });
-      return req.concat({
-        icon: "coin",
-        current: pending.total - pending.remaining.coins,
-        needed: pending.total,
-      });
-    }
     if (id === "hall") return [];
     if (!this.visible().some((s) => s.id === id)) {
       if (["workshop", "store", "canteen"].includes(id))

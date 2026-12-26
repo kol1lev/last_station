@@ -24,7 +24,7 @@ with sync_playwright() as p:
  s=state(pg);pg.keyboard.down('s')
  for i in range(35):
   pg.wait_for_timeout(100)
-  if state(pg)['y']>=600:break
+  if state(pg)['y']>=730:break
  pg.keyboard.up('s');pg.wait_for_timeout(1600)
  t=state(pg);assert t['y']>s['y']+85 and t['bag']['wood']>0,(s['y'],t['y'],t['bag'])
  pg.screenshot(path=str(E/'desktop-cargo.png'))
@@ -39,7 +39,7 @@ with sync_playwright() as p:
   touch('touchStart',[{'x':x,'y':y}]);touch('touchMove',[{'x':x,'y':y+64}])
   pg.wait_for_timeout(470);pg.screenshot(path=str(E/(str(width)+'-stick.png')))
   for i in range(35):
-   if state(pg)['y']>=600:break
+   if state(pg)['y']>=730:break
    pg.wait_for_timeout(100)
   touch('touchEnd',[]);pg.wait_for_timeout(1600)
   after=state(pg);assert after['y']>initial['y']+85 and after['bag']['wood']>0,(initial['y'],after['y'],after['bag']);pg.wait_for_timeout(350);release=state(pg)

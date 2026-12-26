@@ -5,6 +5,7 @@ import { targetFor } from "./guidance";
 import type { Resource } from "./physical";
 import type { Job } from "./crew";
 import { B } from "./balance";
+import { WORLD, POINTS, SPAWN, RESOURCE_POCKETS } from "./layout";
 
 const ART = {
   fir: [67, 92, 0x427968],
@@ -13,7 +14,7 @@ const ART = {
   shale: [60, 42, 0x445c70],
   slate: [60, 42, 0x587489],
   "shale-chips": [42, 21, 0x718999],
-  yard: [1440, 900, 0xdce9e1],
+  yard: [1840, 1160, 0xdce9e1],
   "water-tower": [90, 132, 0xbd7753],
   "platform-bench": [76, 47, 0x926f51],
   baggage: [62, 51, 0xc69251],
@@ -181,13 +182,17 @@ export class Diorama {
       this.ensureTexture(k);
     // These original, depth-sorted props mark activity areas without becoming invisible walls.
     for (const [name, x, y, size] of [
-      ["water-tower", 541, 239, 1.03],
-      ["platform-bench", 604, 308, 0.7],
-      ["platform-bench", 605, 332, 0.68],
-      ["baggage", 853, 345, 0.74],
-      ["baggage", 1125, 190, 0.7],
-      ["platform-bench", 813, 489, 0.7],
-      ["baggage", 870, 508, 0.67],
+      ["water-tower", 741, 369, 1.03],
+      ["platform-bench", 804, 438, 0.7],
+      ["platform-bench", 805, 462, 0.68],
+      ["baggage", 1053, 475, 0.74],
+      ["baggage", 1325, 320, 0.7],
+      ["platform-bench", 1013, 619, 0.7],
+      ["baggage", 1140, 481, 0.67],
+      ["platform-bench", 1188, 920, 0.77],
+      ["water-tower", 284, 384, 0.88],
+      ["baggage", 434, 776, 0.65],
+      ["platform-bench", 1474, 532, 0.72],
     ] as const)
       this.closeProps.push(this.image(name, x, y, size).setDepth(y - 1));
     this.image("yard", 0, 0, 1).setOrigin(0).setDepth(-30);
@@ -232,12 +237,12 @@ export class Diorama {
           fontFamily: "system-ui, sans-serif",
           fontSize: "11px",
           fontStyle: "bold",
-          color: "#f5f6ec",
-          backgroundColor: "#27485bed",
-          padding: { x: 5, y: 2 },
+          color: "#fbf7e5",
+          backgroundColor: "#274e56ee",
+          padding: { x: 6, y: 2 },
         })
         .setOrigin(0.5, 0)
-        .setDepth(1620)
+        .setDepth(1656)
         .setVisible(false);
       if (source(site.id))
         this.piles.set(site.id, scene.add.graphics().setDepth(site.y - 4));
@@ -272,7 +277,7 @@ export class Diorama {
     this.handCargo = scene.add.graphics();
     // Removing this image from the main display list is handled by Container.
     this.actor = scene.add
-      .container(720, 450, [this.keeper, this.handCargo])
+      .container(SPAWN.x, SPAWN.y, [this.keeper, this.handCargo])
       .setDepth(1800);
     this.reward = scene.add
       .text(0, 0, "", {
@@ -433,6 +438,17 @@ export class Diorama {
         image.setVisible(false);
         label.setVisible(false);
         this.piles.get(site.id)?.clear();
+        const district = [
+          site,
+          ...RESOURCE_POCKETS[site.id].map((point) => ({ ...site, ...point })),
+        ].sort(
+          (a, b) =>
+            Math.hypot(m.x - a.x, m.y - a.y) - Math.hypot(m.x - b.x, m.y - b.y),
+        )[0];
+        if (Math.hypot(m.x - district.x, m.y - district.y) < 145) {
+          // Name near the open path edge, not across tree tops.
+          this.nearName(label, m, district, district.x - 39, district.y - 17);
+        }
         continue;
       }
       // Future districts remain empty until their phase unlocks.
@@ -510,6 +526,28 @@ export class Diorama {
         continue;
       }
       this.recipeMarker(m, extract, view);
+      if (!label.visible && Math.hypot(m.x - site.x, m.y - site.y) < 145) {
+        if (site.id === "hall") {
+          // Queue name sits over the hall front, separate from confirmation badge.
+          this.nearName(label, m, site, site.x - 41, site.y - 36);
+        } else if (site.id === "scrap") {
+          this.nearName(
+            label,
+            m,
+            site,
+            site.x,
+            site.y - view.image.displayHeight * 0.8 - 13,
+          );
+        } else {
+          this.nearName(
+            label,
+            m,
+            site,
+            site.x,
+            site.y - view.image.displayHeight * 0.82 - 13,
+          );
+        }
+      }
       const order = m.construction.find((c) => c.site === site.id);
       const isStove = site.id === "stove" && !m.fixed;
       const isObjective = site.id === objective;
@@ -899,6 +937,29 @@ export class Diorama {
     }
   }
 
+  private nearName(
+    label: Phaser.GameObjects.Text,
+    m: Shift,
+    site: Site,
+    x: number,
+    y: number,
+  ) {
+    // Short proximity-only labels; reserve main HUD for the action explanation.
+    if (Math.hypot(m.x - site.x, m.y - site.y) > 150) return;
+    const cam = this.scene.cameras.main,
+      box = cam.worldView,
+      z = Math.max(0.1, cam.zoom);
+    if (box.width > 0 && !box.contains(site.x, site.y)) return;
+    if (label.text !== site.name) label.setText(site.name);
+    const w = label.width;
+    const sx =
+      box.width > w + 16 / z
+        ? clamp(x, box.left + w / 2 + 6 / z, box.right - w / 2 - 6 / z)
+        : x;
+    const sy = box.height > 0 ? Math.max(y, box.top + 68 / z) : y;
+    label.setPosition(sx, sy).setVisible(true);
+  }
+
   private recipeMarker(m: Shift, v: Extract, view: SiteView) {
     const site = view.site;
     if (!v.recipeAt) return;
@@ -918,6 +979,7 @@ export class Diorama {
     // off-screen structure's card into another district.
     const repair = site.id === "stove" && !m.fixed;
     const locked = !view.image.visible;
+    if (locked && Math.hypot(m.x - site.x, m.y - site.y) > 170) return;
     const list = entries.filter(
       (e) => e.icon !== "repair" || entries.length === 1,
     );
@@ -935,6 +997,7 @@ export class Diorama {
     const widths = list.map((e) =>
       Math.max(34, 25 + String(e.current + "/" + e.needed).length * 6.2),
     );
+    const nearby = Math.hypot(m.x - site.x, m.y - site.y) < 150;
     const width =
       widths.reduce((a, b) => a + b, 0) + 10 + (repair || locked ? 18 : 0);
     const h = 25,
@@ -942,6 +1005,10 @@ export class Diorama {
     const cam = this.scene.cameras.main,
       viewBox = cam.worldView,
       zoom = Math.max(0.1, cam.zoom);
+    // An offscreen foundation must not project half a recipe into the
+    // adjacent building. Reveal its card once its own anchor enters view.
+    if (viewBox.width > 0 && (site.x < viewBox.left || site.x > viewBox.right))
+      return;
     if (viewBox.width > 0 && viewBox.contains(site.x, site.y)) {
       const margin = 7 / zoom;
       if (viewBox.width > width + margin * 2)
@@ -950,7 +1017,7 @@ export class Diorama {
           viewBox.left + width * 0.5 + margin,
           viewBox.right - width * 0.5 - margin,
         );
-      const top = viewBox.top + 66 / zoom + h * 0.5,
+      const top = viewBox.top + 66 / zoom + h * 0.5 + (nearby ? 16 : 0),
         bottom = viewBox.bottom - 27 / zoom - h * 0.5;
       if (top < bottom) anchorY = clamp(anchorY, top, bottom);
     }
@@ -960,6 +1027,9 @@ export class Diorama {
       anchorX + width * 0.5 - 8,
     );
     const left = anchorX - width * 0.5;
+    if (nearby) {
+      this.nearName(view.label, m, site, anchorX, anchorY - h / 2 - 16);
+    }
     const muted = list.every((e) => e.current >= e.needed),
       c = muted ? 0x418365 : 0x527d7b;
     g.fillStyle(0x365c65, 0.22).fillRoundedRect(
@@ -1403,9 +1473,12 @@ export class Diorama {
           dir = p.x < st.x ? -1 : 1;
         tag.setPosition(x + dir * 11, y + 15);
         const price = p.label.match(/(\d+)\s*(?:жет\.?|монет|₽)/i)?.[1];
-        const msg = order
-          ? order.progress + " / " + order.total
+        const count = order
+          ? order.progress + "/" + order.total
           : (price ?? "");
+        const shortName =
+          p.key === "axe" ? "Топоры" : p.key === "pick" ? "Кирки" : "";
+        const msg = (close && shortName ? shortName + " · " : "") + count;
         if (tag.text !== msg) tag.setText(msg);
       }
     }
@@ -1796,7 +1869,7 @@ export class Diorama {
     if (dt >= 0 && dt < 0.95) {
       this.reward
         .setPosition(
-          clamp(this.rewardOrigin.x, 80, 1360),
+          clamp(this.rewardOrigin.x, 80, WORLD.width - 80),
           this.rewardOrigin.y - 69 - 23 * dt,
         )
         .setAlpha(clamp((0.95 - dt) * 4));
@@ -1840,10 +1913,10 @@ export class Diorama {
     // Constant snow count across desktop/mobile. Updated positions are derived
     // from elapsed simulation time, so pausing or replaying never adds objects.
     const t = m.age;
-    for (let i = 0; i < 108; i++) {
-      const x = (i * 89.7 + t * (14 + (i % 3) * 7)) % 1440;
-      const y = (i * 37.13 + t * (7 + (i % 5) * 3)) % 900;
-      const toStove = Math.hypot(x - 720, y - 390);
+    for (let i = 0; i < 154; i++) {
+      const x = (i * 89.7 + t * (14 + (i % 3) * 7)) % WORLD.width;
+      const y = (i * 37.13 + t * (7 + (i % 5) * 3)) % WORLD.height;
+      const toStove = Math.hypot(x - POINTS.stove.x, y - POINTS.stove.y);
       if (m.fuelled && toStove < m.heat * 0.85) continue;
       this.weather
         .fillStyle(0xffffff, 0.28 + (i % 4) * 0.13)

@@ -1,4 +1,4 @@
-import { POINTS } from "./layout.ts";
+import { POINTS, RESOURCE_POCKETS } from "./layout.ts";
 export type HarvestResource = "wood" | "coal";
 export type GatherNode = {
   id: number;
@@ -75,13 +75,31 @@ const quarryOffsets = [
   [138, 109],
 ];
 const forest = groveOffsets.map(([x, y], i) => [
-  Math.max(620 + (i % 3) * 2, x + POINTS.wood.x),
+  Math.max(820 + (i % 3) * 2, x + POINTS.wood.x),
   y + POINTS.wood.y + (i < 5 ? 30 : i < 10 ? 18 : 0),
 ]);
 const quarry = quarryOffsets.map(([x, y], i) => [
-  Math.min(592 - (i % 3) * 2, x + POINTS.coal.x),
+  Math.min(792 - (i % 3) * 2, x + POINTS.coal.x),
   y + POINTS.coal.y,
 ]);
+const pocketOffsets = [
+  [-73, -54],
+  [-25, -61],
+  [25, -56],
+  [75, -52],
+  [-81, 0],
+  [-29, -6],
+  [25, 8],
+  [76, 2],
+  [-70, 55],
+  [-20, 59],
+  [28, 54],
+  [73, 60],
+];
+for (const c of RESOURCE_POCKETS.wood)
+  for (const [x, y] of pocketOffsets) forest.push([c.x + x, c.y + y]);
+for (const c of RESOURCE_POCKETS.coal)
+  for (const [x, y] of pocketOffsets) quarry.push([c.x + x, c.y + y]);
 export type GroundDrop = {
   id: number;
   resource: HarvestResource;

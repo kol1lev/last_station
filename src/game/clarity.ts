@@ -1,0 +1,316 @@
+import { sites, type Place } from "./core.ts";
+import type { AlphaShift } from "./alpha.ts";
+import { targetFor } from "./guidance.ts";
+export type ResourceInfo =
+  "wood" | "coal" | "scrap" | "coins" | "heat" | "guests";
+export type InfoChoice =
+  | { site: Place }
+  | { resource: ResourceInfo }
+  | { site: Place; action: string };
+export type Info = {
+  title: string;
+  body: string;
+  effect: string;
+  recipeTitle?: string;
+  rows?: { icon: string; current: number; needed: number }[];
+};
+export const materialName: Record<string, string> = {
+  wood: "Доски",
+  scrap: "Металл",
+  coal: "Уголь",
+  coin: "Монеты",
+  guest: "Пассажиры",
+  crew: "Рабочие",
+  repair: "Ремонт",
+};
+export const resourceInfo: Record<ResourceInfo, Info> = {
+  wood: {
+    title: "Доски",
+    body: "Руби деревья в лесу.",
+    effect: "Печь, укрепления и поезд строятся из досок.",
+  },
+  coal: {
+    title: "Уголь",
+    body: "Добывай в каменном карьере.",
+    effect: "1 уголь в печь = +18 тепла.",
+  },
+  scrap: {
+    title: "Металл",
+    body: "Забирай лом на восточной площадке.",
+    effect: "Нужен для ремонта печи, техники и поезда.",
+  },
+  coins: {
+    title: "Монеты",
+    body: "За каждого согретого пассажира дают 6 монет.",
+    effect: "Покупай топоры, кирки, рабочих и постройки.",
+  },
+  heat: {
+    title: "Тепло",
+    body: "Уголь в работающей печи пополняет запас.",
+    effect: "Приём расходует 8 тепла. Без печи или топлива вход закрыт.",
+  },
+  guests: {
+    title: "Пассажиры",
+    body: "Ожидают у северного вокзала.",
+    effect: "5 принятых открывают рабочие здания, 14 и 2 рабочих — депо.",
+  },
+};
+const defaultInfo: Record<Place, Info> = {
+  wood: {
+    title: "Лес",
+    body: "Остановись у дерева — герой рубит сам.",
+    effect: "Доски идут в печь и постройки.",
+    recipeTitle: "Улучшение (необязательно)",
+  },
+  coal: {
+    title: "Карьер",
+    body: "Остановись у валуна — герой добывает уголь.",
+    effect: "Уголь → тепло в печи.",
+    recipeTitle: "Улучшение (необязательно)",
+  },
+  scrap: {
+    title: "Металл",
+    body: "Подойди к стойке — собери лом.",
+    effect: "Металл идёт на ремонт печи, техники и поезда.",
+  },
+  stove: {
+    title: "Печь",
+    body: "Доски и металл восстанавливают печь.",
+    effect: "Уголь → тепло → можно принять пассажиров.",
+    recipeTitle: "Ремонт",
+  },
+  hall: {
+    title: "Вокзал",
+    body: "Прими ожидающих пассажиров, когда печь работает.",
+    effect: "Один пассажир: −8 тепла, +6 монет.",
+  },
+  workshop: {
+    title: "Мастерская",
+    body: "Здесь нанимают механика.",
+    effect: "Механик сам добывает металл и несёт его на склад.",
+    recipeTitle: "Найм",
+  },
+  store: {
+    title: "Склад",
+    body: "Подойди и сдай груз: он станет общим запасом.",
+    effect: "Носильщик пополняет склад досками, углём и металлом.",
+    recipeTitle: "Найм",
+  },
+  canteen: {
+    title: "Столовая",
+    body: "Найми повара, чтобы помогать с очередью.",
+    effect: "Повар сам обслуживает пассажиров при достаточном тепле.",
+    recipeTitle: "Найм",
+  },
+  defense: {
+    title: "Бастионы",
+    body: "Строй стены, ворота и башни.",
+    effect: "Укрепления и дозорные отражают ледяные волны.",
+    recipeTitle: "Стройка",
+  },
+  train: {
+    title: "Депо",
+    body: "Восстанови 5 частей поезда.",
+    effect: "Отбей волны, начни посадку и дай отправление.",
+    recipeTitle: "Ремонт поезда",
+  },
+  siding: {
+    title: "Разъезд",
+    body: "Собирай доски и металл старого пути.",
+    effect: "Дополнительный источник для укреплений и поезда.",
+  },
+  yardCart: {
+    title: "Дрезина",
+    body: "Восстанови грузовую дрезину.",
+    effect: "Она регулярно привозит доски и металл на склад.",
+    recipeTitle: "Стройка",
+  },
+};
+const actionEffect: Record<string, string> = {
+  axe: "Ещё один вращающийся топор: больше целей, шире радиус, +3 места для досок.",
+  pick: "Ещё одна вращающаяся кирка: больше целей, шире радиус, +3 места для угля.",
+  pack: "Вместимость каждого ресурса увеличится на 2.",
+  porter: "Носильщик сам привозит доски, металл и уголь на склад.",
+  stoker: "Кочегар добывает уголь и поддерживает отопление.",
+  cook: "Повар автоматически обслуживает очередь при тепле.",
+  mechanic: "Механик сам приносит металл на склад.",
+  wall: "Частокол повышает предел защиты на 28 и уменьшает урон от тварей.",
+  gate: "Ворота повышают предел защиты на 15 и замедляют тварей.",
+  tower: "Тепловая башня сама атакует ближайших тварей.",
+  guard: "Дозорный помогает отбивать атаки у вокзала.",
+  patch: "Ремонт восстановит до 40 прочности ограды.",
+  cart: "Дрезина регулярно привозит 3 доски и 3 металла.",
+  repair: "Эта деталь приближает поезд к готовности.",
+  dispatch: "Открывает третью фазу и подготовку последнего рейса.",
+  board: "Начинает посадку и вызывает последнюю волну.",
+  depart: "Отправляет пассажиров в безопасную зону.",
+  deposit: "Материалы из сумки перейдут на склад.",
+  beam: "Прожектор поражает тварей; затем перезаряжается.",
+  inspect: "Осмотр даст 2 металла и 12 защиты.",
+};
+export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
+  let info = { ...defaultInfo[id] };
+  if (!m.visible().some((s) => s.id === id)) {
+    info.body =
+      id === "train"
+        ? "Сначала прими 14 пассажиров и найми 2 рабочих."
+        : id === "defense" || id === "siding" || id === "yardCart"
+          ? "Откроется после подготовки линии в депо."
+          : "Откроется после приёма 5 пассажиров.";
+    info.recipeTitle = "Открытие";
+  } else if (id === "stove") {
+    if (m.fixed) {
+      info.body = m.fuelled
+        ? "Работает. Подкладывай уголь, когда запас падает."
+        : "Исправна. Принеси уголь, чтобы запустить отопление.";
+      info.effect = "1 уголь = +18 тепла. Тепло открывает вход на вокзал.";
+      info.recipeTitle = "Топливо";
+    }
+  } else if (id === "hall") {
+    info.body = m.admission.ready
+      ? "Приём открыт. Подойди к входу."
+      : m.admission.reason === "repair"
+        ? "Пока закрыт: сначала восстанови печь."
+        : m.admission.reason === "cold"
+          ? "Пока закрыт: отнеси уголь в печь."
+          : "Пока нет готовых пассажиров. Подожди очередь.";
+  } else if (id === "wood" || id === "coal") {
+    if (m.toolLevels[id === "wood" ? "wood" : "coal"] > 0)
+      info.body =
+        id === "wood"
+          ? "Вращающиеся топоры рубят и на ходу."
+          : "Вращающиеся кирки добывают и на ходу.";
+  }
+  if (action && actionEffect[action]) {
+    info.effect = actionEffect[action];
+    const p = m.orderAt(id, action),
+      cost = m.costFor(action);
+    if (!p && !m.actions(id).some((a) => a.key === action)) {
+      info.body = "Готово! " + info.body;
+      info.recipeTitle = undefined;
+      info.rows = [];
+      return info;
+    }
+    if (cost) {
+      info.recipeTitle =
+        !p &&
+        ((action === "axe" && m.toolLevels.wood > 0) ||
+          (action === "pick" && m.toolLevels.coal > 0))
+          ? "Следующий уровень"
+          : "Оплата";
+      info.rows = (["wood", "scrap", "coins"] as const)
+        .filter((k) => cost[k] > 0)
+        .map((k) => ({
+          icon: k === "coins" ? "coin" : k,
+          current: cost[k] - (p?.remaining[k] ?? cost[k]),
+          needed: cost[k],
+        }));
+      return info;
+    }
+  }
+  info.rows = m.recipeAt(id).filter((r) => r.icon !== "repair");
+  return info;
+}
+export function infoFor(m: AlphaShift, choice: InfoChoice): Info {
+  return "resource" in choice
+    ? resourceInfo[choice.resource]
+    : siteCard(m, choice.site, "action" in choice ? choice.action : undefined);
+}
+export function nearInfo(m: AlphaShift): Place | undefined {
+  const s = [...m.visible()].sort(
+    (a, b) =>
+      Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y),
+  )[0];
+  if (s && Math.hypot(s.x - m.x, s.y - m.y) < 110) return s.id;
+  // Reserve groves and quarry pockets are part of the same economy.
+  const n = m.nodes.find((n) => Math.hypot(n.x - m.x, n.y - m.y) < 78);
+  return n?.resource;
+}
+export function hitInfo(
+  m: AlphaShift,
+  x: number,
+  y: number,
+): Place | undefined {
+  const node = m.nodes
+    .filter((n) => Math.abs(n.x - x) < 43 && y >= n.y - 100 && y <= n.y + 26)
+    .sort(
+      (a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y),
+    )[0];
+  const p = m.pads.find((q) => Math.hypot(q.x - x, q.y - y) < q.radius + 8);
+  if (p) return p.site;
+  const site = sites
+    .filter((s) => Math.abs(s.x - x) < 85 && y >= s.y - 155 && y <= s.y + 38)
+    .sort(
+      (a, b) =>
+        Math.abs(a.x - x) * 1.8 +
+        Math.abs(a.y - 40 - y) -
+        (Math.abs(b.x - x) * 1.8 + Math.abs(b.y - 40 - y)),
+    )[0];
+  return site?.id ?? node?.resource;
+}
+export function nextStep(m: AlphaShift): { target: Place; text: string } {
+  const target = targetFor(m);
+  if (!m.fixed) {
+    if (target === "wood")
+      return {
+        target,
+        text: "Лес · " + (2 - m.stoveBuild.wood) + " доски для печи",
+      };
+    if (target === "scrap") return { target, text: "Металл · 1 для печи" };
+    return {
+      target,
+      text: "Печь · отнеси " + (m.stoveBuild.wood < 2 ? "доски" : "металл"),
+    };
+  }
+  if (!m.fuelled || m.heat < 34)
+    return {
+      target,
+      text:
+        target === "coal" ? "Карьер · уголь для печи" : "Печь · подложи уголь",
+    };
+  if (m.phase === 1)
+    return {
+      target,
+      text: m.admission.ready
+        ? "Вокзал · +6 монет за человека"
+        : "Вокзал · дождись пассажира",
+    };
+  if (m.phase === 2)
+    return {
+      target,
+      text:
+        target === "stove"
+          ? "Печь · найми кочегара"
+          : target === "store"
+            ? "Склад · найми носильщика"
+            : target === "train"
+              ? "Депо · подготовь линию"
+              : "Вокзал · прими " + m.served + "/14",
+    };
+  return {
+    target,
+    text:
+      target === "defense"
+        ? "Бастионы · защита от волн"
+        : target === "train"
+          ? "Депо · подготовь последний рейс"
+          : "Осмотри линию",
+  };
+}
+export function feedbackFor(notice: string): string {
+  if (notice.includes("Печь починена")) return "Печь исправна! Теперь уголь";
+  if (notice.includes("Огонь разгорелся")) return "Тепло +18";
+  if (notice.includes("Пассажир в тепле")) return "+6 монет · пассажир в тепле";
+  if (notice.startsWith("Ремонт печи:"))
+    return "Материал принят · " + notice.split(":")[1].trim();
+  if (notice.startsWith("Топоры:") || notice.startsWith("Кирки:"))
+    return notice;
+  if (notice.includes("выходит на смену")) return notice;
+  if (
+    notice.includes("восстановлен") ||
+    notice.includes("· готово") ||
+    notice.includes("Глава")
+  )
+    return notice.slice(0, 62);
+  return "";
+}

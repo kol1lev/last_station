@@ -22,7 +22,11 @@ function visit(id, sec = 0) {
   let t = sites.find((i) => i.id === id);
   assert(m.visible().includes(t), "visible " + id);
   for (let k = 0; k < 300 && Math.hypot(m.x - t.x, m.y - t.y) > 3; k++)
-    m.tick(0.05, t.x - m.x, t.y - m.y);
+    m.tick(
+      0.05,
+      (t.x - m.x) / Math.max(7.25, Math.hypot(t.x - m.x, t.y - m.y)),
+      (t.y - m.y) / Math.max(7.25, Math.hypot(t.x - m.x, t.y - m.y)),
+    );
   wait(sec);
 }
 visit("wood", 3);

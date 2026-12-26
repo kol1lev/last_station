@@ -38,7 +38,11 @@ function visit(id, sec = 0) {
     k < 300 && Math.hypot(m.x - t.x, m.y - t.y) > 4 && !m.done && !m.lost;
     k++
   )
-    tick(0.05, t.x - m.x, t.y - m.y);
+    tick(
+      0.05,
+      (t.x - m.x) / Math.max(7.25, Math.hypot(t.x - m.x, t.y - m.y)),
+      (t.y - m.y) / Math.max(7.25, Math.hypot(t.x - m.x, t.y - m.y)),
+    );
   wait(sec);
 }
 visit("wood", 3);
