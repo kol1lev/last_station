@@ -11,7 +11,7 @@ import {PLATFORM_ATTACK_POINT,structureId,structurePoint,type StructureId} from 
 import { RESOURCE_FACES } from "./resource-figures.ts";
 import { orbitTargets } from "./orbit.ts";
 import { isUpgrade, isArchery, needsLongHold, UPGRADE_PADS } from "./upgrades.ts";
-import { WORLD, POINTS, SPAWN, EXPANSION, MINE } from "./layout";
+import { WORLD, POINTS, SPAWN, EXPANSION, MINE,PASSENGER_EXIT } from "./layout";
 
 const ART = {
   fir: [67, 92, 0x427968],
@@ -49,6 +49,8 @@ const ART = {
   canteen: [164, 128, 0xcc8a65],
   "resource-coal":[48,48,0x2f424c],
   train: [224, 112, 0x385b68],
+  "train-stage-0":[224,112,0x385b68],"train-stage-1":[224,112,0x385b68],"train-stage-2":[224,112,0x385b68],
+  "train-stage-3":[224,112,0x385b68],"train-stage-4":[224,112,0x385b68],
   coach: [180, 94, 0xa97955],
   siding: [112, 104, 0x9f9f88],
   yardCart: [112, 104, 0x8e745d],
@@ -126,7 +128,9 @@ type BattleView = {
   cartPhase?: number;
   flash?: number;
   boarding?: boolean;
-  clear?: boolean;
+  boardingAt?:number;
+  aliveTime?:number;
+  boardingRemaining?:number;
 };
 type SiteView = {
   site: Site;
@@ -166,7 +170,7 @@ export class Diorama {
   private readonly cartMeals:Phaser.GameObjects.Graphics[]=[];
   private readonly cartOffsets=new WeakMap<Phaser.GameObjects.Image,Point>();
   private readonly coaches: Phaser.GameObjects.Image[] = [];
-  private boardingSince = -1;
+  private readonly boarders:Phaser.GameObjects.Image[]=[];
   private readonly directionPos=new WeakMap<Phaser.GameObjects.Image,Point>();
   private readonly fortViews=new Map<FortId,{fence:Phaser.GameObjects.Graphics; tiles:Phaser.GameObjects.Image[]}>();
   private readonly archerViews:Phaser.GameObjects.Image[]=[];
@@ -268,7 +272,7 @@ export class Diorama {
               : 1.05;
       const isTrain = site.id === "train";
       const image = this.image(
-        fortById(site.id) ? "worksite" : site.id==="scrap"?"mine":site.id as ArtKey,
+        fortById(site.id) ? "worksite" : site.id==="scrap"?"mine":site.id==="train"?"train-stage-0":site.id as ArtKey,
         site.x,
         site.id==="scrap"?MINE.portalY:site.y - (isTrain ? 20 : 9),
         scale,
@@ -294,6 +298,7 @@ export class Diorama {
       const guest = this.image("guest", 0, 0, 0.75).setVisible(false);
       this.guests.push(guest);
     }
+    for(let i=0;i<12;i++)this.boarders.push(this.image("guest",0,0,.75).setVisible(false));
     for (let i = 0; i < 4; i++) {
       const helper = this.image("helper", 0, 0, 0.87).setVisible(false);
       this.helpers.push(helper);
@@ -427,7 +432,6 @@ export class Diorama {
       this.lastNotice = -1;
       this.rewardStart = -10;
       this.facingLeft = false;
-      this.boardingSince = -1;
       this.previouslyVisible.clear();
       this.revealTime.clear();
     }
@@ -461,7 +465,7 @@ export class Diorama {
       this.coaches[i]
         .setPosition(x, y)
         .setDepth(y - 1)
-        .setVisible(!!battle && (battle.repair > i || !!battle.boarding) && this.inView(x,y,190));
+        .setVisible(!!battle && (battle.repair >= 4+i || !!battle.boarding) && this.inView(x,y,190));
     }
     const nearestPlot=nearestFort(m.x,m.y);
     for (const view of this.places) {
@@ -492,8 +496,8 @@ export class Diorama {
       const structural=shown&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
       const ruined=!!structural&&structural.hp<=0;
       const normal=site.id as ArtKey;
-      const desired:ArtKey=site.id==="archerTower"?(m.battle?.archerTower?"archerTower":"archer-tower-base"):ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):normal;
-      if (shown && site.id !== "stove" && site.id!=="scrap" && image.texture.key !== tex(desired)) {
+      const desired:ArtKey=site.id==="train"?((battle?.repair??0)>=5?"train":`train-stage-${battle?.repair??0}` as ArtKey):site.id==="archerTower"?(m.battle?.archerTower?"archerTower":"archer-tower-base"):ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):normal;
+      if ((shown||site.id==="train"&&preview) && site.id !== "stove" && site.id!=="scrap" && image.texture.key !== tex(desired)) {
         image
           .setTexture(tex(desired))
           .setDisplaySize(ART[normal][0] * 1.05, ART[normal][1] * 1.05);
@@ -557,7 +561,11 @@ export class Diorama {
               .fillRoundedRect(px, y - 8, 6, 5, 2);
           }
         }
-        if ((battle?.repair ?? 0) > 0 || dep >= 0) {
+        if(battle?.boarding&&dep<0&&(battle.boardingRemaining??0)>0){
+          this.figure("train.boarding",site.x,site.y-142,Math.ceil(battle.boardingRemaining!)+"с","#315c4d",12);
+          this.dockMeter(site.x,site.y-127,1-battle.boardingRemaining!/B.boardingSec);
+        }
+        if ((battle?.repair ?? 0) >= 5 || dep >= 0) {
           this.smoke(image.x + 28, image.y - 73, t, 1.15, 7);
         }
       }
@@ -1432,7 +1440,7 @@ export class Diorama {
         this.padLabels.set(identity,tag);
       }
       const hasRecipe=(m as Shift & Extract).recipeAt?.(p.site)?.length??0;
-      const cost=m.costFor(p.key),coinsOnly=!!(cost?.coins&&!cost.wood&&!cost.scrap);
+      const cost=m.costFor(p.key),coinsOnly=!!(cost?.coins&&!cost.wood&&!cost.scrap&&!cost.coal);
       const isTool=isUpgrade(p.key),show=(close||!!order)&&(isTool||coinsOnly||!hasRecipe);
       tag.setVisible(show);
       let coin=this.padCoins.get(identity);
@@ -1543,51 +1551,38 @@ export class Diorama {
     const hall = sites.find((s) => s.id === "hall")!;
     const depot = sites.find((s) => s.id === "train")!;
     const dep = battle?.departure ?? -1;
-    const evacuating = dep >= 0 || !!battle?.boarding;
-    if (!evacuating) this.boardingSince = -1;
-    else if (this.boardingSince < 0 || this.boardingSince > m.age)
-      this.boardingSince = m.age;
-    const count = evacuating
-      ? Math.min(this.guests.length, 12)
-      : m.passengers.length;
+    const departing=dep>=0;
+    // Never disguise the live incoming queue as passengers already boarded.
+    // The initial evacuation group is a separate visual procession of people
+    // who have already been admitted; ongoing admissions remain visible.
     for (let i = 0; i < this.guests.length; i++) {
-      const guest = this.guests[i];
-      const person = m.passengers[i];
-      const row = Math.floor(i / 5),
-        column = i % 5;
-      let x = person?.x ?? hall.x - 47 + column * 25,
-        y = person?.y ?? hall.y + 48 + row * 19;
-      const progress = evacuating
-        ? battle?.boarding
-          ? battle.clear
-            ? 1
-            : clamp((m.age - this.boardingSince - i * 0.45) / 7.5)
-          : clamp((dep - i * 0.009) / 0.24)
-        : 0;
-      if (evacuating) {
-        const ease = progress * progress * (3 - 2 * progress);
-        x = Phaser.Math.Linear(x, depot.x - (i % 2 ? 199 : 381), ease);
-        y = Phaser.Math.Linear(y, depot.y - 25 - (i % 2 ? 0 : 5), ease);
-      }
-      const walking = evacuating || person?.state !== "wait" && (person?.arrivalDelay??0)<=0;
-      const identity=person?.id??100000+i;
-      if(this.guestIds[i]!==identity){this.guestIds[i]=identity;this.directionPos.delete(guest);}
+      const guest=this.guests[i],person=m.passengers[i];
+      if(!person||departing){guest.setVisible(false);continue;}
+      const x=person.x,y=person.y,walking=person.state!=="wait"&&(person.arrivalDelay??0)<=0;
+      if(this.guestIds[i]!==person.id){this.guestIds[i]=person.id;this.directionPos.delete(guest);}
       this.direct(guest,"guest",x,y);
-      guest
-        .setVisible(i < count && progress < 0.985 && this.inView(x,y,80))
-        .setPosition(
-          x,
-          y -
-            Math.abs(Math.sin(m.age * (walking ? 14 : 2.8) + i)) *
-              (walking ? 2 : 0.4),
-        )
-        // A passenger walking away on the receiving apron must appear above
-        // the platform's rendered foundation, not sink into the façade.
-        .setDepth(!evacuating&&person?.state==="leave"&&x>=hall.x-105&&x<=hall.x+123&&y>=hall.y-13
-          ?Math.max(y+1,hall.y+3):y+1)
-        .setAngle(Math.sin(m.age * 2 + i) * 0.9);
+      guest.setVisible(this.inView(x,y,80))
+        .setPosition(x,y-Math.abs(Math.sin(m.age*(walking?14:2.8)+i))*(walking?2:.4))
+        .setDepth(person.state==="leave"&&x>=hall.x-105&&x<=hall.x+123&&y>=hall.y-13?Math.max(y+1,hall.y+3):y+1)
+        .setAngle(Math.sin(m.age*2+i)*.9);
     }
-    if (!evacuating && m.admission.ready) {
+    const elapsed=battle?.boarding&&battle.boardingAt!==undefined&&battle.boardingAt>=0
+      ?(battle.aliveTime??0)-battle.boardingAt:-1;
+    for(let i=0;i<this.boarders.length;i++){
+      const guest=this.boarders[i],progress=(elapsed-i*.22)/5.4;
+      if(departing||elapsed<0||i>=m.served||progress<0||progress>=1){guest.setVisible(false);continue;}
+      const lane=(i%3-1)*7;
+      const path=[{x:hall.x+84+lane,y:hall.y+45},
+        ...PASSENGER_EXIT.map(p=>({x:p.x+lane,y:p.y})),
+        {x:depot.x-(i%2?199:381)+lane,y:depot.y-25}];
+      const lengths=path.slice(1).map((p,n)=>Math.hypot(p.x-path[n].x,p.y-path[n].y));
+      let distance=lengths.reduce((a,b)=>a+b,0)*progress,n=0;
+      while(n<lengths.length-1&&distance>lengths[n])distance-=lengths[n++];
+      const frac=distance/Math.max(.01,lengths[n]),x=Phaser.Math.Linear(path[n].x,path[n+1].x,frac),y=Phaser.Math.Linear(path[n].y,path[n+1].y,frac);
+      this.direct(guest,"guest",x,y);
+      guest.setVisible(this.inView(x,y,80)).setPosition(x,y-Math.abs(Math.sin(m.age*14+i))*2).setDepth(Math.max(y+2,y>=hall.y-13&&y<=hall.y+55?hall.y+4:y+2)).setAngle(Math.sin(m.age*10+i)*1.4);
+    }
+    if (!departing && m.admission.ready) {
       for (let q = 0; q < 2; q++) {
         const yy = hall.y + 9 + q * 6;
         this.signs.lineStyle(1.5, 0x55bf81, 0.8).beginPath()
@@ -1780,7 +1775,7 @@ export class Diorama {
           this.floor.lineStyle(2.2,0x9e574c,.82).lineBetween(x-8,y-5,x,y+2).lineBetween(x,y+2,x+5,y-5);
         }
       }
-      if(battle.underAttack&&this.inView(PLATFORM_ATTACK_POINT.x,PLATFORM_ATTACK_POINT.y,150)){
+      if(battle.departure<0&&battle.underAttack&&this.inView(PLATFORM_ATTACK_POINT.x,PLATFORM_ATTACK_POINT.y,150)){
         const pulse=.55+.35*Math.sin(t*13),p=PLATFORM_ATTACK_POINT;
         this.floor.fillStyle(0xe95c48,.11*pulse).fillEllipse(p.x,p.y,176,73);
         this.signs.lineStyle(3,0xf36c50,pulse).strokeEllipse(p.x,p.y,163,63);
@@ -1822,9 +1817,9 @@ export class Diorama {
           this.image("beast", monster.x, monster.y, 0.85);
         this.enemies.set(monster.id, image);
         const moving=this.direct(image,"beast",monster.x,monster.y)>.035;
-        image.setVisible(this.inView(monster.x,monster.y,90));
+        image.setVisible(this.inView(monster.x,monster.y,90)&&battle.departure<.3).setAlpha(battle.departure<0?1:Math.max(0,1-battle.departure/.3));
         if(!image.visible)continue;
-        const target=battle.attackTarget(monster);
+        const target=battle.departure<0?battle.attackTarget(monster):undefined;
         const dx=target?target.x-monster.x:0,dy=target?target.y-monster.y:0,d=Math.max(1,Math.hypot(dx,dy));
         const strike=target?Math.max(0,Math.sin(t*10+monster.id*1.7)):0;
         image

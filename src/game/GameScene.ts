@@ -266,7 +266,7 @@ export class GameScene extends Phaser.Scene {
     // Anchor to the entrance, not the HUD; never pin a distant station at screen edges.
     const doorX = (POINTS.hall.x - view.left) * z, doorY = (POINTS.hall.y - view.top) * z;
     if (!view.width || doorX < 0 || doorX > w || doorY < 24 || doorY > h - 12 ||
-        this.halted || m.done || m.lost || m.battle?.boarding ||
+        this.halted || m.done || m.lost ||
         (m.battle?.departure ?? -1) >= 0) {
       el.hidden = true;
       return;
@@ -297,7 +297,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const elements=Array.from(box.children) as HTMLElement[];
-    if(!b||b.between||b.clear||this.halted||m.lost||m.done||b.departure>=0){for(const el of elements)el.hidden=true;return;}
+    if(!b||b.between||this.halted||m.lost||m.done||b.departure>=0){for(const el of elements)el.hidden=true;return;}
     const cam=this.cameras.main,w=cam.width,h=cam.height;
     // The full top strip (meters, mission and route) and bottom controls
     // remain uncluttered at both mobile rotations and at desktop sizes.
@@ -482,14 +482,11 @@ export class GameScene extends Phaser.Scene {
         ? " · Склад: " + m.stock.wood + " дос. / " + m.stock.scrap + " мет."
         : "");
     $("dispatch").hidden = !m.battle;
-    $("dispatch").textContent = m.battle
-      ? m.battle.clear
-        ? "✓"
-        : m.battle.wave===6&&m.battle.between&&!m.battle.boarding
-          ? "⏸"
-          : m.battle.between
-          ? Math.max(0, Math.ceil(m.battle.rest)) + "с"
-          : "!"
+    const battle=m.battle;
+    const shownWave=battle?(battle.departure>=0?Math.max(1,battle.wave):battle.between?battle.wave+1:Math.max(1,battle.wave)):0;
+    $("waveNumber").textContent=battle?"Волна "+shownWave:"";
+    $("waveClock").textContent=battle
+      ? battle.departure>=0?"Отъезд":battle.between?"через "+Math.max(0,Math.ceil(battle.rest))+"с":"Атака!"
       : "";
     $("dispatch").title = m.battleHUD;
     $("dispatch").setAttribute("aria-label",m.battleHUD);

@@ -18,9 +18,8 @@ export function taskDisplay(m: AlphaShift): string {
   // The station shield is always visible in phase III, even when fuel runs out.
   if (m.battle) {
     return (
-      badge("wave", m.battle.wave + "/7", "Волны") +
       badge("shield", Math.ceil(m.battle.integrity), "Прочность перрона: "+Math.ceil(m.battle.integrity)+" из "+m.battle.maxHP) +
-      badge("rail", m.battle.repair + "/5", "Поезд")
+      badge("rail", m.battle.repair + "/5", "Собрано частей поезда")
     );
   }
   if (!m.fuelled || m.heat < m.admission.minimum)
@@ -93,7 +92,7 @@ const actionWords: Record<string, string> = {
   patch: "Ремонт",
   rebuild: "Ремонт постройки",
   beam: "Луч",
-  repair: "Депо",
+  repair: "Сборка",
   board: "Посадка",
   depart: "Отъезд",
   inspect: "Обход",
@@ -121,6 +120,7 @@ export function actionDisplay(
     const groups=[];
     if(cost.wood)groups.push(badge("logs",(cost.wood-c.remaining.wood)+"/"+cost.wood,"Доски"));
     if(cost.scrap)groups.push(badge("metal",(cost.scrap-c.remaining.scrap)+"/"+cost.scrap,"Металл"));
+    if(cost.coal)groups.push(badge("coal",(cost.coal-(c.remaining.coal??0))+"/"+cost.coal,"Уголь"));
     if(cost.coins)groups.push(badge("coin",(cost.coins-c.remaining.coins)+"/"+cost.coins,"Монеты"));
     return result+groups.join("");
   }
@@ -128,6 +128,7 @@ export function actionDisplay(
     const groups = [];
     if (cost.wood) groups.push(badge("logs", cost.wood, "Доски"));
     if (cost.scrap) groups.push(badge("metal", cost.scrap, "Металл"));
+    if (cost.coal) groups.push(badge("coal",cost.coal,"Уголь"));
     if (cost.coins) groups.push(badge("coin", cost.coins, "Монеты"));
     return result + groups.join("");
   }

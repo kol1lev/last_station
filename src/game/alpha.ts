@@ -4,14 +4,13 @@ import { mechanicWorkPoint } from "./mechanic.ts";
 import {STRUCTURE_IDS,structureId,structurePoint} from "./structures.ts";
 import { walkWorker, type Worker, type MechanicTask } from "./crew.ts";
 import { POINTS } from "./layout.ts";
-import { units, type Construction, type MoneyCost } from "./physical.ts";
+import { units,costAmount,PAYMENT_KEYS,type Construction, type MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import { Shift } from "./model.ts";
 import { sites, type Place, type Source } from "./core.ts";
 import {
   ARCHER_CAP,
   Battle,
-  WAVES,
   blueprints,
   trainParts,
   partCost,
@@ -21,6 +20,7 @@ const abbreviated = (p: Defence) =>
   [
     p.wood ? p.wood + " дос." : "",
     p.scrap ? p.scrap + " мет." : "",
+    p.coal ? p.coal + " уг." : "",
     p.coins ? p.coins + " жет." : "",
   ]
     .filter(Boolean)
@@ -55,17 +55,17 @@ export class AlphaShift extends Shift {
     if (!b) return super.goal;
     if (b.departure >= 0) return "Посадка окончена. Поезд отправляется!";
     if (b.canBoard)
-      return "Начни посадку в депо: во время неё накроет последняя метель.";
-    if (b.boarding && !b.clear)
-      return "Посадка идёт! Защити пассажиров от последней волны.";
+      return "Поезд собран. Начни посадку в депо.";
     if (b.embarkable)
-      return "Путь свободен: отправь эвакуационный поезд из депо.";
+      return "Посадка окончена. Отправь поезд из депо!";
+    if (b.boarding)
+      return "Посадка идёт · "+Math.ceil(b.boardingRemaining)+" с. Защити вокзал до отправления.";
     if (!b.archerTower) return "Метель близко! Построй башню лучников слева от перрона.";
     if(!b.archers.length)return "Найми лучников у готовой башни.";
     if (b.integrity < 45) return this.crew.some(w=>w.job==="mechanic")?"Перрон повреждён. Механик чинит его из запасов склада.":"Перрон повреждён. Найми механика в мастерской.";
     if (b.repair < trainParts.length)
-      return "Восстанови «" + trainParts[b.repair] + "» в депо.";
-    return "Депо готово. Удержи вокзал до отбоя последней метели.";
+      return "Собери часть поезда: «" + trainParts[b.repair] + "».";
+    return "Депо готово. Удержи вокзал до отправления.";
   }
   override get outcome(): string {
     return this.battle?.failed
@@ -82,7 +82,7 @@ export class AlphaShift extends Shift {
         "Поезд увёз пассажиров за линию метели. За смену согрето: " +
         this.served +
         ". Отбито волн: " +
-        this.battle?.wave +
+        this.battle?.clearedWaves +
         "."
       );
     return super.ending;
@@ -94,6 +94,7 @@ export class AlphaShift extends Shift {
     return (
       this.available("wood") >= p.wood &&
       this.available("scrap") >= p.scrap &&
+      this.bag.coal+Math.max(0,this.stock.coal-B.trainCoalReserve)>=(p.coal??0) &&
       this.coins >= p.coins
     );
   }
@@ -159,11 +160,11 @@ export class AlphaShift extends Shift {
         let p = partCost(b.repair);
         a.push({
           key: "repair",
-          label: "Восстановить: " + p.name + " · " + abbreviated(p),
+          label: "Собрать: " + p.name + " · " + abbreviated(p),
         });
       }
       if (b.canBoard)
-        a.push({ key: "board", label: "Начать посадку: финальная волна" });
+        a.push({ key: "board", label: "Начать посадку" });
       if (b.embarkable) a.push({ key: "depart", label: "Дать отправление!" });
     }
     if (id === "yardCart" && !b.cart) {
@@ -187,16 +188,14 @@ export class AlphaShift extends Shift {
       {
         b.repair++;
         this.say(
-          p.name + " восстановлен · " + b.repair + " / " + trainParts.length,
+          "Поезд · собрано " + b.repair + " / " + trainParts.length,
         );
       }
       return;
     }
     if (key === "board") {
-      if (b.canBoard) {
-        b.boarding = true;
-        b.rest = B.boardingAlarmSec;
-        this.say("Люди идут к вагонам. Обороняй вокзал до отбоя!");
+      if (b.beginBoarding()) {
+        this.say("Люди идут к вагонам. Через 8 секунд можно отправить поезд.");
       }
       return;
     }
@@ -222,7 +221,7 @@ export class AlphaShift extends Shift {
     if(id==="archerTower"&&this.battle){
       const b=this.battle,key=b.archerTower?"archer":"archerTower",cost=this.price(key),c=this.orderAt(id,key);
       if(!cost)return [];
-      return (["wood","scrap","coins"] as const).filter(k=>cost[k]>0).map(k=>({icon:k==="coins"?"coin":k,current:cost[k]-(c?.remaining[k]??cost[k]),needed:cost[k]}));
+      return PAYMENT_KEYS.filter(k=>costAmount(cost,k)>0).map(k=>({icon:k==="coins"?"coin":k,current:costAmount(cost,k)-(c?costAmount(c.remaining,k):costAmount(cost,k)),needed:costAmount(cost,k)}));
     }
 
     if(this.battle&&structureId(id)&&(this.battle.structureRepairable(id)||this.orderAt(id,"rebuild"))){
@@ -268,22 +267,26 @@ export class AlphaShift extends Shift {
     }
     return blueprints.patch;
   }
-  private mechanicNeeded(t:MechanicTask,actor:Worker) {
-    const cost=this.mechanicCost(t);if(!cost)return false;
-    const order=this.orderAt(t.site,t.key),left=order?.remaining??cost;
-    if(order&&units(left)===0)return true;
-    // Reserve the outstanding materials of other assigned repairs. This
-    // prevents two mechanics splitting the sole full repair kit across sites.
-    let wood=0,scrap=0;
+  private mechanicAvailable(t:MechanicTask,actor:Worker,k:"wood"|"scrap"|"coal"){
+    let reserved=k==="coal"?B.trainCoalReserve:0;
     for(const w of this.crew){
       if(w===actor)continue;
       const other=w.mechanicTask;
       if(!other||(other.site===t.site&&other.key===t.key))continue;
       const cost=this.mechanicCost(other);if(!cost)continue;
-      const due=this.orderAt(other.site,other.key)?.remaining??cost;
-      wood+=due.wood;scrap+=due.scrap;
+      reserved+=costAmount(this.orderAt(other.site,other.key)?.remaining??cost,k);
     }
-    return left.wood+left.scrap>0 && this.stock.wood>=left.wood+wood && this.stock.scrap>=left.scrap+scrap;
+    return Math.max(0,this.stock[k]-reserved);
+  }
+  private mechanicNeeded(t:MechanicTask,actor:Worker) {
+    const cost=this.mechanicCost(t);if(!cost)return false;
+    const order=this.orderAt(t.site,t.key),left=order?.remaining??cost;
+    if(order&&units(left)===0)return true;
+    // A large train repair receives incremental contributions from available
+    // common materials, even when the other types are missing. Emergency
+    // structural repairs still reserve their full existing recipe.
+    if(t.key==="repair")return (["wood","scrap","coal"] as const).some(k=>costAmount(left,k)>0&&this.mechanicAvailable(t,actor,k)>0);
+    return left.wood+left.scrap>0&&this.mechanicAvailable(t,actor,"wood")>=left.wood&&this.mechanicAvailable(t,actor,"scrap")>=left.scrap;
   }
   private mechanicSafe(t:MechanicTask) {
     const dest=mechanicWorkPoint(t);
@@ -346,22 +349,22 @@ export class AlphaShift extends Shift {
     if(!cost){w.mechanicTask=undefined;return;}
     let order=this.orderAt(t.site,t.key);
     if(!order){
-      order={site:t.site,key:t.key,label:t.key==="repair"?trainParts[t.part]:blueprints[t.key].name,
-        total:units(cost),remaining:{wood:cost.wood,scrap:cost.scrap,coins:cost.coins},progress:0,playerApproved:false};
+      order={site:t.site,key:t.key,label:t.key==="repair"?"Сборка: "+trainParts[t.part]:blueprints[t.key].name,
+        total:units(cost),remaining:{wood:cost.wood,scrap:cost.scrap,coins:cost.coins,...(cost.coal?{coal:cost.coal}:{})},progress:0,playerApproved:false};
       this.construction.push(order);
     }
     t.clock+=dt;
     if(t.clock<B.mechanicWorkSec)return;
     t.clock=0;
     // A manual payment may have changed the same order during this frame.
-    for(const k of ["wood","scrap"] as const){
-      if(order.remaining[k]<=0||this.stock[k]<=0)continue;
-      this.stock[k]--;order.remaining[k]--;order.progress++;
+    for(const k of ["wood","scrap","coal"] as const){
+      const due=costAmount(order.remaining,k);if(!due||this.mechanicAvailable(t,w,k)<=0)continue;
+      this.stock[k]--;order.remaining[k]=due-1;order.progress++;
       this.fly(k,w.x,w.y-23,p.x+8,p.y-8);
       break;
     }
     if(this.completeOrder(order)){w.trips++;w.mechanicTask=undefined;return;}
-    if(order.remaining.wood+order.remaining.scrap===0){w.trips++;w.mechanicTask=undefined;}
+    if(order.remaining.wood+order.remaining.scrap+(order.remaining.coal??0)===0){w.trips++;w.mechanicTask=undefined;}
   }
   private stepFreight(dt:number){
     const b=this.battle;if(!b?.cart||b.departure>=0)return;
@@ -433,20 +436,10 @@ export class AlphaShift extends Shift {
   get battleHUD() {
     let b = this.battle;
     if (!b) return "";
-    const countdown = b.clear
-      ? "Путь открыт"
-      : b.wave === 6 && b.between && !b.boarding
-        ? "Ждём посадку"
-        : b.between
-          ? "До метели " + Math.max(0, Math.ceil(b.rest)) + "с"
-          : "Атака!";
+    const countdown=b.departure>=0?"Отправление":b.between?"До волны "+Math.max(0,Math.ceil(b.rest))+"с":"Атака!";
     return (
-      "Волна " +
-      b.wave +
-      "/" +
-      WAVES +
-      " · " +
-      countdown +
+      "Волна "+(b.between?b.wave+1:Math.max(1,b.wave))+
+      " · "+countdown+
       " · Щит " +
       Math.ceil(b.integrity) +
       "/" +
@@ -454,6 +447,7 @@ export class AlphaShift extends Shift {
       " · Поезд " +
       b.repair +
       "/5" +
+      (b.boarding&&!b.embarkable&&b.departure<0?" · Посадка "+Math.ceil(b.boardingRemaining)+"с":"") +
       (this.inspection
         ? " · Обход: " + sites.find((s) => s.id === this.inspection)?.name
         : "")

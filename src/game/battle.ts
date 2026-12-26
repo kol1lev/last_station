@@ -2,13 +2,15 @@ import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_REVISION, WALL_HP, GATE_HP, blank
 
 import { hireFreight,type FreightWorker } from "./freight.ts";
 import { ARCHER_TOWER } from "./layout.ts";
+import type { MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
-/** More troops arrive in every successive storm; an active saved wave
- * keeps its already assigned pending count. */
+/** Increasing opening progression, then an endless six-enemy increment.
+ * An active saved wave keeps its already assigned pending count. */
 export const WAVE_ENEMY_COUNTS=[4,6,9,13,17,22,28] as const;
-export const WAVES = WAVE_ENEMY_COUNTS.length;
+export const waveEnemyCount=(wave:number)=>WAVE_ENEMY_COUNTS[wave-1]??(WAVE_ENEMY_COUNTS.at(-1)!+6*(wave-WAVE_ENEMY_COUNTS.length));
+export const MAX_ACTIVE_ENEMIES=36;
 // Only this receiving platform contributes to overall integrity; the
 // station building now has its own independent HP.
 export {PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS} from "./structures.ts";
@@ -26,12 +28,7 @@ export interface IceBeast {
   approachChecked?: boolean;
   structureHandled?: boolean;
 }
-export interface Defence {
-  name: string;
-  wood: number;
-  scrap: number;
-  coins: number;
-}
+export interface Defence extends MoneyCost {name:string;}
 export const blueprints: Record<string, Defence> = {
   wall: { name: "Длинная стена", wood: 6, scrap: 0, coins: 12 },
   gate: { name: "Ворота", wood: 2, scrap: 1, coins: 8 },
@@ -42,17 +39,22 @@ export const blueprints: Record<string, Defence> = {
   cart: { name: "Грузчик", wood: 3, scrap: 2, coins: 14 },
 };
 export const trainParts = [
-  "Стрелочный перевод",
-  "Северные рельсы",
+  "Ходовая рама",
+  "Каркас котла",
   "Паровой котёл",
-  "Сцепка вагонов",
-  "Тормозная магистраль",
+  "Кабина и первый вагон",
+  "Тормоза и сцепка",
 ];
-export const partCost = (i: number): Defence => ({
-  name: trainParts[i] ?? "Рейс готов",
-  wood: 2 + Math.floor(i / 2),
-  scrap: 2 + i,
-  coins: 7 + 3 * i,
+/** Legacy pricing used solely to migrate already paid in-flight orders. */
+export const legacyPartCost = (i:number):Defence=>({
+  name:trainParts[i]??"Рейс готов",wood:2+Math.floor(i/2),scrap:2+i,coins:7+3*i,
+});
+export const TRAIN_RECIPES=[
+  {wood:8,scrap:7,coal:8},{wood:10,scrap:9,coal:10},{wood:12,scrap:12,coal:12},
+  {wood:14,scrap:15,coal:15},{wood:16,scrap:17,coal:20},
+] as const;
+export const partCost=(i:number):Defence=>({
+  name:trainParts[i]??"Рейс готов",...(TRAIN_RECIPES[i]??{wood:0,scrap:0,coal:0}),coins:0,
 });
 export const ARCHER_CAP=3, ARCHER_RANGE=230, ARCHER_DAMAGE=12, ARCHER_INTERVAL=.66;
 export type Archer={id:number;x:number;y:number;cooldown:number;aimX?:number;aimY?:number};
@@ -86,6 +88,7 @@ export class Battle {
   }
 
   boarding = false;
+  boardingAt=-1;
   wave = 0;
   rest: number = B.openingAlarmSec;
   inspectedWave = 0;
@@ -184,19 +187,19 @@ export class Battle {
   get between() {
     return !this.engaged;
   }
-  get clear() {
-    return this.wave === WAVES && !this.engaged;
-  }
+  get clearedWaves(){return Math.max(0,this.wave-Number(this.engaged));}
+  get boardingRemaining(){return this.boarding&&this.boardingAt>=0?Math.max(0,B.boardingSec-(this.aliveTime-this.boardingAt)):B.boardingSec;}
   get canBoard() {
-    return (
-      this.wave === WAVES - 1 &&
-      this.between &&
-      this.repair === trainParts.length &&
-      !this.boarding
-    );
+    return this.repair===trainParts.length&&!this.boarding&&!this.failed&&!this.won&&this.departure<0;
+  }
+  beginBoarding(){
+    if(!this.canBoard)return false;
+    this.boarding=true;this.boardingAt=this.aliveTime;
+    // Boarding is independent of an ongoing storm or its next countdown.
+    return true;
   }
   get embarkable() {
-    return this.clear && this.repair >= trainParts.length && this.departure < 0;
+    return this.boarding&&this.boardingRemaining<=1e-6&&this.repair>=trainParts.length&&this.departure<0&&!this.failed&&!this.won;
   }
   build(k: string, id?: FortId) {
     if(k==="archerTower"){if(!this.archerTower)this.archerTower=true;return;}
@@ -265,26 +268,24 @@ export class Battle {
       if (this.departure === 1) this.won = true;
       return;
     }
-    if (
-      !this.engaged &&
-      !this.clear &&
-      (this.wave < WAVES - 1 || this.boarding)
-    ) {
+    if (!this.engaged) {
       this.rest -= dt;
       if (this.rest <= 0) {
         this.engaged = true;
         this.wave++;
-        this.pending = WAVE_ENEMY_COUNTS[this.wave-1];
+        this.pending = waveEnemyCount(this.wave);
         this.spawnDelay = 0;
         onWave(
-          "Метель " + this.wave + " / " + WAVES + " · твари на подходе!",
+          "Волна " + this.wave + " · твари на подходе!",
           0,
         );
       }
     }
     if (this.engaged && this.pending > 0) {
-      this.spawnDelay -= dt;
-      if (this.spawnDelay <= 0) {
+      this.spawnDelay = Math.max(0,this.spawnDelay-dt);
+      // Large later waves retain every pending spawn. Only the number of
+      // simultaneously live actors is limited for rendering and save size.
+      if (this.spawnDelay <= 0 && this.monsters.length<MAX_ACTIVE_ENEMIES) {
         this.spawn();
         this.pending--;
         this.spawnDelay = 2.25;

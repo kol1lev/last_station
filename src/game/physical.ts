@@ -11,7 +11,10 @@ export type Transfer = {
   seq: number;
   age: number;
 };
-export type MoneyCost = { wood: number; scrap: number; coins: number };
+export type MoneyCost = { wood: number; scrap: number; coins: number; coal?:number };
+export const PAYMENT_KEYS=["wood","scrap","coal","coins"] as const;
+export type PaymentKey=typeof PAYMENT_KEYS[number];
+export const costAmount=(cost:MoneyCost,key:PaymentKey)=>cost[key]??0;
 export type Construction = {
   key: string;
   site: Place;
@@ -54,4 +57,4 @@ export const bill = (coins: number, wood = 0, scrap = 0): MoneyCost => ({
   scrap,
   coins,
 });
-export const units = (c: MoneyCost) => c.wood + c.scrap + c.coins;
+export const units = (c: MoneyCost) => c.wood + c.scrap + c.coins+(c.coal??0);

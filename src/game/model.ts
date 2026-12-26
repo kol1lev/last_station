@@ -2,7 +2,7 @@ import { isUpgrade, isArchery, repeatPadAction,needsLongHold,manualPadAction,UPG
 import { fortById } from "./perimeter.ts";
 import { POINTS } from "./layout.ts";
 import { toolPrice, type ToolGroup } from "./harvest.ts";
-import { bill, units, type MoneyCost, type Construction } from "./physical.ts";
+import { bill, units, costAmount,PAYMENT_KEYS,type PaymentKey, type MoneyCost, type Construction } from "./physical.ts";
 import { CoreShift, sites, source, type Place, type Source } from "./core.ts";
 import { B } from "./balance.ts";
 import { hire, roles, stepWorker, walkWorker, type Job, type Worker } from "./crew.ts";
@@ -107,12 +107,12 @@ export class Shift extends CoreShift {
     if (!cost) return [];
     let c = this.orderAt(id, pad.key),
       out: { icon: string; current: number; needed: number }[] = [];
-    for (let k of ["wood", "scrap", "coins"] as const) {
-      if (!cost[k]) continue;
+    for (const k of PAYMENT_KEYS) {
+      const n=costAmount(cost,k);if(!n)continue;
       out.push({
         icon: k === "coins" ? "coin" : k,
-        current: cost[k] - (c?.remaining[k] ?? cost[k]),
-        needed: cost[k],
+        current: n - (c?costAmount(c.remaining,k):n),
+        needed: n,
       });
     }
     return out;
@@ -216,7 +216,7 @@ export class Shift extends CoreShift {
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
   }
   protected pullResource(
-    k: "wood" | "scrap" | "coins",
+    k: PaymentKey,
     amount: number,
   ): number {
     if (k === "coins") {
@@ -226,7 +226,10 @@ export class Shift extends CoreShift {
     }
     const a = Math.min(this.bag[k], amount);
     this.bag[k] -= a;
-    const b = Math.min(this.stock[k], amount - a);
+    // Train payment can consume carried coal freely but never depletes
+    // the shared last stoker load meant for the working stove.
+    const spare=k==="coal"?Math.max(0,this.stock.coal-B.trainCoalReserve):this.stock[k];
+    const b = Math.min(spare, amount - a);
     this.stock[k] -= b;
     return a + b;
   }
@@ -265,14 +268,14 @@ export class Shift extends CoreShift {
     this.buildClock += dt;
     if (this.buildClock < B.purchaseSec) return;
     this.buildClock = 0;
-    for (let k of ["wood", "scrap", "coins"] as const) {
-      if (c.remaining[k] === 0) continue;
+    for (const k of PAYMENT_KEYS) {
+      const due=costAmount(c.remaining,k);if(!due)continue;
       const n = this.pullResource(
         k,
-        Math.min(c.remaining[k], k === "coins" ? 3 : 1),
+        Math.min(due, k === "coins" ? 3 : 1),
       );
       if (n === 0) continue;
-      c.remaining[k] -= n;
+      c.remaining[k] = due-n;
       c.progress += n;
       const destination=pad??site!;
       this.fly(k === "coins" ? "coin" : k,this.x,this.y-25,destination.x,destination.y);

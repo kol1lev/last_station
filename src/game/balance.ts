@@ -38,6 +38,7 @@ export const B = {
   stokerMineCarry:3,
   stokerMineHeat:72,
   fuelBatch:4,
+  trainCoalReserve:6, // Keep one normal stoker load available for heating.
   passengerHeat: 8,
   admissionReserve: 2, // The stove must retain this much heat after one admission.
   passengerPay: 6,
@@ -49,5 +50,5 @@ export const B = {
   maxQueue: 15,
   waveRestSec: 56,
   openingAlarmSec: 35,
-  boardingAlarmSec: 8,
+  boardingSec: 8,
 } as const;

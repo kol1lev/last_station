@@ -14,7 +14,8 @@ import { B } from "./balance.ts";
 import { AlphaShift } from "./alpha.ts";
 import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_GROUPS, FORT_REVISION, WALL_HP, GATE_HP, mergedFortId, previousFortById, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
 import { migrateFreight,freightWalkable,freightSegmentClear,hireFreight,type FreightWorker } from "./freight.ts";
-import { Battle, ARCHER_CAP } from "./battle.ts";
+import { units,costAmount,PAYMENT_KEYS } from "./physical.ts";
+import { Battle, ARCHER_CAP,legacyPartCost,trainParts } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
@@ -38,7 +39,7 @@ function copy<T extends object>(
   for (let k of keys) {
     if (typeof record[k] === "boolean" && typeof raw[k] === "boolean")
       record[k] = raw[k];
-    else if (typeof record[k] === "number" && finite(raw[k], -1, 1e7))
+    else if (typeof record[k] === "number" && finite(raw[k], -1, ["wave","nextId","pending","id"].includes(k)?Number.MAX_SAFE_INTEGER:1e7))
       record[k] = raw[k];
     else throw Error("numeric/boolean field");
   }
@@ -159,7 +160,7 @@ export function restore(text: string): AlphaShift | undefined {
       let r = v.battle,
         b = new Battle();
       // Saves from earlier alpha builds did not have optional patrols.
-      if (finite(r.inspectedWave, 0, 7))
+      if (finite(r.inspectedWave, 0, Number.MAX_SAFE_INTEGER))
         b.inspectedWave = Number(r.inspectedWave);
       copy(b, r, [
         "boarding",
@@ -182,10 +183,17 @@ export function restore(text: string): AlphaShift | undefined {
         "flash",
         "lastHit",
       ]);
+      if(b.boarding){
+        // Old fixed-final-wave saves used the first 8 seconds after wave
+        // six as the boarding alarm. Preserve any real remaining wait; once
+        // wave seven had started, the passengers were already aboard.
+        const elapsed=b.wave===6&&b.between&&b.rest<=B.boardingSec?B.boardingSec-Math.max(0,b.rest):B.boardingSec;
+        b.boardingAt=finite(r.boardingAt,0,b.aliveTime)?Number(r.boardingAt):Math.max(0,b.aliveTime-elapsed);
+      }
       if (
         !Array.isArray(r.monsters) ||
         r.monsters.length > 40 ||
-        !finite(b.wave, 0, 7) ||
+        !finite(b.wave, 0, Number.MAX_SAFE_INTEGER) || !Number.isSafeInteger(b.wave) ||
         !finite(b.repair, 0, 5)
       )
         return;
@@ -467,11 +475,29 @@ export function restore(text: string): AlphaShift | undefined {
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
           (c.key==="rebuild"&&m.phase===3&&structureId(site.id)) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
+        // Upgraded train recipes require three actual materials, not coins.
+        // Completed earlier parts stay completed; preserve paid wood/metal of
+        // the current old order and refund only the coins already paid once.
+        if(valid&&cost&&site.id==="train"&&c.key==="repair"&&m.battle&&!m.orderAt("train","repair")){
+          const old=legacyPartCost(m.battle.repair),r=c.remaining;
+          if(c.total===units(old)&&cost.coal!==undefined&&typeof r==="object"&&
+             (r.coal===undefined||r.coal===0)&&
+             (["wood","scrap","coins"] as const).every(k=>finite(r[k],0,old[k])&&Number.isInteger(r[k]))&&
+             c.progress===units(old)-Number(r.wood)-Number(r.scrap)-Number(r.coins)){
+            const paidWood=old.wood-Number(r.wood),paidScrap=old.scrap-Number(r.scrap);
+            m.coins+=old.coins-Number(r.coins);
+            m.construction.push({site:"train",key:"repair",label:"Сборка: "+trainParts[m.battle.repair],total:units(cost),progress:paidWood+paidScrap,
+              remaining:{wood:cost.wood-paidWood,scrap:cost.scrap-paidScrap,coal:cost.coal,coins:0},
+              ...(typeof c.playerApproved==="boolean"?{playerApproved:c.playerApproved}:{}),
+              ...(c.padOnly===true?{padOnly:true}:{})});
+            continue;
+          }
+        }
         const repriced=c.key==="bottomless"&&!m.bottomless&&[80,150].includes(Number(c.total)) || c.key==="pack"&&m.pack<2&&!m.bottomless&&Number(c.total)===8;
         if (
           !valid ||
           !cost ||
-          (!repriced&&Number(c.total) !== cost.wood + cost.scrap + cost.coins) ||
+          (!repriced&&Number(c.total) !== units(cost)) ||
           m.construction.some((o) => o.site === site.id && o.key === c.key)
         )
           continue;
@@ -479,20 +505,19 @@ export function restore(text: string): AlphaShift | undefined {
         if (
           !finite(k.coins, 0, 1000) ||
           !finite(k.wood, 0, 1000) ||
-          !finite(k.scrap, 0, 1000)
+          !finite(k.scrap, 0, 1000) || !finite(k.coal??0,0,1000) ||
+          !PAYMENT_KEYS.every(key=>Number.isInteger(k[key]??0))
         )
           continue;
         const remaining = {
           coins: Number(k.coins),
           wood: Number(k.wood),
           scrap: Number(k.scrap),
+          ...(cost.coal!==undefined?{coal:Number(k.coal??0)}:{}),
         };
         if (
-          Number(c.progress) +
-            remaining.coins +
-            remaining.wood +
-            remaining.scrap !==
-            Number(c.total) ||
+          Number(c.progress) + units(remaining) !== Number(c.total) ||
+          Number(k.coal??0)>costAmount(cost,"coal") ||
           remaining.wood > cost.wood ||
           remaining.scrap > cost.scrap ||
           remaining.coins > (repriced?Number(c.total):cost.coins)
@@ -509,7 +534,7 @@ export function restore(text: string): AlphaShift | undefined {
         m.construction.push({
           key: c.key,
           site: site.id,
-          label: c.key==="cart"?"Грузчик":c.label,
+          label: c.key==="cart"?"Грузчик":c.key==="repair"&&site.id==="train"&&m.battle?"Сборка: "+trainParts[m.battle.repair]:c.label,
           progress: paid,
           total,
           remaining,
