@@ -19,7 +19,13 @@ export const v3Points = {
 const expanded=(x:number,y:number)=>({x:x+EXPANSION.x,y:y+EXPANSION.y});
 export const v4Points = Object.fromEntries(Object.entries(v3Points).map(([k,p])=>[k,expanded(p.x,p.y)])) as Record<keyof typeof v3Points,{x:number;y:number}>;
 export const MINE = {x:1850,y:640,portalY:565} as const;
-export const POINTS = {...v4Points,scrap:{x:MINE.x,y:MINE.y}};
+export const POINTS = {...v4Points,wood:{x:1260,y:1095},coal:{x:860,y:815},scrap:{x:MINE.x,y:MINE.y}};
+/** Physical pedestrian route from the receiving apron up the east flank
+ * to the elevated railway platform. Keep aligned with the baked road. */
+export const PASSENGER_EXIT=[
+ {x:1354,y:730},{x:1373,y:714},{x:1383,y:688},
+ {x:1383,y:632},{x:1383,y:564},{x:1368,y:537},
+] as const;
 
 // Stable IDs in the original centre do not change as the map grows.
 export const RESOURCE_POCKETS = {

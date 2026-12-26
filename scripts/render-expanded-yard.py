@@ -195,13 +195,25 @@ def terrain():
  def road(d,w,dx=0,dy=0):
   groups.setdefault(w,[]).append(worldpath(d,dx,dy))
  for d0 in new_paths:road(d0,20)
+ # Accepted passengers use this visible passage from hall to the north platform.
+ road('M1260 692 Q1300 730 1354 730 Q1373 730 1373 714 Q1383 708 1383 688 L1383 632 L1383 564 Q1383 544 1368 537',22)
+ # The westward quarry move has a continuous connector to the main service route.
+ road('M1015 815 Q944 799 860 815',25)
  for d0 in outer_paths:road(d0,19,340,240)
  for i,d0 in enumerate(paths):road(d0,35 if i<2 else 25,540,370)
  road(d,24,540,370)
  # All outer borders first, then snow edging, then a unified stone surface.
  # A whole layer uses the same colour/pattern, and transparent highlights
  # are deliberately omitted: they would double up at a T or cross junction.
- a.append('<g id="connected-road-network">')
+ # A luminance mask subtracts the union of all resource footprints from
+ # the complete road layer, including its outer border. Overlapping plots
+ # remain black (no even-odd holes); a two-pixel strip of snow is preserved.
+ a.append('<defs><mask id="road-exclusion-mask" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="2520" height="1640" style="mask-type:luminance"><rect width="2520" height="1640" fill="#fff"/>')
+ for _,outer in all_biomes.values():
+  for shape in (outer,[(x,y+9) for x,y in outer]):
+   a.append('<polygon points="'+pts(shape)+'" fill="#000" stroke="#000" stroke-width="4" stroke-linejoin="round"/>')
+ a.append('</mask></defs>')
+ a.append('<g id="connected-road-network" mask="url(#road-exclusion-mask)">')
  for c,extra in [('#9fb8b9',10),('#e2efe5',5),('url(#walk)',0)]:
   for w in sorted(groups):
    line(' '.join(groups[w]),c,w+extra)

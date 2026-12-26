@@ -124,6 +124,7 @@ while (!m.done && !m.lost && m.age < 1500) {
     saveChecked = true;
   }
   if (b.departure >= 0) {wait(1);continue;}
+  if(process.env.STATION_COOK_CART==="1"&&m.cookCart&&m.heat<63){refuel(92);continue;}
   if(m.heat<43&&(!b.monsters.length||m.heat<26)){refuel(78);continue;}
   if (b.canBoard) {
     act("train", "board");
@@ -139,6 +140,14 @@ while (!m.done && !m.lost && m.age < 1500) {
   if (b.integrity < 92 && m.canAfford(blueprints.patch)) {
     act("defense", "patch");
     continue;
+  }
+  // A faster cook consumes fuel much more quickly. Buy the two inexpensive
+  // capacity improvements and a pick before adopting the three-meal cart;
+  // this is a normal paid progression route, not an injected economy state.
+  if(process.env.STATION_COOK_CART==="1"&&b.towers>=2&&!b.monsters.length){
+    if(m.pack<2&&m.coins>=m.costFor("pack").coins){act("store","pack");continue;}
+    if(m.toolLevels.coal===0&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
+    if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
   if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
   if (b.towers < 5 && !b.monsters.length && m.canAfford(blueprints.tower)) {
@@ -178,3 +187,5 @@ if (!m.done || m.lost || m.battle.repair !== 5 || m.battle.wave !== 7)
   throw Error("did not win");
 if (m.age < 600 || m.age > 1500)
   throw Error("Expected 10–15 minutes; got " + m.age);
+
+if(process.env.STATION_COOK_CART==="1")assert(m.cookCart&&m.crew.find(w=>w.job==="cook")?.cartReady,"cook cart route never acquired the upgrade");

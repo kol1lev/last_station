@@ -1,5 +1,6 @@
 import {
   WORLD,
+  PASSENGER_EXIT,
   SPAWN,
   POINTS,
   oldPoints,
@@ -120,6 +121,8 @@ export function restore(text: string): AlphaShift | undefined {
         : worker.returning && worker.job !== "cook"
           ? 2
           : 0;
+      if(worker.job==="cook"&&Number.isInteger(w.mealLoad)&&finite(w.mealLoad,0,B.cookCartCapacity))worker.mealLoad=Number(w.mealLoad);
+      if(worker.job==="cook"&&typeof w.cartReady==="boolean")worker.cartReady=w.cartReady;
       if(worker.job==="stoker"&&(w.fuelSource==="store"||w.fuelSource==="coal"))worker.fuelSource=w.fuelSource;
       if(worker.job==="stoker"&&typeof w.fuelFromStock==="boolean")worker.fuelFromStock=w.fuelFromStock;
       if(worker.job==="mechanic"&&m.phase===3&&obj(w.mechanicTask)){
@@ -139,6 +142,13 @@ export function restore(text: string): AlphaShift | undefined {
       }
       return worker;
     });
+    m.cookCart=v.cookCart===true&&m.phase===3&&m.crew.some(w=>w.job==="cook");
+    const cook=m.crew.find(w=>w.job==="cook");
+    if(cook){
+      if(m.cookCart&&cook.mealLoad===undefined){cook.mealLoad=0;cook.returning=true;}
+      if(m.cookCart){cook.cartReady=cook.cartReady===true||(cook.mealLoad??0)>0;}
+      else {delete cook.mealLoad;delete cook.cartReady;}
+    }
     if (m.phase === 3) {
       if (!obj(v.battle)) return;
       let r = v.battle,
@@ -268,6 +278,7 @@ export function restore(text: string): AlphaShift | undefined {
           x: Number(p.x) + (legacy ? POINTS.hall.x - old.hall.x : 0),
           y: Number(p.y) + (legacy ? POINTS.hall.y - old.hall.y : 0),
           state: p.state as "arrive" | "wait" | "leave",
+          ...(p.state==="leave"?{leaveStep:Number.isInteger(p.leaveStep)&&finite(p.leaveStep,0,PASSENGER_EXIT.length)?Number(p.leaveStep):0}:{}),
         });
       }
       m.resetPassengerIds();

@@ -4,7 +4,7 @@ import {Battle,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS} from "../src/game/b
 import {STRUCTURE_IDS,STRUCTURES,structurePoint,structureOnPath} from "../src/game/structures.ts";
 import {fortById} from "../src/game/perimeter.ts";
 import {B} from "../src/game/balance.ts";
-import {POINTS,SPAWN} from "../src/game/layout.ts";
+import {POINTS,SPAWN,PASSENGER_EXIT} from "../src/game/layout.ts";
 import {hire} from "../src/game/crew.ts";
 import {serialize,restore} from "../src/game/save.ts";
 function fresh(phase=3,pack=0){
@@ -67,10 +67,17 @@ tick(siege,6);tick(peace,6);assert.equal(siege.queue,1);assert.equal(peace.queue
 assert.equal(siege.arrivalSec,5.5);assert.equal(peace.arrivalSec,10);
 const visitor=fresh(3);visitor.queue=1;visitor.passengers=[{id:1,x:POINTS.hall.x+32,y:POINTS.hall.y+27,state:"wait"}];
 assert(visitor.serve());assert.equal(visitor.queue,0);assert.equal(visitor.coins,100+B.passengerPay);
-let steps=0,prev=visitor.passengers[0];
-while(visitor.passengers.some(p=>p.id===1)&&steps<100){
+let steps=0,prev=visitor.passengers[0],wentNorth=false,lastPoint;
+while(visitor.passengers.some(p=>p.id===1)&&steps<180){
  const before={...prev};visitor.tick(.05,0,0);const now=visitor.passengers.find(p=>p.id===1);
- if(now){assert(Math.hypot(now.x-before.x,now.y-before.y)<=B.passengerSpeed*.05+.001);assert(now.y>=POINTS.hall.y+27&&now.y<=POINTS.hall.y+35+.001);assert(now.x<before.x);prev=now;}steps++;
+ if(now){
+   assert(Math.hypot(now.x-before.x,now.y-before.y)<=B.passengerSpeed*.05+.001);
+   if(now.y<before.y-.01)wentNorth=true;
+   assert((now.leaveStep??0)>=(before.leaveStep??0));
+   if(now.leaveStep===3){const q=restore(serialize(visitor));const r=q.passengers.find(p=>p.id===1);assert.deepEqual(r,now);}
+   lastPoint={x:now.x,y:now.y};prev=now;
+ }steps++;
 }
-assert(steps<100&&!visitor.passengers.some(p=>p.id===1));
-console.log("PASS all 8 natural structure approach routes, phase III faster arrivals and continuous visible apron exit");
+assert(wentNorth&&steps<180&&!visitor.passengers.some(p=>p.id===1));
+assert.deepEqual(lastPoint,PASSENGER_EXIT.at(-1));
+console.log("PASS all 8 natural structure approach routes, phase III faster arrivals and continuous northbound platform exit");

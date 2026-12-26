@@ -3,7 +3,7 @@ import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
 import { targetFor } from "./guidance";
 import type { Resource } from "./physical";
-import type { Job } from "./crew";
+import type { Job,Worker } from "./crew";
 import { B } from "./balance";
 import { FORT_SITES, fortById, guardPosition, nearestFort, type FortId } from "./perimeter.ts";
 import type {Battle} from "./battle.ts";
@@ -54,6 +54,8 @@ const ART = {
   "helper-north":[52,66,0x6da398], "helper-east":[52,66,0x6da398],
   mechanic:[52,66,0x81d4da],"mechanic-north":[52,66,0x81d4da],"mechanic-east":[52,66,0x81d4da],
   wrench:[48,48,0x7e9eaf],
+  "food-cart-icon":[48,48,0xd3ad70],
+  "food-cart":[74,58,0xba925b],"food-cart-east":[74,58,0xba925b],"food-cart-north":[74,58,0xba925b],
   "resource-coin":[48,48,0xffd35f],
   guard:[52,66,0x547b84], "guard-north":[52,66,0x547b84], "guard-east":[52,66,0x547b84],
   "beast-north":[72,68,0x8bc9d2], "beast-east":[72,68,0x8bc9d2],
@@ -150,8 +152,12 @@ export class Diorama {
   private readonly signs: Phaser.GameObjects.Graphics;
   private readonly places: SiteView[] = [];
   private readonly guests: Phaser.GameObjects.Image[] = [];
+  private readonly guestIds:number[]=[];
   private readonly helpers: Phaser.GameObjects.Image[] = [];
   private readonly workerTools:Phaser.GameObjects.Image[]=[];
+  private readonly cookCarts:Phaser.GameObjects.Image[]=[];
+  private readonly cartMeals:Phaser.GameObjects.Graphics[]=[];
+  private readonly cartOffsets=new WeakMap<Phaser.GameObjects.Image,Point>();
   private readonly coaches: Phaser.GameObjects.Image[] = [];
   private boardingSince = -1;
   private readonly directionPos=new WeakMap<Phaser.GameObjects.Image,Point>();
@@ -277,7 +283,7 @@ export class Diorama {
       });}
     }
 
-    for (let i = 0; i < B.maxQueue + 5; i++) {
+    for (let i = 0; i < 25; i++) {
       const guest = this.image("guest", 0, 0, 0.75).setVisible(false);
       this.guests.push(guest);
     }
@@ -285,6 +291,8 @@ export class Diorama {
       const helper = this.image("helper", 0, 0, 0.87).setVisible(false);
       this.helpers.push(helper);
       this.workerTools.push(this.image("wrench",0,0,.44).setOrigin(.5).setDepth(1656).setVisible(false));
+      this.cookCarts.push(this.image("food-cart",0,0,.84).setVisible(false));
+      this.cartMeals.push(scene.add.graphics().setVisible(false));
     }
 
     this.keeper = this.image("keeper", 0, 0, 0.94);
@@ -1533,6 +1541,8 @@ export class Diorama {
         y = Phaser.Math.Linear(y, depot.y - 25 - (i % 2 ? 0 : 5), ease);
       }
       const walking = evacuating || person?.state !== "wait";
+      const identity=person?.id??100000+i;
+      if(this.guestIds[i]!==identity){this.guestIds[i]=identity;this.directionPos.delete(guest);}
       this.direct(guest,"guest",x,y);
       guest
         .setVisible(i < count && progress < 0.985 && this.inView(x,y,80))
@@ -1544,7 +1554,7 @@ export class Diorama {
         )
         // A passenger walking away on the receiving apron must appear above
         // the platform's rendered foundation, not sink into the façade.
-        .setDepth(!evacuating&&person?.state==="leave"&&Math.abs(x-hall.x)<108&&y>=hall.y-13
+        .setDepth(!evacuating&&person?.state==="leave"&&x>=hall.x-105&&x<=hall.x+123&&y>=hall.y-13
           ?Math.max(y+1,hall.y+3):y+1)
         .setAngle(Math.sin(m.age * 2 + i) * 0.9);
     }
@@ -1563,6 +1573,7 @@ export class Diorama {
       const worker = m.crew[i],
         image = this.helpers[i];
       const tool=this.workerTools[i];tool.setVisible(false);
+      const cart=this.cookCarts[i],meals=this.cartMeals[i];cart.setVisible(false);meals.clear().setVisible(false);
       image.setVisible(!!worker);
       if (!worker) continue;
       const mechanic=worker.job==="mechanic",kind=mechanic?"mechanic":"helper";
@@ -1570,6 +1581,7 @@ export class Diorama {
         const w=image.displayWidth,h=image.displayHeight;image.setTexture(tex(kind)).setDisplaySize(w,h);image.setFlipX(false);
       }
       const moved = this.direct(image,kind,worker.x,worker.y)>.035;
+      if(worker.job==="cook"&&m.cookCart)this.renderCookCart(worker,image,cart,meals,m.age,moved);
       if(!this.inView(worker.x,worker.y,90)){image.setVisible(false);continue;}
       const step = moved ? Math.sin(m.age * 10 + i * 0.9) : 0;
       image
@@ -1617,6 +1629,36 @@ export class Diorama {
             0.54,
           );
       }
+    }
+  }
+
+  private renderCookCart(w:Worker,person:Phaser.GameObjects.Image,cart:Phaser.GameObjects.Image,meals:Phaser.GameObjects.Graphics,t:number,moving:boolean){
+    const ready=!!w.cartReady,s=.84;
+    const direction=ready?(person.texture.key.endsWith("-east")?"east":person.texture.key.endsWith("-north")?"north":"south"):"south";
+    const left=direction==="east"&&person.flipX;
+    const target=direction==="east"?{x:left?-30:30,y:4}:direction==="north"?{x:0,y:-26}:{x:0,y:26};
+    let offset=this.cartOffsets.get(cart);
+    if(!offset||!ready)offset={...target};
+    else offset={x:Phaser.Math.Linear(offset.x,target.x,.24),y:Phaser.Math.Linear(offset.y,target.y,.24)};
+    this.cartOffsets.set(cart,offset);
+    const home=POINTS.canteen;
+    const x=ready?w.x+offset.x:home.x+10,y=ready?w.y+offset.y:home.y+36;
+    if(!this.inView(x,y,90))return;
+    const key:ArtKey=direction==="east"?"food-cart-east":direction==="north"?"food-cart-north":"food-cart";
+    if(cart.texture.key!==tex(key))cart.setTexture(tex(key)).setDisplaySize(74*s,58*s);
+    const depth=!ready?y+3:direction==="north"?Math.min(w.y-.25,y+1):Math.max(w.y+3,y+3);
+    const bounce=ready&&moving?Math.sin(t*12)*.65:0;
+    cart.setVisible(true).setPosition(x,y+bounce).setFlipX(left).setDepth(depth);
+    meals.setVisible(true).setDepth(depth+.1);
+    const positions=direction==="east"?[[-13,-32],[2,-29],[16,-27]]:[[-14,-33],[0,-35],[15,-38]];
+    const visible=Math.min(3,Math.max(0,w.mealLoad??0));
+    for(let i=0;i<visible;i++){
+      const [dx,dy]=positions[i],px=x+dx*s*(left?-1:1),py=y+dy*s+bounce;
+      meals.fillStyle(0x5e6b67,.45).fillEllipse(px,py+2*s,11*s,5*s)
+        .fillStyle(0xe8e0bd,1).fillEllipse(px,py,11*s,6*s)
+        .fillStyle(0xc9924e,1).fillEllipse(px,py-1*s,8*s,4*s)
+        .fillStyle(0xeed6a0,1).fillEllipse(px,py-2*s,6*s,3*s)
+        .fillStyle(0x607d62,1).fillCircle(px+1.5*s,py-2*s,1.1*s);
     }
   }
 
@@ -1790,8 +1832,8 @@ export class Diorama {
       this.lastNotice = m.noticeId;
       let label = "";
       // Most feedback is already physical (flight, cut, impact). Keep only money.
-      if (/пассажир/i.test(m.notice) && /\+?6|жетон/i.test(m.notice))
-        label = "+6";
+      const payment=/пассажир/i.test(m.notice)?m.notice.match(/\+([0-9]+)\s*жетон/i):null;
+      if(payment)label="+"+payment[1];
       if (label) {
         this.rewardText = label;
         this.rewardStart = m.age;

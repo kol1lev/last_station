@@ -1,5 +1,5 @@
 import { FORT_SITES, type FortId } from "./perimeter.ts";
-import { WORLD, SPAWN, POINTS } from "./layout.ts";
+import { WORLD, SPAWN, POINTS, PASSENGER_EXIT } from "./layout.ts";
 import {
   createNodes,
   harvestRadius,
@@ -257,7 +257,7 @@ export class CoreShift {
   }
   private crowd(dt: number) {
     this.passengers = this.passengers.filter(
-      (p) => p.state !== "leave" || p.x > POINTS.hall.x - 92,
+      (p) => p.state !== "leave" || (p.leaveStep??0)<PASSENGER_EXIT.length,
     );
     let waiting = this.passengers.filter((p) => p.state !== "leave");
     while (waiting.length < this.queue && this.passengers.length < 25) {
@@ -276,11 +276,16 @@ export class CoreShift {
       if (walkPassenger(p, x, y, dt)) p.state = "wait";
       else if (p.state === "wait") p.state = "arrive";
     }
-    for (const p of this.passengers)
-      if (p.state === "leave")
-        // Walk across the visible receiving apron and exit via its left side.
-        // The old diagonal crossed into the station wall, hiding accepted people.
-        walkPassenger(p, POINTS.hall.x - 110, POINTS.hall.y + 35, dt);
+    for (const p of this.passengers)if(p.state==="leave"){
+      p.leaveStep??=0;
+      const waypoint=PASSENGER_EXIT[p.leaveStep];
+      // Older saves may contain a departing guest on the left side. Join
+      // the new route from the open apron, preserving physical coordinates.
+      if(p.leaveStep===0&&p.x<POINTS.hall.x&&p.y<POINTS.hall.y+25){
+        walkPassenger(p,p.x,POINTS.hall.y+35,dt);continue;
+      }
+      if(waypoint&&walkPassenger(p,waypoint.x,waypoint.y,dt))p.leaveStep++;
+    }
   }
   fuelled = false;
   done = false;
@@ -428,7 +433,7 @@ export class CoreShift {
   serve() {
     if (!this.done && !this.lost && this.admission.ready) {
       const p = this.passengers.find((p) => p.state === "wait")!;
-      p.state = "leave";
+      p.state = "leave";p.leaveStep=0;
       this.fly("coin", p.x, p.y - 24, this.x, this.y - 32);
       this.queue--;
       this.heat -= B.passengerHeat;

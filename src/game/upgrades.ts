@@ -5,6 +5,7 @@ export const UPGRADE_PADS={
   sword:{dx:78,dy:68,icon:"sword"},
   pack:{dx:56,dy:-80,icon:"backpack"},
   bottomless:{dx:120,dy:-50,icon:"backpack"},
+  cookCart:{dx:76,dy:48,icon:"food-cart-icon"},
 } as const;
 export type Upgrade=keyof typeof UPGRADE_PADS;
 export const isUpgrade=(key:string):key is Upgrade=>Object.hasOwn(UPGRADE_PADS,key);

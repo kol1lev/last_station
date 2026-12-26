@@ -15,6 +15,7 @@ export class Shift extends CoreShift {
   pack = 0;
   bottomless = false;
   sword = 0;
+  cookCart=false;
   construction: Construction[] = [];
   zoneSelection?: { site: Place; key: string };
   private buildClock = 0;
@@ -157,6 +158,7 @@ export class Shift extends CoreShift {
     }
     if (key === "pack") return bill(B.packPrice);
     if (key === "bottomless") return bill(B.bottomlessPrice);
+    if(key==="cookCart"&&this.phase===3&&!this.cookCart&&this.crew.some(w=>w.job==="cook"))return bill(B.cookCartPrice);
     if (key === "sword" && this.sword < 3) return bill([24,45,80][this.sword]);
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
   }
@@ -290,6 +292,8 @@ export class Shift extends CoreShift {
       a.push({ key: "pack", label: "Рюкзак +2 · "+B.packPrice+" жет." });
     if (id === "store" && this.pack >= 2 && !this.bottomless)
       a.push({ key: "bottomless", label: "Бездонный рюкзак · "+B.bottomlessPrice+" жет." });
+    if(this.phase===3&&id==="canteen"&&!this.cookCart&&this.crew.some(w=>w.job==="cook"))
+      a.push({key:"cookCart",label:"Тележка повара · "+B.cookCartPrice+" жет."});
     if (this.phase >= 2 && id === "workshop" && this.sword < 3)
       a.push({ key: "sword", label: "Вращающийся меч · " + [24,45,80][this.sword] + " жет." });
     if (this.phase >= 2) {
@@ -348,6 +352,17 @@ export class Shift extends CoreShift {
     this.performPurchase(key,site.id);
   }
   protected performPurchase(key: string, _site?: Place) {
+    if(key==="cookCart"){
+      const worker=this.crew.find(w=>w.job==="cook");
+      if(this.phase===3&&!this.cookCart&&worker){
+        this.cookCart=true;
+        // The cook must physically return for the first load, wherever the
+        // original worker was while the player purchased the trolley.
+        worker.mealLoad=0;worker.cartReady=false;worker.returning=true;worker.wait=0;
+        this.say("Тележка повара · 3 порции");
+      }
+      return;
+    }
     if (key === "bottomless") { this.bottomless = true; this.say("Бездонный рюкзак · ∞"); return; }
     if (key === "sword") { this.sword++; this.say("Меч · " + this.sword); return; }
     if (key === "axe" || key === "pick") {
@@ -449,6 +464,33 @@ export class Shift extends CoreShift {
     else w.wait=.45;
   }
 
+  private stepCartCook(w:Worker,dt:number){
+    if(w.wait>0){w.wait=Math.max(0,w.wait-dt);return;}
+    w.mealLoad??=0;
+    if(w.mealLoad<=0)w.returning=true;
+    if(w.returning){
+      const home=POINTS.canteen;
+      if(!walkWorker(w,home.x+10,home.y+10,dt,B.cookCartSpeed))return;
+      w.cartReady=true;
+      // The tray is filled one meal at a time at the kitchen, with unserved
+      // food retained. The cook never creates a meal on the road.
+      if(w.mealLoad<B.cookCartCapacity){
+        w.mealLoad++;w.wait=B.cookLoadSec;
+      }
+      if(w.mealLoad===B.cookCartCapacity)w.returning=false;
+      return;
+    }
+    const hall=POINTS.hall;
+    if(!walkWorker(w,hall.x+10,hall.y+26,dt,B.cookCartSpeed))return;
+    let served=0;
+    // Reuse exactly the normal admission transaction: every guest requires
+    // the real reserve/heat, leaves physically, and pays the usual coins.
+    while(w.mealLoad>0 && served<B.cookCartCapacity && this.serve()){
+      w.mealLoad--;served++;
+    }
+    if(served>0){w.trips++;w.returning=true;w.wait=.45;if(served>1)this.say("Пассажиры в тепле · +"+served*B.passengerPay+" жетонов");}
+    else w.wait=.32; // Still at the platform with all unused meals.
+  }
   protected stepMechanic(_w:Worker,_dt:number){}
   protected automatedWorkFactor(_w:Worker){return 1;}
   override tick(dt: number, dx: number, dy: number) {
@@ -462,6 +504,7 @@ export class Shift extends CoreShift {
     for (let w of this.crew) {
       if(w.job==="mechanic"){this.stepMechanic(w,dt);continue;}
       if(w.job==="stoker"){this.stepStoker(w,dt*this.automatedWorkFactor(w));continue;}
+      if(w.job==="cook"&&this.phase===3&&this.cookCart){this.stepCartCook(w,dt*this.automatedWorkFactor(w));continue;}
       stepWorker(
         w,
         dt*this.automatedWorkFactor(w),
