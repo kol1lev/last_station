@@ -1,3 +1,4 @@
+import { FORT_SITES } from "./perimeter.ts";
 import type { AlphaShift as Shift } from "./alpha.ts";
 import { sites, type Place } from "./core.ts";
 export function targetFor(m: Shift): Place {
@@ -13,7 +14,8 @@ export function targetFor(m: Shift): Place {
   if (m.battle) {
     let b = m.battle;
     if (b.departure >= 0 || b.canBoard || b.embarkable) return "train";
-    if (!b.towers || b.integrity < 45) return "defense";
+    if (b.integrity < 45) return "defense";
+    if (!b.towers) return [...FORT_SITES].sort((a,c)=>Math.hypot(a.x-m.x,a.y-m.y)-Math.hypot(c.x-m.x,c.y-m.y))[0].id;
     if (b.repair < 5) return "train";
     if (m.inspection) return m.inspection;
     return "defense";

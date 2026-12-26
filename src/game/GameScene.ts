@@ -299,19 +299,22 @@ export class GameScene extends Phaser.Scene {
       m.bag.wood,
       m.bag.scrap,
       m.bag.coal,
+      m.bottomless,
+      m.sword,
       m.toolLevels.wood,
       m.toolLevels.coal,
       admission.reason,
       admission.slots,
       m.stoveBuild.wood,
       m.stoveBuild.scrap,
-      m.construction.map((c) => c.key + ":" + c.progress),
+      m.construction.map((c) => c.site+":"+c.key + ":" + c.progress),
       site?.id,
       m.fixed,
       m.crew.length,
       m.stock.coal,
       m.stock.wood,
       m.stock.scrap,
+      m.battle?.forts && Object.entries(m.battle.forts).map(([id,f])=>id+":"+Math.ceil(f?.hp??0)+":"+f?.maxHp+":"+f?.guard),
       m.done,
       m.lost,
       this.halted,
@@ -343,8 +346,10 @@ export class GameScene extends Phaser.Scene {
       "width:" + m.heat + "%",
     );
     $("tokens").textContent = String(m.coins);
+    $("bagInfinity").hidden=!m.bottomless;
     for (let k of ["wood", "scrap", "coal"] as const)
-      $(k).textContent = String(m.bag[k]);
+      $(k).textContent = m.bag[k] < 10000000 ? String(m.bag[k]) :
+        new Intl.NumberFormat("ru",{notation:"compact",maximumFractionDigits:1}).format(m.bag[k]);
     $("guestCount").lastElementChild!.textContent = String(m.served);
     $("stock").hidden = m.phase < 2;
     $("stock").textContent =
@@ -362,10 +367,10 @@ export class GameScene extends Phaser.Scene {
       chip.dataset.full = String(m.bag[k] >= m.capacityFor(k));
       chip.title =
         k === "wood"
-          ? "Доски: " + m.bag[k] + "/" + m.capacityFor(k)
+          ? "Доски: " + m.bag[k] + "/" + (m.bottomless?"∞":m.capacityFor(k))
           : k === "coal"
-            ? "Уголь: " + m.bag[k] + "/" + m.capacityFor(k)
-            : "Металл: " + m.bag[k] + "/" + m.capacityFor(k);
+            ? "Уголь: " + m.bag[k] + "/" + (m.bottomless?"∞":m.capacityFor(k))
+            : "Металл: " + m.bag[k] + "/" + (m.bottomless?"∞":m.capacityFor(k));
     }
 
     let tgt = targetFor(m);
@@ -455,9 +460,11 @@ export class GameScene extends Phaser.Scene {
     if (sig !== this.actionSignature) {
       const scroll = actions.scrollLeft;
       this.actionSignature = sig;
-      actions.replaceChildren();
+      for(const existing of Array.from(actions.querySelectorAll("button")))
+        if(!display.some(a=>a.key===existing.dataset.action))existing.remove();
       for (const a of display) {
-        let b = document.createElement("button");
+        let b = actions.querySelector<HTMLButtonElement>(`button[data-action="${a.key}"]`);
+        if(!b){b=document.createElement("button");actions.append(b);}
         b.dataset.action = a.key;
         b.dataset.pending = String(a.pending);
         b.innerHTML = actionDisplay(m, a.key, a.text, a.label);
@@ -468,7 +475,6 @@ export class GameScene extends Phaser.Scene {
           this.shift.purchase(a.key);
           this.renderUI();
         };
-        actions.append(b);
       }
       actions.scrollLeft = scroll;
     }

@@ -7,6 +7,7 @@ import {
   migratePosition,
 } from "./layout.ts";
 import { AlphaShift } from "./alpha.ts";
+import { FORT_SITES, blankFort, fortById, type FortId, type FortKind } from "./perimeter.ts";
 import { Battle } from "./battle.ts";
 import { roles, hire, type Job } from "./crew.ts";
 const KEY = "sever.station.shift.v1";
@@ -17,7 +18,7 @@ const obj = (x: unknown): x is Record<string, unknown> =>
 function cargo(o: unknown) {
   if (!obj(o)) throw Error("cargo");
   for (let k of ["wood", "scrap", "coal"])
-    if (!finite(o[k])) throw Error("cargo");
+    if (!finite(o[k],0,Number.MAX_SAFE_INTEGER) || !Number.isSafeInteger(o[k])) throw Error("cargo");
   return { wood: Number(o.wood), coal: Number(o.coal), scrap: Number(o.scrap) };
 }
 function copy<T extends object>(
@@ -93,6 +94,8 @@ export function restore(text: string): AlphaShift | undefined {
       }
       m.work = 0;
     }
+    m.bottomless=v.bottomless===true;
+    m.sword=Number.isInteger(v.sword)&&finite(v.sword,0,3)?Number(v.sword):0;
     m.bag = cargo(v.bag);
     m.stock = cargo(v.stock);
     if (!Array.isArray(v.crew) || v.crew.length > 4) throw Error("crew");
@@ -157,8 +160,28 @@ export function restore(text: string): AlphaShift | undefined {
           a.x += POINTS.hall.x - old.hall.x;
           a.y += POINTS.hall.y - old.hall.y;
         }
-        return a;
+        const site=typeof e.fort==="string"?fortById(e.fort):undefined;
+        return site ? {...a,fort:site.id,passed:e.passed===true} : a;
       });
+      if(obj(r.forts)){
+        b.walls=b.gates=b.towers=b.guards=0;
+        for(const s of FORT_SITES){
+          const f=r.forts[s.id];if(!obj(f))continue;
+          const local=blankFort();
+          for(const k of ["wall","gate","tower","guard"] as const)
+            local[k]=f[k]===true && (k==="wall"||k==="gate"?k===s.kind:true);
+          local.maxHp=(local.wall?95:0)+(local.gate?75:0)+(local.tower?65:0);
+          local.hp=finite(f.hp,0,local.maxHp)?Number(f.hp):local.maxHp;
+          b.forts[s.id]=local;
+          b.walls+=+local.wall;b.gates+=+local.gate;b.guards+=+local.guard;b.towers+=+local.tower;
+        }
+      }else {
+        const oldIntegrity=b.integrity,counts=[b.walls,b.gates,b.towers,b.guards]; b.walls=b.gates=b.towers=b.guards=0;
+        for(const [i,k] of (["wall","gate","tower","guard"] as const).entries())
+          for(let j=0;j<Math.min(FORT_SITES.length,counts[i]);j++)b.build(k);
+        b.integrity=Math.min(b.maxHP,oldIntegrity);
+      }
+      b.meleeClock=finite(r.meleeClock,0,1)?Number(r.meleeClock):0;
       m.battle = b;
     }
     // Legacy saves had an all-or-nothing stove repair.
@@ -262,7 +285,12 @@ export function restore(text: string): AlphaShift | undefined {
       }
     }
     if (Array.isArray(v.construction)) {
-      for (const c of v.construction.slice(0, 15)) {
+      for (const c of v.construction.slice(0, 100)) {
+        if(obj(c)&&c.site==="defense"&&["wall","gate","tower","guard"].includes(String(c.key))&&m.battle){
+          const k=c.key as FortKind;
+          const loc=FORT_SITES.find(s=>(k==="tower"||k==="guard"||s.kind===k)&&!m.battle!.getFort(s.id)[k]&&!m.construction.some(o=>o.site===s.id&&o.key===k));
+          if(loc)c.site=loc.id;
+        }
         if (
           !obj(c) ||
           typeof c.key !== "string" ||
@@ -334,7 +362,7 @@ export function restore(text: string): AlphaShift | undefined {
 export function readShift() {
   try {
     const t = localStorage.getItem(KEY);
-    if (t && t.length < 60000) return restore(t);
+    if (t && t.length < 180000) return restore(t);
   } catch {}
 }
 export function persist(m: AlphaShift) {

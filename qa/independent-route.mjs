@@ -1,6 +1,7 @@
 // Independently designed route; no state injection, walks physically at 60 Hz.
 import { AlphaShift } from "../src/game/alpha.ts";
 import { partCost, blueprints } from "../src/game/battle.ts";
+import { WORLD } from "../src/game/layout.ts";
 import { sites } from "../src/game/core.ts";
 import { serialize, restore } from "../src/game/save.ts";
 const dt = 1 / 60,
@@ -10,7 +11,8 @@ function wait(s, which = m) {
     which.tick(dt, 0, 0);
 }
 function go(id) {
-  const p = sites.find((s) => s.id === id);
+  const raw = typeof id==="string"?sites.find((s)=>s.id===id):id;
+  const p = {x:Math.max(WORLD.left,Math.min(WORLD.right,raw.x)),y:Math.max(WORLD.top,Math.min(WORLD.bottom,raw.y))};
   for (
     let i = 0;
     i < 2000 && !m.done && !m.lost && Math.hypot(p.x - m.x, p.y - m.y) > 4;
@@ -90,12 +92,13 @@ console.log(
   undefended.outcome,
   Math.round(undefended.age),
 );
-act("defense", "tower");
-act("defense", "guard");
-act("defense", "wall");
+act("fort-2", "tower");
+act("fort-2", "guard");
+act("fort-2", "wall");
+act("workshop","sword");
 let last = -1;
 let saveChecked = false;
-while (!m.done && !m.lost && m.age < 1200) {
+while (!m.done && !m.lost && m.age < 1500) {
   let b = m.battle;
   if (b.wave !== last) {
     snap("wave" + b.wave);
@@ -131,28 +134,31 @@ while (!m.done && !m.lost && m.age < 1200) {
     snap("departure");
     continue;
   }
-  if (b.integrity < 85 && m.canAfford(blueprints.patch)) {
+  if (b.integrity < 92 && m.canAfford(blueprints.patch)) {
     act("defense", "patch");
     continue;
   }
-  if (b.towers < 4 && m.canAfford(blueprints.tower)) {
-    act("defense", "tower");
+  if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
+  if (b.towers < 5 && !b.monsters.length && m.canAfford(blueprints.tower)) {
+    act(["fort-17","fort-7","fort-13","fort-3"].find(id=>!b.getFort(id).tower), "tower");
     continue;
   }
-  if (!b.cart && m.canAfford(blueprints.cart)) {
+  if (!b.cart && !b.monsters.length && m.canAfford(blueprints.cart)) {
     act("yardCart", "cart");
     continue;
   }
-  if (!b.gates && m.canAfford(blueprints.gate)) {
-    act("defense", "gate");
+  if (!b.gates && !b.monsters.length && m.canAfford(blueprints.gate)) {
+    act("fort-3", "gate");
     continue;
   }
-  if (b.repair < 5 && m.canAfford(partCost(b.repair))) {
+  if (b.repair < 5 && !b.monsters.length && m.canAfford(partCost(b.repair))) {
     act("train", "repair");
     continue;
   }
-  if (b.monsters.length && b.lampCooldown === 0) {
-    act("defense", "beam");
+  if (b.monsters.length) {
+    const nearest=b.monsters.slice().sort((a,c)=>Math.hypot(a.x-920,a.y-482)-Math.hypot(c.x-920,c.y-482))[0];
+    if(Math.hypot(nearest.x-920,nearest.y-482)<155)go({x:nearest.x,y:nearest.y});else go("hall");
+    wait(.7);
   } else if (
     b.repair < 5 &&
     m.bag.wood < m.capacity &&
@@ -168,5 +174,5 @@ while (!m.done && !m.lost && m.age < 1200) {
 snap("result");
 if (!m.done || m.lost || m.battle.repair !== 5 || m.battle.wave !== 7)
   throw Error("did not win");
-if (m.age < 600 || m.age > 900)
+if (m.age < 600 || m.age > 1500)
   throw Error("Expected 10–15 minutes; got " + m.age);

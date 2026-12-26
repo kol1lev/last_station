@@ -47,6 +47,8 @@ const actionIcons: Record<string, string> = {
   axe: "axe",
   pick: "pick",
   pack: "pack",
+  bottomless: "pack",
+  sword: "sword",
   porter: "crew",
   stoker: "fire",
   cook: "meal",
@@ -69,6 +71,8 @@ const actionWords: Record<string, string> = {
   axe: "Топоры",
   pick: "Кирки",
   pack: "Рюкзак",
+  bottomless: "Рюкзак ∞",
+  sword: "Меч",
   porter: "Носильщик",
   stoker: "Кочегар",
   cook: "Повар",
@@ -102,6 +106,8 @@ export function actionDisplay(
     '"></i><span class="action-word">' +
     (actionWords[key] ?? "") +
     "</span>";
+  if(key==="bottomless") result+="<b>∞</b>";
+  if(key==="sword") result+="<b>+"+(m.sword+1)+"</b>";
   if (c) return result + "<b>" + c.progress + "/" + c.total + "</b>";
   if (cost) {
     const groups = [];

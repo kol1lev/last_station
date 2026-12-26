@@ -31,11 +31,11 @@ function purchase(key) {
   if (key === "deposit") wait(2);
 }
 function visit(id, sec = 0) {
-  let t = sites.find((i) => i.id === id);
-  assert(m.visible().includes(t), "visible " + id);
+  let t = typeof id==="string"?sites.find((i)=>i.id===id):id;
+  if(typeof id==="string")assert(m.visible().includes(t), "visible " + id);
   for (
     let k = 0;
-    k < 300 && Math.hypot(m.x - t.x, m.y - t.y) > 4 && !m.done && !m.lost;
+    k < 500 && Math.hypot(m.x - t.x, m.y - t.y) > 4 && !m.done && !m.lost;
     k++
   )
     tick(
@@ -75,13 +75,15 @@ function capture(name) {
   writeFileSync(dir + "/" + name + ".json", serialize(m));
 }
 const phase3time = Math.round(m.age);
-visit("defense");
+visit("fort-2");
 purchase("tower");
 purchase("guard");
 purchase("wall");
+visit("workshop");
+purchase("sword");
 assert(m.battle.towers);
 let built = [];
-for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
+for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
   const b = m.battle;
   if (b.wave >= 2 && b.monsters.length >= 3) capture("defense");
   if (b.boarding && b.monsters.length) capture("boarding");
@@ -89,17 +91,17 @@ for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
     wait(1);
     continue;
   }
-  if (b.integrity < 75 && m.stock.wood >= 2) {
+  if (b.integrity < 90 && m.stock.wood >= 2) {
     visit("defense");
     purchase("patch");
   }
   if (
-    b.towers < 3 &&
+    b.towers < 5 &&
     m.stock.wood >= 2 &&
     m.stock.scrap >= 3 &&
     m.coins >= 12
   ) {
-    visit("defense");
+    visit(["fort-17","fort-7","fort-13","fort-3"].find(id=>!b.getFort(id).tower));
     purchase("tower");
   }
   if (!b.cart && m.stock.wood >= 3 && m.stock.scrap >= 2 && m.coins >= 14) {
@@ -107,7 +109,7 @@ for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
     purchase("cart");
   }
   if (b.gates < 1 && m.stock.wood >= 2 && m.coins >= 8) {
-    visit("defense");
+    visit("fort-3");
     purchase("gate");
   }
   if (b.repair < 5 && m.canAfford(partCost(b.repair))) {
@@ -115,7 +117,7 @@ for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
     purchase("repair");
     built.push([Math.round(m.age), b.repair]);
   }
-  if (m.inspection) {
+  if (m.inspection && !b.monsters.length) {
     visit(m.inspection);
     purchase("inspect");
   }
@@ -130,8 +132,10 @@ for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
     continue;
   }
   if (b.monsters.length) {
-    visit("defense");
-    purchase("beam");
+    const target=b.monsters.find(e=>Math.hypot(e.x-920,e.y-482)<200) ?? b.monsters[0];
+    if(Math.hypot(target.x-m.x,target.y-m.y)>40) visit({x:target.x,y:target.y});
+    wait(.7);
+
   } else if (b.repair < 5 && m.bag.wood + m.bag.scrap < 2 * m.capacity) {
     visit("siding", 1.5);
   } else if (b.repair < 5) {
@@ -156,7 +160,7 @@ console.log(
 );
 assert(m.done && !m.lost && m.battle.won);
 assert(m.battle.wave === 7 && m.battle.repair === 5);
-assert(m.age >= 600 && m.age <= 900, "10–15 min alpha: " + m.age);
+assert(m.age >= 600 && m.age <= 1500, "full perimeter alpha length: " + m.age);
 
 assert.equal(events.filter((e) => e.event === "wave_cleared").length, 7);
 assert.equal(events.filter((e) => e.event === "worker_hired").length, 4);

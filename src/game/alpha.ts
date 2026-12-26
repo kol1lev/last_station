@@ -1,3 +1,4 @@
+import { FORT_SITES, fortById } from "./perimeter.ts";
 import type { MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import { Shift } from "./model.ts";
@@ -33,7 +34,7 @@ export class AlphaShift extends Shift {
     this.stock.scrap += 5;
     this.coins += 12;
     this.say(
-      "Глава III · В депо есть аварийный запас. Поставь башню у бастионов!",
+      "Глава III · В депо есть аварийный запас. Построй башни на границе двора!",
     );
   }
   override visible() {
@@ -53,8 +54,8 @@ export class AlphaShift extends Shift {
       return "Посадка идёт! Защити пассажиров от последней волны.";
     if (b.embarkable)
       return "Путь свободен: отправь эвакуационный поезд из депо.";
-    if (!b.towers) return "Метель близко! Построй тепловую башню у бастионов.";
-    if (b.integrity < 45) return "Ограда повреждена! Почини её у бастионов.";
+    if (!b.towers) return "Метель близко! Построй тепловую башню на участке периметра.";
+    if (b.integrity < 45) return "Вокзал повреждён! Почини его у штаба.";
     if (b.repair < trainParts.length)
       return "Восстанови «" + trainParts[b.repair] + "» в депо.";
     return "Депо готово. Удержи вокзал до отбоя последней метели.";
@@ -121,19 +122,18 @@ export class AlphaShift extends Shift {
         key: "inspect",
         label: "Осмотреть линию · +2 металла, +12 щита",
       });
-    if (id === "defense") {
-      for (let [key, p] of Object.entries(blueprints)) {
-        if (
-          key === "cart" ||
-          (key === "patch" && b.integrity >= b.maxHP - 1) ||
-          (key === "wall" && b.walls >= 3) ||
-          (key === "gate" && b.gates >= 2) ||
-          (key === "tower" && b.towers >= 4) ||
-          (key === "guard" && b.guards >= 4)
-        )
-          continue;
-        a.push({ key, label: p.name + " · " + abbreviated(p) });
+    const fort = fortById(id);
+    if(fort){
+      const local=b.getFort(fort.id);
+      for(const key of [fort.kind,"tower","guard","patch"] as const){
+        const enabled=key==="patch" ? b.localRepairable(fort.id) || !!this.orderAt(fort.id,key) : !local[key];
+        if(!enabled)continue;
+        const p=blueprints[key];
+        a.push({key,label:p.name+" · "+abbreviated(p)});
       }
+    }
+    if (id === "defense") {
+      if(b.integrity<b.maxHP-1 || this.orderAt("defense","patch"))a.push({key:"patch",label:"Ремонт вокзала · "+abbreviated(blueprints.patch)});
       if (b.monsters.length)
         a.push({
           key: "beam",
@@ -161,9 +161,9 @@ export class AlphaShift extends Shift {
     }
     return a;
   }
-  protected override performPurchase(key: string) {
+  protected override performPurchase(key: string, site?: Place) {
     let b = this.battle;
-    if (!b) return super.performPurchase(key);
+    if (!b) return super.performPurchase(key,site);
     if (key === "inspect") {
       b.inspectedWave = b.wave;
       this.stock.scrap += 2;
@@ -202,11 +202,11 @@ export class AlphaShift extends Shift {
     }
     const d = blueprints[key];
     if (d) {
-      b.build(key);
+      b.build(key,fortById(site)?.id);
       this.say(d.name + " · готово");
       return;
     }
-    return super.performPurchase(key);
+    return super.performPurchase(key,site);
   }
   protected override extraWork(id: Place) {
     super.extraWork(id);
@@ -234,6 +234,7 @@ export class AlphaShift extends Shift {
     super.tick(dt, dx, dy);
     let b = this.battle;
     if (this.done || this.lost || !b) return;
+    b.melee(dt,this.x,this.y,this.sword);
     b.tick(
       dt,
       (msg, n) => {

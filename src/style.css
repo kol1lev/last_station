@@ -1524,3 +1524,15 @@ body:has(#modal:not([hidden])) #plan {
   border-radius: 6px;
   transform: rotate(-25deg);
 }
+
+/* Larger purchase targets keep the numeric, text-free controls readable. */
+#actions {max-height:104px;gap:7px}
+#actions button {min-height:46px;min-width:53px;padding:7px 10px;gap:5px;font-size:13px;border-radius:10px}
+#actions button .icon {width:20px;height:20px}
+#actions button .hud-chip {font-size:12px;padding:2px 4px}
+#actions button .hud-chip .icon {width:15px;height:15px}
+.icon.sword{background:#d5edf1;clip-path:polygon(3% 83%,13% 75%,27% 78%,39% 65%,26% 51%,34% 43%,47% 56%,78% 6%,97% 3%,95% 22%,59% 69%,72% 81%,64% 89%,51% 77%,37% 91%,25% 87%,15% 99%);}
+#bagInfinity {font-size:17px;font-weight:900;line-height:1;color:#285e52}
+@media (max-height:490px) and (orientation:landscape){#actions{max-height:58px}}
+
+#stops {max-height:min(66dvh,480px);overflow-y:auto;overscroll-behavior:contain}

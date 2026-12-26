@@ -1,3 +1,4 @@
+import { fortById } from "./perimeter.ts";
 import { POINTS } from "./layout.ts";
 import { toolPrice, type HarvestResource } from "./harvest.ts";
 import { bill, units, type MoneyCost, type Construction } from "./physical.ts";
@@ -11,6 +12,8 @@ export class Shift extends CoreShift {
   stock = { wood: 0, coal: 0, scrap: 0 };
   crew: Worker[] = [];
   pack = 0;
+  bottomless = false;
+  sword = 0;
   construction: Construction[] = [];
   zoneSelection?: { site: Place; key: string };
   private buildClock = 0;
@@ -43,7 +46,7 @@ export class Shift extends CoreShift {
       if (!a && !pending) continue;
       const label = pending ? pending.label : a!.label;
       const key = pending ? pending.key : a!.key;
-      const dx = ["hall", "defense", "train", "yardCart"].includes(s.id)
+      const dx = fortById(s.id) ? 0 : ["hall", "defense", "train", "yardCart"].includes(s.id)
         ? -30
         : 30;
       const cost = this.price(key);
@@ -52,8 +55,8 @@ export class Shift extends CoreShift {
         key,
         label,
         x: s.x + dx,
-        y: s.y + 18,
-        radius: 14,
+        y: s.y + (fortById(s.id) ? 0 : 18),
+        radius: 19,
         progress: pending?.progress ?? 0,
         total: pending?.total ?? (cost ? units(cost) : 0),
       });
@@ -149,6 +152,8 @@ export class Shift extends CoreShift {
       if (lv < 3) return bill(toolPrice[lv]);
     }
     if (key === "pack") return bill(8);
+    if (key === "bottomless") return bill(150);
+    if (key === "sword" && this.sword < 3) return bill([24,45,80][this.sword]);
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
   }
   protected pullResource(
@@ -196,7 +201,7 @@ export class Shift extends CoreShift {
       if (units(c.remaining) === 0) {
         this.construction = this.construction.filter((v) => v !== c);
         this.zoneSelection = undefined;
-        this.performPurchase(c.key);
+        this.performPurchase(c.key,c.site);
       }
       break;
     }
@@ -206,7 +211,7 @@ export class Shift extends CoreShift {
   }
 
   override get capacity() {
-    return B.capacity + this.pack * 2;
+    return this.bottomless ? Infinity : B.capacity + this.pack * 2;
   }
   override get arrivalSec() {
     return this.phase === 1 ? B.firstArrivalSec : B.rushArrivalSec;
@@ -238,7 +243,7 @@ export class Shift extends CoreShift {
       ? super.visible()
       : sites.filter(
           (s) =>
-            s.id !== "defense" &&
+            s.id !== "defense" && !fortById(s.id) &&
             (s.id !== "train" || this.served >= B.unlockTrainGuests),
         );
   }
@@ -265,8 +270,12 @@ export class Shift extends CoreShift {
           " жет.",
       });
 
-    if (id === "hall" && this.pack < 2)
+    if (id === "hall" && this.pack < 2 && !this.bottomless)
       a.push({ key: "pack", label: "Рюкзак +2 · 8 жет." });
+    if (id === "hall" && this.pack >= 2 && !this.bottomless)
+      a.push({ key: "bottomless", label: "Бездонный рюкзак · 150 жет." });
+    if (this.phase >= 2 && id === "workshop" && this.sword < 3)
+      a.push({ key: "sword", label: "Вращающийся меч · " + [24,45,80][this.sword] + " жет." });
     if (this.phase >= 2) {
       for (let j of Object.keys(roles) as Job[]) {
         let r = roles[j];
@@ -305,9 +314,11 @@ export class Shift extends CoreShift {
       this.say("Площадка: стой рядом, чтобы вкладывать ресурсы.");
       return;
     }
-    this.performPurchase(key);
+    this.performPurchase(key,site.id);
   }
-  protected performPurchase(key: string) {
+  protected performPurchase(key: string, _site?: Place) {
+    if (key === "bottomless") { this.bottomless = true; this.say("Бездонный рюкзак · ∞"); return; }
+    if (key === "sword") { this.sword++; this.say("Меч · " + this.sword); return; }
     if (key === "axe" || key === "pick") {
       const k: HarvestResource = key === "axe" ? "wood" : "coal";
       this.toolLevels[k] = Math.min(3, this.toolLevels[k] + 1);

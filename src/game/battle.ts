@@ -1,3 +1,4 @@
+import { FORT_SITES, blankFort, guardPosition, fortById, type Fort, type FortId, type FortKind } from "./perimeter.ts";
 import { POINTS, WORLD } from "./layout.ts";
 import { B } from "./balance.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
@@ -9,6 +10,8 @@ export interface IceBeast {
   hp: number;
   maxHp: number;
   speed: number;
+  fort?: FortId;
+  passed?: boolean;
 }
 export interface Defence {
   name: string;
@@ -56,6 +59,28 @@ export class Battle {
   won = false;
   failed = false;
   monsters: IceBeast[] = [];
+  forts: Partial<Record<FortId,Fort>> = {};
+  meleeClock = 0;
+  hits: {id:number;x:number;y:number;time:number;source:"player"|"tower"|"guard"}[] = [];
+  getFort(id:FortId) { return this.forts[id] ?? blankFort(); }
+  localRepairable(id:FortId) { const f=this.getFort(id);return f.maxHp>0 && f.hp<f.maxHp-.001; }
+  private hit(e:IceBeast, damage:number, source:"player"|"tower"|"guard") {
+    if(e.hp<=0)return;
+    e.hp-=damage;
+    this.hits.push({id:e.id,x:e.x,y:e.y,time:this.aliveTime,source});
+    if(this.hits.length>48)this.hits.shift();
+  }
+  melee(dt:number,x:number,y:number,level:number) {
+    this.meleeClock=Math.max(0,this.meleeClock-dt);
+    if(this.meleeClock>0)return;
+    const range=level ? 55+level*7 : 40;
+    const targets=this.monsters.filter(m=>m.hp>0 && Math.hypot(m.x-x,m.y-y)<=range)
+      .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y));
+    if(!targets.length)return;
+    this.meleeClock=level ? Math.max(.18,.43-level*.06) : .68;
+    for(const e of targets.slice(0,level ? 1+level : 1)) this.hit(e,level ? 6+level*2 : 5,"player");
+    this.monsters=this.monsters.filter(e=>e.hp>0);
+  }
   private nextId = 0;
   private pending = 0;
   private spawnDelay = 0;
@@ -83,7 +108,19 @@ export class Battle {
   get embarkable() {
     return this.clear && this.repair >= trainParts.length && this.departure < 0;
   }
-  build(k: string) {
+  build(k: string, id?: FortId) {
+    // Pre-0.6 saves can assign old structures to the first available real plot.
+    if(!id && ["wall","gate","tower","guard"].includes(k)) {
+      id=FORT_SITES.find(s=>(k==="wall"||k==="gate"?s.kind===k:true) && !this.getFort(s.id)[k as FortKind])?.id;
+    }
+    if(id && fortById(id)) {
+      const f=this.forts[id] ?? (this.forts[id]=blankFort());
+      if(k==="patch"){ f.hp=Math.min(f.maxHp,f.hp+60); return; }
+      if(!["wall","gate","tower","guard"].includes(k)||f[k as FortKind]) return;
+      if(k==="wall"||k==="gate"){if(fortById(id)!.kind!==k)return;}
+      f[k as FortKind]=true;
+      if(k!=="guard"){const amount=k==="tower"?65:k==="wall"?95:75;f.hp+=amount;f.maxHp+=amount;}
+    }
     if (k === "wall") {
       this.walls++;
       this.integrity = Math.min(this.maxHP, this.integrity + 35);
@@ -106,8 +143,11 @@ export class Battle {
   }
   private spawn() {
     let i = this.nextId++;
-    let y = [140, 330, 580, 190, 450, 710][i % 6];
-    let x = i % 3 === 1 ? POINTS.hall.x - 420 : POINTS.hall.x + 460;
+    // Shifting approach sectors make every side relevant, without a teleport.
+    const order=[2,17,7,13,3,18,8,12,0,19,6,15,5,16,9,10,1,11,4,14];
+    const f=FORT_SITES[order[i % order.length]];
+    const offset=f.side==="north"||f.side==="west"?-80:80;
+    const x=f.x+(f.axis==="y"?offset:0),y=f.y+(f.axis==="x"?offset:0);
     let hp = 16 + this.wave * 4;
     this.monsters.push({
       id: i,
@@ -115,7 +155,8 @@ export class Battle {
       y,
       hp,
       maxHp: hp,
-      speed: 20 + this.wave * 1.2 + (i % 3) * 2,
+      speed: 36 + this.wave * 2 + (i % 3) * 2,
+      fort:f.id, passed:false,
     });
   }
   tick(
@@ -125,6 +166,7 @@ export class Battle {
   ) {
     if (this.won || this.failed) return;
     this.aliveTime += dt;
+    this.hits=this.hits.filter(h=>this.aliveTime-h.time<.42);
     this.flash = Math.max(0, this.flash - dt);
     this.lampCooldown = Math.max(0, this.lampCooldown - dt);
     if (this.departure >= 0) {
@@ -167,19 +209,46 @@ export class Battle {
     }
     let ax = POINTS.hall.x + 2,
       ay = POINTS.hall.y + 30;
+    // Active towers fire only at enemies within their own radius. Guards
+    // patrol a strip beside their building plot and strike nearby invaders.
+    for(const s of FORT_SITES){
+      const f=this.forts[s.id];if(!f)continue;
+      if(f.tower && f.hp>0) {
+        const e=this.monsters.filter(e=>e.hp>0&&Math.hypot(s.x-e.x,s.y-e.y)<220)
+          .sort((a,b)=>Math.hypot(s.x-a.x,s.y-a.y)-Math.hypot(s.x-b.x,s.y-b.y))[0];
+        if(e){e.hp-=dt*12; if(Math.floor((this.aliveTime-dt)*5)!==Math.floor(this.aliveTime*5))this.hit(e,0,"tower");}
+      }
+      if(f.guard){
+        const p=guardPosition(s,this.aliveTime);
+        const e=this.monsters.filter(e=>e.hp>0&&Math.hypot(p.x-e.x,p.y-e.y)<104)
+          .sort((a,b)=>Math.hypot(p.x-a.x,p.y-a.y)-Math.hypot(p.x-b.x,p.y-b.y))[0];
+        if(e){e.hp-=dt*8; if(Math.floor((this.aliveTime-dt)*4)!==Math.floor(this.aliveTime*4))this.hit(e,0,"guard");}
+      }
+    }
+    this.monsters=this.monsters.filter(e=>e.hp>0);
     let priority: IceBeast | undefined,
       nearest = Infinity;
     for (let m of this.monsters) {
+      const s=fortById(m.fort);
+      const f=s && this.getFort(s.id);
+      if(!m.passed && s) {
+        const dx=s.x-m.x,dy=s.y-m.y,d=Math.hypot(dx,dy);
+        if(d>18){ const step=Math.min(d,m.speed*dt);m.x+=dx/d*step;m.y+=dy/d*step;continue; }
+        if(f && f.hp>0 && (f.wall||f.gate||f.tower)){
+          f.hp=Math.max(0,f.hp-dt*(4+this.wave*.7));continue;
+        }
+        m.passed=true;
+      }
       let dx = ax - m.x,
         dy = ay - m.y,
         d = Math.hypot(dx, dy);
       if (d > 55) {
-        const speed = m.speed / (d < 135 ? 1 + this.gates * 0.18 : 1);
+        const speed = m.speed;
         m.x += (dx / d) * speed * dt;
         m.y += (dy / d) * speed * dt;
       } else {
         this.integrity -=
-          (dt * (1.5 + 0.18 * this.wave)) / (1 + this.walls * 0.25);
+          dt * (1.5 + 0.18 * this.wave);
         this.lastHit = this.aliveTime;
       }
       if (d < nearest) {
@@ -189,9 +258,7 @@ export class Battle {
     }
     if (priority && nearest < 195) {
       let power =
-        this.towers * 3.2 +
-        (nearest < 110 ? this.guards * 2.6 : 0) +
-        (nearest < 70 ? 0.85 : 0);
+        nearest < 70 ? 1.8 : 0;
       priority.hp -= dt * power;
       this.monsters = this.monsters.filter((m) => m.hp > 0);
     }

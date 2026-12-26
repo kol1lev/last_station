@@ -1,3 +1,4 @@
+import { FORT_SITES, type FortId } from "./perimeter.ts";
 import { WORLD, SPAWN, POINTS } from "./layout.ts";
 import {
   createNodes,
@@ -27,7 +28,8 @@ export type Place =
   | "defense"
   | "train"
   | "siding"
-  | "yardCart";
+  | "yardCart"
+  | FortId;
 export type Site = { id: Place; name: string; x: number; y: number };
 export const sites: Site[] = [
   { id: "coal", name: "Карьер", ...POINTS.coal },
@@ -38,10 +40,11 @@ export const sites: Site[] = [
   { id: "workshop", name: "Мастерская", ...POINTS.workshop },
   { id: "store", name: "Склад", ...POINTS.store },
   { id: "canteen", name: "Столовая", ...POINTS.canteen },
-  { id: "defense", name: "Бастионы", ...POINTS.defense },
+  { id: "defense", name: "Штаб", ...POINTS.defense },
   { id: "train", name: "Депо", ...POINTS.train },
   { id: "siding", name: "Разъезд", ...POINTS.siding },
   { id: "yardCart", name: "Дрезина", ...POINTS.yardCart },
+  ...FORT_SITES,
 ];
 export const source = (id: Place): id is Source =>
   id === "wood" || id === "coal" || id === "scrap";

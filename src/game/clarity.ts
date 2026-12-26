@@ -1,3 +1,4 @@
+import { fortById } from "./perimeter.ts";
 import { B } from "./balance.ts";
 import { sites, type Place } from "./core.ts";
 import type { AlphaShift } from "./alpha.ts";
@@ -57,7 +58,7 @@ export const resourceInfo: Record<ResourceInfo, Info> = {
     effect: "5 принятых открывают рабочие здания, 14 и 2 рабочих — депо.",
   },
 };
-const defaultInfo: Record<Place, Info> = {
+const defaultInfo: Partial<Record<Place, Info>> = {
   wood: {
     title: "Лес",
     body: "Остановись у дерева — герой рубит сам.",
@@ -105,10 +106,10 @@ const defaultInfo: Record<Place, Info> = {
     recipeTitle: "Найм",
   },
   defense: {
-    title: "Бастионы",
-    body: "Строй стены, ворота и башни.",
-    effect: "Укрепления и дозорные отражают ледяные волны.",
-    recipeTitle: "Стройка",
+    title: "Штаб",
+    body: "Управляй прожектором и ремонтируй вокзал.",
+    effect: "Стены, башни и дозорные покупаются на площадках периметра.",
+    recipeTitle: "Ремонт",
   },
   train: {
     title: "Депо",
@@ -132,6 +133,8 @@ const actionEffect: Record<string, string> = {
   axe: "Ещё один вращающийся топор: больше целей, шире радиус, +3 места для досок.",
   pick: "Ещё одна вращающаяся кирка: больше целей, шире радиус, +3 места для угля.",
   pack: "Вместимость каждого ресурса увеличится на 2.",
+  bottomless: "Больше нет ограничения на количество ресурсов в рюкзаке.",
+  sword: "Вращающийся меч поражает несколько ледяных тварей поблизости. Следующий уровень быстрее, сильнее и дальше.",
   porter: "Носильщик сам привозит доски, металл и уголь на склад.",
   stoker: "Кочегар добывает уголь и поддерживает отопление.",
   cook: "Повар автоматически обслуживает очередь при тепле.",
@@ -151,7 +154,14 @@ const actionEffect: Record<string, string> = {
   inspect: "Осмотр даст 2 металла и 12 защиты.",
 };
 export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
-  let info = { ...defaultInfo[id] };
+  const fort=fortById(id);
+  let info:Info = fort ? {
+    title:"Бастион · "+fort.name,
+    body:"Купи укрепления на этой площадке. Твари атакуют именно свой участок ограды.",
+    effect:"Башня и дозорный атакуют тварей рядом. Разрушенный участок можно починить.",
+    recipeTitle:"Стройка",
+  } : { ...defaultInfo[id]! };
+  if(fort && m.battle){const f=m.battle.getFort(fort.id); if(f.maxHp)info.body="Прочность участка: "+Math.ceil(f.hp)+"/"+f.maxHp+". "+info.body;}
   if (!m.visible().some((s) => s.id === id)) {
     info.body =
       id === "train"
@@ -246,6 +256,7 @@ export function hitInfo(
   const p = m.pads.find((q) => Math.hypot(q.x - x, q.y - y) < q.radius + 8);
   if (p) return p.site;
   const site = sites
+    .filter(s=>!fortById(s.id)||m.phase===3)
     .filter((s) => Math.abs(s.x - x) < 85 && y >= s.y - 155 && y <= s.y + 38)
     .sort(
       (a, b) =>
@@ -298,7 +309,7 @@ export function nextStep(m: AlphaShift): { target: Place; text: string } {
     target,
     text:
       target === "defense"
-        ? "Бастионы · защита от волн"
+        ? "Штаб · защита от волн"
         : target === "train"
           ? "Депо · подготовь последний рейс"
           : "Осмотри линию",

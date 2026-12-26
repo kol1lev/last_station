@@ -5,6 +5,8 @@ import { targetFor } from "./guidance";
 import type { Resource } from "./physical";
 import type { Job } from "./crew";
 import { B } from "./balance";
+import { FORT_SITES, fortById, guardPosition, type FortId } from "./perimeter.ts";
+import type { Battle } from "./battle.ts";
 import { WORLD, POINTS, SPAWN } from "./layout";
 
 const ART = {
@@ -39,6 +41,17 @@ const ART = {
   guest: [52, 66, 0xa86b65],
   helper: [52, 66, 0x6da398],
   beast: [72, 68, 0x8bc9d2],
+  "keeper-north":[52,66,0xe67941], "keeper-east":[52,66,0xe67941],
+  "guest-north":[52,66,0xa86b65], "guest-east":[52,66,0xa86b65],
+  "helper-north":[52,66,0x6da398], "helper-east":[52,66,0x6da398],
+  guard:[52,66,0x547b84], "guard-north":[52,66,0x547b84], "guard-east":[52,66,0x547b84],
+  "beast-north":[72,68,0x8bc9d2], "beast-east":[72,68,0x8bc9d2],
+  "tower-local":[84,116,0x547b84],
+  "wall-flat":[112,44,0x9e7650],"gate-flat":[112,44,0x9e7650],
+  "wall-side":[52,140,0x9e7650],"gate-side":[52,140,0x9e7650],
+  sword:[48,48,0x7bcdd9],
+  pickaxe:[48,48,0x7bcdd9],
+
 } as const;
 type ArtKey = keyof typeof ART;
 type Point = { x: number; y: number };
@@ -126,6 +139,9 @@ export class Diorama {
   private readonly helpers: Phaser.GameObjects.Image[] = [];
   private readonly coaches: Phaser.GameObjects.Image[] = [];
   private boardingSince = -1;
+  private readonly directionPos=new WeakMap<Phaser.GameObjects.Image,Point>();
+  private readonly fortViews=new Map<FortId,{fence:Phaser.GameObjects.Graphics; tiles:Phaser.GameObjects.Image[]; tower:Phaser.GameObjects.Image; guard:Phaser.GameObjects.Image}>();
+  private readonly swords:Phaser.GameObjects.Image[]=[];
   private readonly enemies = new Map<number, Phaser.GameObjects.Image>();
   private readonly floor: Phaser.GameObjects.Graphics;
   private readonly detail: Phaser.GameObjects.Graphics;
@@ -216,7 +232,7 @@ export class Diorama {
               : 1.05;
       const isTrain = site.id === "train";
       const image = this.image(
-        site.id,
+        fortById(site.id) ? "worksite" : site.id as ArtKey,
         site.x,
         site.y - (isTrain ? 20 : 9),
         scale,
@@ -242,6 +258,18 @@ export class Diorama {
           .setVisible(false),
       );
       this.places.push({ site, image });
+      const fort=fortById(site.id);
+      if(fort)this.fortViews.set(fort.id,{
+        fence:scene.add.graphics().setDepth(fort.y-1),
+        tiles:Array.from({length:3},(_,i)=>{
+          const key:ArtKey=(fort.kind==="gate"&&i===1?"gate":"wall")+(fort.axis==="x"?"-flat":"-side") as ArtKey;
+          const scale=fort.span/300, off=(i-1)*fort.span/3;
+          const x=fort.x+(fort.axis==="x"?off:0),y=fort.y+(fort.axis==="y"?off:0);
+          return this.image(key,x,y,scale).setOrigin(.5,fort.axis==="x"?37/44:82/140).setDepth(y-2).setVisible(false);
+        }),
+        tower:this.image("tower-local",fort.x,fort.y,.83).setVisible(false),
+        guard:this.image("guard",fort.x,fort.y,.86).setVisible(false),
+      });
     }
 
     for (let i = 0; i < B.maxQueue + 5; i++) {
@@ -255,6 +283,7 @@ export class Diorama {
 
     this.keeper = this.image("keeper", 0, 0, 0.94);
     this.handCargo = scene.add.graphics();
+    for(let i=0;i<3;i++)this.swords.push(this.image("sword",0,0,.67).setOrigin(.5).setDepth(1821).setVisible(false));
     // Removing this image from the main display list is handled by Container.
     this.actor = scene.add
       .container(SPAWN.x, SPAWN.y, [this.keeper, this.handCargo])
@@ -400,6 +429,11 @@ export class Diorama {
     for (const view of this.places) {
       const { site, image } = view;
       const shown = available.has(site.id);
+      if(fortById(site.id)){
+        image.setVisible(false);
+        if(shown)this.recipeMarker(m,extract,view);
+        continue;
+      }
       // The old lumber and mine delivery racks are replaced by individual living nodes.
       if ((site.id === "wood" || site.id === "coal") && extract.nodes?.length) {
         image.setVisible(false);
@@ -410,10 +444,10 @@ export class Diorama {
       // It never changes model collision, interaction or unlock state.
       const preview = !shown && ["workshop","store","canteen","train","defense","siding","yardCart"].includes(site.id);
       image.setVisible(shown||preview).setAlpha(shown?1:.29);
-      if (shown && site.id !== "stove" && image.texture.key !== tex(site.id)) {
+      if (shown && site.id !== "stove" && image.texture.key !== tex(site.id as ArtKey)) {
         image
-          .setTexture(tex(site.id))
-          .setDisplaySize(ART[site.id][0] * 1.05, ART[site.id][1] * 1.05);
+          .setTexture(tex(site.id as ArtKey))
+          .setDisplaySize(ART[site.id as ArtKey][0] * 1.05, ART[site.id as ArtKey][1] * 1.05);
         this.revealTime.set(site.id, t);
       }
       if (shown && !this.previouslyVisible.has(site.id))
@@ -566,7 +600,7 @@ export class Diorama {
     this.renderDrops(m, extract);
     this.renderQueue(m, battle);
     this.renderHelpers(m);
-    this.renderBattle(battle, t);
+    this.renderBattle(m.battle, t);
     this.renderPlayer(m, moving);
     this.renderTools(m, extract);
     this.renderFeedback(m);
@@ -889,7 +923,7 @@ export class Diorama {
     // off-screen structure's card into another district.
     const repair = site.id === "stove" && !m.fixed;
     const locked = !m.visible().some(q=>q.id===site.id);
-    if (locked && Math.hypot(m.x - site.x, m.y - site.y) > 170) return;
+    if ((locked || !!fortById(site.id)) && Math.hypot(m.x - site.x, m.y - site.y) > 178) return;
     const list = entries.filter(
       (e) => e.icon !== "repair" || entries.length === 1,
     );
@@ -899,7 +933,7 @@ export class Diorama {
       : m.stoveBuild.wood + m.stoveBuild.scrap > 0
         ? 122
         : 108;
-    let anchorY = locked
+    let anchorY = fortById(site.id) ? site.y - 56 : locked
       ? view.image.y - view.image.displayHeight*.63 - 8
       : site.id === "stove"
         ? site.y - stoveHeight
@@ -1086,39 +1120,11 @@ export class Diorama {
         [15, 8.6],
       ]);
     } else {
-      face(0x28485b, [
-        [11, -6],
-        [16, -10],
-        [24, -13],
-        [20, -7],
-        [16.5, -4],
-        [18, 0.2],
-        [19, 6],
-        [18, 12],
-        [15, 15],
-        [15, 7],
-        [13, 2.4],
-        [12, -1.5],
-      ]);
-      face(gold ? 0xffcf6d : 0x99c8cf, [
-        [12, -5.7],
-        [16, -8.6],
-        [23, -12],
-        [19.3, -7.1],
-        [15, -4.5],
-        [17.1, -0.3],
-        [18.2, 6],
-        [16.4, 11],
-        [16.1, 6.4],
-        [13.7, 1],
-        [12, -1.6],
-      ]);
-      face(0xe7eee1, [
-        [16, -8.6],
-        [23, -12],
-        [19.3, -7.1],
-        [18.9, -8],
-      ]);
+      // Original stepped, two-sided steel pick head; timber grip remains separate.
+      face(0x28485b,[[11,-15],[16,-15],[16,-11],[20,-11],[20,-6],[22,-6],[22,6],[20,6],[20,11],[16,11],[16,15],[11,15],[11,10],[15,10],[15,5],[17,5],[17,-5],[15,-5],[15,-10],[11,-10]]);
+      face(gold?0xffcf6d:0x9fd4d9,[[12,-14],[15,-14],[15,-10],[19,-10],[19,-5],[21,-5],[21,5],[19,5],[19,10],[15,10],[15,14],[12,14],[12,11],[16,11],[16,6],[18,6],[18,-6],[16,-6],[16,-11],[12,-11]]);
+      face(0xe7eee1,[[12,-14],[15,-14],[15,-10],[12,-10]]);
+
     }
     const r = pt(14, -2);
     g.fillStyle(gold ? 0xad7329 : 0x546971, 1).fillCircle(r.x, r.y, 1.15 * sz);
@@ -1156,6 +1162,25 @@ export class Diorama {
           this.tool(g, x, y, a + Math.sign(speed) * 0.74, kind, 0.77, true);
         }
       }
+    }
+    // Fast luminous swords share the orbit of the upgraded hand tools, independently of gathering.
+    for(let i=0;i<this.swords.length;i++){
+      const im=this.swords[i];im.setVisible(i<m.sword);
+      if(i>=m.sword)continue;
+      const a=t*10+i*Math.PI*2/m.sword, radius=43+m.sword*5;
+      const x=m.x+Math.cos(a)*radius,y=m.y-12+Math.sin(a)*radius*.65;
+      im.setPosition(x,y).setRotation(a+Math.PI*.25);
+      for(let j=0;j<8;j++){
+        const b=a-j*.12,c=b-.12;
+        g.lineStyle(2.5,0xbfeaf4,.65*(1-j/8)).lineBetween(m.x+Math.cos(b)*radius,m.y-12+Math.sin(b)*radius*.65,m.x+Math.cos(c)*radius,m.y-12+Math.sin(c)*radius*.65);
+      }
+    }
+    const lastHit=[...(m.battle?.hits??[])].reverse().find(h=>h.source==="player"&&m.battle!.aliveTime-h.time<.3);
+    if(lastHit && !m.sword){
+      const a=Math.atan2(lastHit.y-m.y,lastHit.x-m.x),f=(m.battle!.aliveTime-lastHit.time)/.3;
+      g.lineStyle(3,0xffe3a4,1-f).beginPath();
+      for(let j=0;j<11;j++){const angle=a-.7+j*.14;const px=m.x+Math.cos(angle)*37,py=m.y-14+Math.sin(angle)*26;if(j===0)g.moveTo(px,py);else g.lineTo(px,py);}
+      g.strokePath();
     }
     const hit = [...strikes]
       .reverse()
@@ -1345,7 +1370,7 @@ export class Diorama {
       );
       const g = this.signs;
       if (p.key === "axe" || p.key === "pick") {
-        this.badge(g, x, y - 1, 0x28665d, 8.5);
+        this.badge(g, x, y - 1, 0x28665d, 11.5);
         this.tool(
           g,
           x - 2,
@@ -1357,10 +1382,10 @@ export class Diorama {
         );
       } else
         g.fillStyle(0x1c745d, 0.92)
-          .fillCircle(x, y, 5)
-          .lineStyle(1.4, 0xfaf1bd, 0.98)
-          .lineBetween(x - 2.5, y, x + 2.5, y)
-          .lineBetween(x, y - 2.5, x, y + 2.5);
+          .fillCircle(x, y, 8)
+          .lineStyle(2.1, 0xfaf1bd, 0.98)
+          .lineBetween(x - 4, y, x + 4, y)
+          .lineBetween(x, y - 4, x, y + 4);
       const order = m.construction.find(
         (o) => o.key === p.key && o.site === p.site,
       );
@@ -1431,15 +1456,24 @@ export class Diorama {
       }
     }
   }
+  private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"guard"|"beast",x:number,y:number){
+    const old=this.directionPos.get(im);this.directionPos.set(im,{x,y});
+    if(!old)return 0;
+    const dx=x-old.x,dy=y-old.y,d=Math.hypot(dx,dy);
+    if(d<.035)return 0;
+    const key:ArtKey=Math.abs(dx)>Math.abs(dy)*.93 ? `${name}-east` : dy<0 ? `${name}-north` : name;
+    if(im.texture.key!==tex(key)){const w=im.displayWidth,h=im.displayHeight;im.setTexture(tex(key)).setDisplaySize(w,h);}
+    im.setFlipX(Math.abs(dx)>Math.abs(dy)*.93 && dx<0);
+    return d;
+  }
   private renderPlayer(m: Shift, moving: boolean) {
-    const dx = m.x - this.previousPosition.x;
-    if (moving && Math.abs(dx) > 0.025) this.facingLeft = dx < 0;
+    if(moving){this.direct(this.keeper,"keeper",m.x,m.y);this.facingLeft=this.keeper.flipX;}
+    else this.directionPos.set(this.keeper,{x:m.x,y:m.y});
     this.previousPosition = { x: m.x, y: m.y };
     // Player and carried stack stay in front even inside a tall canopy or roof.
     this.actor.setPosition(m.x, m.y).setDepth(1800);
     const step = moving ? Math.sin(m.age * 13) : Math.sin(m.age * 2) * 0.13;
     this.keeper
-      .setFlipX(this.facingLeft)
       .setPosition(0, -Math.abs(step) * 3)
       .setAngle(step * (moving ? 3.5 : 1));
     this.floor.fillStyle(0xffcf84, 0.35).fillEllipse(m.x, m.y, 37, 17);
@@ -1450,7 +1484,7 @@ export class Diorama {
     g.clear();
     let i = 0;
     for (const k of ["wood", "scrap", "coal"] as const)
-      for (let n = 0; n < m.bag[k]; n++, i++) {
+      for (let n = 0; n < Math.min(m.bag[k],5); n++, i++) {
         const col = Math.floor(i / 6),
           row = i % 6,
           side = this.facingLeft ? 1 : -1;
@@ -1495,8 +1529,7 @@ export class Diorama {
         y = Phaser.Math.Linear(y, depot.y - 25 - (i % 2 ? 0 : 5), ease);
       }
       const walking = evacuating || person?.state !== "wait";
-      if (person && walking && Math.abs(guest.x - x) > 0.08)
-        guest.setFlipX(x < guest.x);
+      this.direct(guest,"guest",x,y);
       guest
         .setVisible(i < count && progress < 0.985)
         .setPosition(
@@ -1524,9 +1557,7 @@ export class Diorama {
         image = this.helpers[i];
       image.setVisible(!!worker);
       if (!worker) continue;
-      const moved = Math.hypot(image.x - worker.x, image.y - worker.y) > 0.06;
-      if (moved && Math.abs(image.x - worker.x) > 0.06)
-        image.setFlipX(worker.x < image.x);
+      const moved = this.direct(image,"helper",worker.x,worker.y)>.035;
       const step = moved ? Math.sin(m.age * 10 + i * 0.9) : 0;
       image
         .setPosition(worker.x, worker.y - Math.abs(step) * 2.2)
@@ -1558,72 +1589,49 @@ export class Diorama {
     }
   }
 
-  private renderBattle(battle: BattleView | undefined, t: number) {
+  private renderBattle(battle: Battle | undefined, t: number) {
     const enemyIds = new Set<number>();
+    for(const site of FORT_SITES){
+      const view=this.fortViews.get(site.id)!,g=view.fence;g.clear();
+      view.guard.setVisible(false);view.tower.setVisible(false);
+      for(const im of view.tiles)im.setVisible(false);
+      if(!battle)continue;
+      const f=battle.getFort(site.id),ratio=f.maxHp?clamp(f.hp/f.maxHp):0;
+      const start=site.axis==="x"?site.x-site.span*.5:site.y-site.span*.5;
+      const at=(i:number)=>site.axis==="x"?{x:start+i,y:site.y}:{x:site.x,y:start+i};
+      // A tiled fence is aligned with its actual map segment, including corner joins.
+      const segments=Math.ceil(site.span/20),step=site.span/segments;
+      const built=f.wall||f.gate;
+      for(let i=0;i<segments;i++){
+        const p=at(i*step+step/2);
+        const b=at(i*step),e=at((i+1)*step);
+        if(!built){
+          if(i%2===0)g.lineStyle(1.7,0x70909b,.52).lineBetween(b.x,b.y,e.x,e.y);
+          continue;
+        }
+        if(ratio<=0 || ((i*13)%segments)/segments>ratio+.04)
+          g.fillStyle(0x927554).fillRoundedRect(p.x-4,p.y-4,9,5,1);
+      }
+      if(built)for(let i=0;i<view.tiles.length;i++)view.tiles[i]
+        .setVisible(ratio>0 && (i===1 || ratio>.25+i*.16))
+        .setAlpha(.62+.38*ratio);
+      if(f.tower){
+        const inward=site.side==="north"||site.side==="west"?38:-38;
+        const x=site.x+(site.axis==="y"?inward:0),y=site.y+(site.axis==="x"?inward:0);
+        view.tower.setVisible(true).setPosition(x,y).setDepth(y).setAlpha(ratio<=0?.35:.55+.45*ratio);
+        if(ratio>0)this.floor.fillStyle(0xf4d387,.09).fillEllipse(x,y,73,32);
+      }
+      if(f.guard){
+        const p=guardPosition(site,battle.aliveTime), moving=this.direct(view.guard,"guard",p.x,p.y)>.035;
+        view.guard.setVisible(true).setPosition(p.x,p.y-(moving?Math.abs(Math.sin(t*11))*2:0)).setDepth(p.y+1).setAngle(moving?Math.sin(t*11)*2:0);
+      }
+      if(f.maxHp && ratio<.999){
+        g.fillStyle(0x354f58).fillRoundedRect(site.x-21,site.y-42,42,6,2)
+          .fillStyle(ratio>.3?0xd5aa58:0xc85c49).fillRoundedRect(site.x-20,site.y-41,40*ratio,4,2);
+      }
+    }
     if (battle) {
-      const hall = sites.find((s) => s.id === "hall")!;
-      const ox = hall.x - 588,
-        oy = hall.y - 210;
-      const bases = [
-        { x: 488, y: 238 },
-        { x: 690, y: 238 },
-        { x: 493, y: 267 },
-        { x: 685, y: 267 },
-        { x: 493, y: 198 },
-        { x: 686, y: 198 },
-      ];
-      // The bastions protect the station, where the enemies actually attack.
-      // Small added battlement pieces remain outside interaction circles.
-      for (let i = 0; i < Math.min(12, battle.walls); i++) {
-        const pos = bases[i % bases.length],
-          x =
-            ox +
-            pos.x +
-            (pos.x < 590 ? -1 : 1) * Math.floor(i / bases.length) * 28,
-          y = oy + pos.y;
-        this.battlement(x, y);
-      }
-      for (let i = 0; i < Math.min(4, battle.gates); i++) {
-        const x = ox + 490 + (i % 2) * 197,
-          y = oy + 302 - Math.floor(i / 2) * 143;
-        this.detail
-          .fillStyle(0x536b6a)
-          .fillRoundedRect(x - 15, y - 28, 30, 33, 2);
-        this.detail.lineStyle(3, 0xc8d8cb).strokeRect(x - 12, y - 25, 24, 30);
-        this.detail
-          .lineStyle(2, 0x7b9b97)
-          .strokeLineShape(new Phaser.Geom.Line(x, y - 23, x, y + 3));
-      }
-      for (let i = 0; i < Math.min(4, battle.towers); i++) {
-        const x = ox + 478 + (i % 2) * 226,
-          y = oy + 230 - Math.floor(i / 2) * 82;
-        this.detail
-          .fillStyle(0x304e58)
-          .fillRoundedRect(x - 12, y - 27, 24, 28, 2);
-        this.detail.fillStyle(0x65868a).fillRect(x - 8, y - 24, 9, 25);
-        this.detail.fillStyle(0x769c9d).fillRect(x - 14, y - 29, 28, 6);
-        this.detail
-          .fillStyle(0x263e49)
-          .fillTriangle(x - 16, y - 29, x + 16, y - 29, x, y - 41);
-        this.detail
-          .fillStyle(0xedf2e4)
-          .fillTriangle(x - 15, y - 31, x + 12, y - 31, x, y - 42);
-        this.detail
-          .fillStyle(0xfbbf69)
-          .fillRoundedRect(x - 7, y - 20, 13, 8, 2);
-        this.detail.fillStyle(0x25414e).fillRect(x - 1, y - 19, 2, 7);
-      }
-      for (let i = 0; i < Math.min(8, battle.guards); i++) {
-        const x = ox + (i % 2 ? 660 : 512) + 8 * Math.sin(t * 0.7 + i),
-          y = oy + 245 + Math.floor(i / 2) * 22;
-        this.detail
-          .fillStyle(0x445f70)
-          .fillRoundedRect(x - 5, y - 14, 10, 15, 3);
-        this.detail.fillStyle(0xefd79f).fillCircle(x, y - 16, 4);
-        this.detail
-          .fillStyle(0xafc9c2)
-          .fillTriangle(x + 5, y - 10, x + 14, y - 12, x + 10, y + 2);
-      }
+      const ox=POINTS.hall.x-588,oy=POINTS.hall.y-210;
       if (battle.cart) {
         const phase = battle.cartPhase ?? 0;
         const st = (id: Place) => sites.find((x) => x.id === id)!;
@@ -1658,19 +1666,27 @@ export class Diorama {
           .lineStyle(3, 0xffd99c, flash)
           .strokeCircle(ox + 590, oy + 240, 35 + (1 - flash) * 250);
       }
+      for(const hit of battle.hits){
+        const f=(battle.aliveTime-hit.time)/.42;
+        if(f<0||f>=1)continue;
+        const color=hit.source==="player"?0xe6f9f2:0xffc96f;
+        this.chips.lineStyle(2.3,color,1-f).lineBetween(hit.x-17*f,hit.y-20+9*f,hit.x+17*f,hit.y-29-8*f);
+        this.chips.fillStyle(color,1-f).fillCircle(hit.x+(f-.5)*16,hit.y-36-12*f,2.2);
+      }
       for (const monster of battle.monsters) {
         enemyIds.add(monster.id);
         const image =
           this.enemies.get(monster.id) ??
           this.image("beast", monster.x, monster.y, 0.85);
         this.enemies.set(monster.id, image);
+        const moving=this.direct(image,"beast",monster.x,monster.y)>.035;
         image
           .setPosition(
             monster.x,
-            monster.y - Math.abs(Math.sin(t * 8 + monster.id)) * 2,
+            monster.y - (moving?Math.abs(Math.sin(t * 8 + monster.id)) * 2:0),
           )
           .setDepth(monster.y + 3)
-          .setAngle(Math.sin(t * 3.5 + monster.id) * 3);
+          .setAngle(moving?Math.sin(t * 6 + monster.id) * 3:0);
         const hp = clamp(monster.hp / Math.max(1, monster.maxHp));
         this.detail
           .fillStyle(0x243f50, 0.9)
@@ -1685,15 +1701,6 @@ export class Diorama {
         image.destroy();
         this.enemies.delete(id);
       }
-  }
-
-  private battlement(x: number, y: number) {
-    this.detail.fillStyle(0x587680).fillRect(x - 14, y - 13, 28, 15);
-    this.detail.fillStyle(0x91b8b3).fillRect(x - 14, y - 16, 28, 5);
-    this.detail.fillStyle(0xe2ede3).fillRect(x - 14, y - 19, 28, 4);
-    this.detail
-      .lineStyle(1, 0xb9d6d0)
-      .strokeLineShape(new Phaser.Geom.Line(x, y - 11, x, y + 1));
   }
 
   private renderFeedback(m: Shift) {
