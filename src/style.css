@@ -1598,6 +1598,6 @@ body:has(#modal:not([hidden])) #plan {
 
 /* An evacuation is a deliberate, unusually large action, distinct from upgrade buttons. */
 #actions button[data-action="depart"]{min-width:158px;min-height:56px;padding:9px 15px;gap:8px;font-weight:950;color:#fff6dd;background:#276b55;border:2px solid #85cb9c;box-shadow:0 3px 0 #133e34,0 4px 13px #203b36aa}
-#actions button[data-action="depart"] .action-word{font-size:15px!important;max-width:none;overflow:visible;text-overflow:clip}
+#actions button[data-action="depart"] .action-word{display:inline!important;font-size:15px!important;max-width:none;overflow:visible;text-overflow:clip;white-space:nowrap}
 #actions button[data-action="depart"]>.icon{width:25px;height:25px}
 @media(max-height:490px) and (orientation:landscape){#actions:has(button[data-action="depart"]){max-height:64px}#actions button[data-action="depart"]{min-height:53px}}
