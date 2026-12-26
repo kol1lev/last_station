@@ -38,3 +38,11 @@ export function guideArrowShape(center:TutorialPoint,b:{ux:number;uy:number;nx:n
   y:center.y+(b.uy*forward+b.ny*side)/zoom,
  }));
 }
+
+export type GuidePriceRect={x:number;y:number;width:number;height:number};
+/** Leave room for the full 36×28 arrow, including its outline, rather
+ * than merely testing its center against the dynamic price label. */
+export function clearGuidePrices(center:TutorialPoint,zoom:number,prices:GuidePriceRect[]){
+ const margin=22/zoom;
+ return !prices.some(r=>center.x+margin>r.x&&center.x-margin<r.x+r.width&&center.y+margin>r.y&&center.y-margin<r.y+r.height);
+}

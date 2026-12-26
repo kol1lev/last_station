@@ -5,7 +5,7 @@ import {hire} from '../src/game/crew.ts';
 import {isUpgrade} from '../src/game/upgrades.ts';
 import {isPurchasePadVisible,clickedPad} from '../src/game/guidance.ts';
 import {tutorialGoal,paymentGoal} from '../src/game/tutorial.ts';
-import {padFootprint,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,admissionBadgeRect,ADMISSION_ANCHOR} from '../src/game/world-markers.ts';
+import {padFootprint,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,admissionBadgeRect,ADMISSION_ANCHOR} from '../src/game/world-markers.ts';
 const near=(a,b)=>assert(Math.abs(a-b)<1e-7,[a,b]);
 let m=new AlphaShift();
 for(const key of ['axe','pick','pack']){
@@ -39,4 +39,10 @@ for(const [w,h] of [[320,568],[390,844],[844,390],[1280,800]])for(const z of [.6
   near(f[0],18);near(Math.max(...f)-Math.min(...f),36);near(Math.max(...s)-Math.min(...s),28);
  }
 }
+// The entire arrow, not just its center, must avoid the pack price strip.
+const prices=[{x:1144,y:735,width:80,height:20}];
+assert(!clearGuidePrices({x:1217,y:739},1.875,prices));
+assert(!clearGuidePrices({x:1230,y:745},1.875,prices));
+assert(clearGuidePrices({x:1240,y:780},1.875,prices));
+console.log('PASS clear arrow footprint around actual price strip');
 console.log('PASS shared exact pad outlines/visible early upgrades, fixed world admission anchors through camera/orientation and one normalized 36×28 screen-pixel arrow for all bearings/distances');

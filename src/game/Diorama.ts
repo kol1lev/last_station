@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
 import { guidanceGoal,isPurchasePadVisible } from "./guidance.ts";
-import {padFootprint,goalPurchasePad,endpointPad,guideBearing,guideArrowShape} from "./world-markers.ts";
+import {padFootprint,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,type GuidePriceRect} from "./world-markers.ts";
 import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
 import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
 import type { Job,Worker } from "./crew";
@@ -202,6 +202,7 @@ export class Diorama {
   private readonly sourceStacks: Phaser.GameObjects.Graphics;
   private readonly piles = new Map<Place, Phaser.GameObjects.Graphics>();
   private readonly padLabels = new Map<string, Phaser.GameObjects.Text>();
+  private readonly guidePriceRects:GuidePriceRect[]=[];
   private readonly padIcons=new Map<string,Phaser.GameObjects.Image>();
   private readonly padPriceIcons=new Map<string,Phaser.GameObjects.Image>();
   private previouslyVisible = new Set<Place>();
@@ -448,6 +449,7 @@ export class Diorama {
     const objective = lesson ?? guidanceGoal(m);
     const available = new Set(m.visible().map((s) => s.id));
     this.floor.clear();
+    this.guidePriceRects.length=0;
     this.detail.clear();
     this.chips.clear();
     this.gear.clear();
@@ -1470,6 +1472,7 @@ export class Diorama {
         const captions=keys.map(k=>{const need=costAmount(cost,k),paid=order?need-costAmount(order.remaining,k):0;return{k,text:order?paid+"/"+need:String(need)};});
         const widths=captions.map(c=>34+Math.ceil(this.labelWidth(c.text,11))),w=widths.reduce((a,b)=>a+b,0),cy=y+23;
         g.fillStyle(0x285849,.94).fillRoundedRect(x-w/2,cy-10,w,20,5);
+        this.guidePriceRects.push({x:x-w/2,y:cy-10,width:w,height:20});
         let px=x-w/2;
         captions.forEach((c,i)=>{this.emblem(g,px+10,cy,c.k==="coins"?"coin":c.k,.83);this.figure("pack-price."+identity+"."+i,px+widths[i]/2+6,cy,c.text,"#fff7d1",11);px+=widths[i];});
       }
@@ -1483,6 +1486,7 @@ export class Diorama {
         tag.setPadding(16,2,5,2);
         if(tag.text!==count)tag.setText(count);
         priceIcon?.setPosition(tag.x-tag.width/2+9,tag.y).setDisplaySize(16,16);
+        this.guidePriceRects.push({x:tag.x-tag.width/2,y:tag.y-tag.height/2,width:tag.width,height:tag.height});
       }
     }
     for (const [k, v] of this.padLabels) if (!seen.has(k)) v.setVisible(false);
@@ -1521,9 +1525,9 @@ export class Diorama {
     const clear=(x:number,y:number)=>!targets.some(v=>covers(v,x,y));
     const onScreen=(x:number,y:number)=>!view.width||(x>=view.left+22/z&&x<=view.right-22/z&&y>=view.top+22/z&&y<=view.bottom-22/z);
     const candidates:{x:number;y:number}[]=[];
-    for(const ahead of [b.uy<-.35?90:72,56,105])for(const side of [0,30,-30,48,-48]){
+    for(const ahead of [b.uy<-.35?90:72,56,105,39])for(const side of [0,30,-30,48,-48,64,-64]){
       const step=Math.min(ahead/z,b.d-12),x=m.x+b.ux*step+b.nx*side/z,y=m.y+b.uy*step+b.ny*side/z;
-      if(onScreen(x,y)&&Math.hypot(x-p.x,y-p.y)>radius*.82&&!(Math.abs(x-m.x)<22&&y<m.y&&y>m.y-64))candidates.push({x,y});
+      if(onScreen(x,y)&&Math.hypot(x-p.x,y-p.y)>radius*.82&&!(Math.abs(x-m.x)<22&&y<m.y&&y>m.y-64)&&clearGuidePrices({x,y},z,this.guidePriceRects))candidates.push({x,y});
     }
     // Pick ONE unobscured bearing, or one visible fallback if a dense grove
     // covers all candidates. Never draw an occluded trail and another arrow.
