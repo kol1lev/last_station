@@ -14,7 +14,7 @@ import { taskDisplay, actionDisplay } from "./hud.ts";
 import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
 import { readShiftSession, persist, clearShift, capturePhaseCheckpoint, repeatPhase, type PhaseCheckpoint } from "./save.ts";
-import { targetFor, stopLabel } from "./guidance.ts";
+import { guidanceGoal,routeIdentity,advanceGuidedDestination,clickedPad,clickedResource,manualDestination } from "./guidance.ts";
 import {tutorialGoal} from "./tutorial.ts";
 import { Diorama } from "./Diorama";
 import Phaser from "phaser";
@@ -36,6 +36,7 @@ export class GameScene extends Phaser.Scene {
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private diorama!: Diorama;
   private dest?: { x: number; y: number };
+  private guidedRoute?:string;
   private lastNotice = -1;
   private lastUI = "";
   private halted = false;
@@ -289,11 +290,9 @@ export class GameScene extends Phaser.Scene {
       this.game.canvas,
       $("stick"),
       (x, y, touch) => {
-        const w = this.cameras.main.getWorldPoint(x, y),
-          id = hitInfo(this.shift, w.x, w.y);
-        const pad = this.shift.pads.find(
-          (p) => Math.hypot(p.x - w.x, p.y - w.y) < p.radius + 6,
-        );
+        const w=this.cameras.main.getWorldPoint(x,y),pad=clickedPad(this.shift,w),
+          resource=pad?undefined:clickedResource(this.shift,w),
+          id=resource?.resource??hitInfo(this.shift,w.x,w.y);
         if (pad) this.showInfo({ site: pad.site, action: pad.key });
         else if (id) this.showInfo({ site: id });
         else {
@@ -301,14 +300,11 @@ export class GameScene extends Phaser.Scene {
           this.renderInfo();
         }
         if (touch) return;
-        if (pad) {
-          this.dest = { x: pad.x, y: pad.y };
-          return;
-        }
-        const node = id
-          ? this.shift.visible().find((s) => s.id === id)
-          : undefined;
-        this.dest = node ? { x: node.x, y: node.y } : w;
+        this.guidedRoute=undefined;
+        if(pad){this.dest={x:pad.x,y:pad.y};return;}
+        // The actual clicked resource, including remote forests and piles,
+        // wins over any coarse informational site classification.
+        this.dest=resource?.destination??(id&&!source(id)?manualDestination(this.shift,id):undefined)??w;
       },
       ready,
       (touch) => {
@@ -569,7 +565,7 @@ export class GameScene extends Phaser.Scene {
     let site = m.near();
     const purchaseSite=m.purchaseSite(), availableActions=m.actionsForPlayer();
     const admission = m.admission;
-    const guide=tutorialGoal(m);
+    const guide=tutorialGoal(m),route=guide??guidanceGoal(m);
     if($("taskDisplay").dataset.tutorial!==(guide?.stage??""))$("taskDisplay").dataset.tutorial=guide?.stage??"";
     this.placeAdmissionBadge();
     this.placeThreatIndicators();
@@ -577,7 +573,7 @@ export class GameScene extends Phaser.Scene {
     let summary = [
       m.title,
       m.goal,
-      guide?.stage,guide?.hint,guide?.rows.map(r=>r.current+"/"+r.needed),
+      guide?.stage,guide?.hint,guide?.rows.map(r=>r.current+"/"+r.needed),routeIdentity(route),route.hint,
       m.battleHUD,
       m.coins,
       m.served,
@@ -666,9 +662,8 @@ export class GameScene extends Phaser.Scene {
             : "Металл: " + m.bag[k] + "/" + (m.bottomless?"∞":m.capacityFor(k));
     }
 
-    let tgt = targetFor(m);
     $("route").textContent = "";
-    $("route").title = "Маршрут: " + (guide?guide.title+" · "+guide.hint:stopLabel(tgt));
+    $("route").title = "Маршрут: "+route.title+" · "+route.hint;
     $("route").setAttribute("aria-label", $("route").title);
     ($("route") as HTMLButtonElement).disabled =
       this.halted || this.siegeTour.active || m.done || m.lost;
@@ -676,10 +671,8 @@ export class GameScene extends Phaser.Scene {
       if (!this.playable()) return;
       this.focusInfo = undefined;
       this.renderInfo();
-      const lesson=tutorialGoal(m);
-      if(lesson){this.dest={...lesson.destination};return;}
-      let s = m.visible().find((p) => p.id === targetFor(m));
-      if (s) this.dest = { x: s.x, y: s.y };
+      const goal=guidanceGoal(this.shift);
+      this.guidedRoute=routeIdentity(goal);this.dest={...goal.destination};
     };
     let nav = $("stops");
     let listed = m
@@ -697,7 +690,7 @@ export class GameScene extends Phaser.Scene {
           if (!this.playable()) return;
           this.focusInfo = undefined;
           this.renderInfo();
-          this.dest = { x: place.x, y: place.y };
+          this.guidedRoute=undefined;this.dest=manualDestination(this.shift,place.id);
           ($("plan") as HTMLDetailsElement).open = false;
         };
         nav.append(b);
@@ -820,13 +813,21 @@ export class GameScene extends Phaser.Scene {
         this.dest = undefined;
         this.focusInfo = undefined;
       }
-      if (dx || dy) this.dest = undefined;
-      else if (this.dest) {
+      if(dx||dy){this.dest=undefined;this.guidedRoute=undefined;}
+      else if(this.dest&&this.guidedRoute){
+        // Re-aim another real node only within the same instruction. If the
+        // goal has switched (e.g. ore acquired → stove), stop old circles;
+        // the next guide stays optional and cannot unexpectedly spend money.
+        this.dest=advanceGuidedDestination(m,this.guidedRoute);
+        if(!this.dest)this.guidedRoute=undefined;
+      }
+      if(!this.dest)this.guidedRoute=undefined;
+      else if(!(dx||dy)){
         dx = this.dest.x - m.x;
         dy = this.dest.y - m.y;
         if (Math.hypot(dx, dy) < 5) {
           dx = dy = 0;
-          this.dest = undefined;
+          this.dest = undefined;this.guidedRoute=undefined;
         } else {
           const d = Math.hypot(dx, dy),
             step = B.speed * Math.min(0.08, ms / 1000);
@@ -836,6 +837,7 @@ export class GameScene extends Phaser.Scene {
         }
       }
       m.tick(ms / 1000, dx, dy);
+      if(this.dest&&this.guidedRoute){this.dest=advanceGuidedDestination(m,this.guidedRoute);if(!this.dest)this.guidedRoute=undefined;}
       // Capture the completed phase entry before pausing simulation for its camera overview.
       this.rememberPhaseEntry();
       if(previousPhase<3&&m.phase===3){this.beginSiegeTour();dx=dy=0;}

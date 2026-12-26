@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
-import { targetFor } from "./guidance";
+import { guidanceGoal } from "./guidance.ts";
 import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
 import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
 import type { Job,Worker } from "./crew";
@@ -453,7 +453,7 @@ export class Diorama {
     this.lastPhase = m.phase;
     const active = m.near()?.id;
     const lesson = tutorialGoal(m);
-    const objective = lesson?.site ?? targetFor(m);
+    const objective = lesson ?? guidanceGoal(m);
     const available = new Set(m.visible().map((s) => s.id));
     this.floor.clear();
     this.detail.clear();
@@ -604,7 +604,7 @@ export class Diorama {
       this.recipeMarker(m, extract, view);
       const order = m.construction.find((c) => c.site === site.id && (c.key!=="mechanic"||m.phase>=3));
       const isStove = site.id === "stove" && !m.fixed;
-      const isObjective = !lesson&&site.id === objective;
+      const isObjective = false;
       const selected = site.id === active;
       const workPad =
         !!order ||
@@ -674,8 +674,7 @@ export class Diorama {
     this.renderWeather(m,cue);
     this.renderTransfers(m);
     this.purchasePads(m,cue);
-    if(lesson)this.renderTutorial(m,lesson);
-    else this.wayfinder(m, objective);
+    if(!dest&&!(m.battle&&m.battle.departure>=0))this.renderTutorial(m,objective);
   }
 
   private inView(x:number,y:number,margin=100) {
@@ -1519,7 +1518,7 @@ export class Diorama {
     // ground. Keep the target's actual model, stack and purchase icon intact.
     const isResource=goal.nodeId!==undefined||goal.dropId!==undefined;
     const atHall=goal.stage==="hall"||goal.stage.startsWith("earn-");
-    const atPad=["upgrade","cook","stoker","sword","train"].includes(goal.stage);
+    const atPad=!!goal.action&&!isResource;
     const radius=atHall?36:atPad?27:goal.stage==="repair"||goal.stage==="fuel"?40:isResource?30:32;
     if(this.inView(p.x,p.y,90)){
       const g=this.floor,y=p.y+3,w=radius*2,h=radius*.64;

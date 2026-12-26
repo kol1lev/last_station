@@ -4,7 +4,7 @@ import { POINTS } from "./layout.ts";
 import { harvestRadius, type HarvestResource } from "./harvest.ts";
 import type { Place } from "./core.ts";
 import { roles } from "./crew.ts";
-export type TutorialStage="wood"|"metal"|"repair"|"coal"|"fuel"|"hall"|"upgrade"|"cook"|"stoker"|"earn-cook"|"earn-stoker"|"sword"|"earn-sword"|"train";
+export type TutorialStage="wood"|"metal"|"repair"|"coal"|"fuel"|"hall"|"upgrade"|"cook"|"stoker"|"earn-cook"|"earn-stoker"|"sword"|"earn-sword"|"train"|"objective";
 export type TutorialPoint={x:number;y:number};
 export type TutorialGoal={stage:TutorialStage;site:Place;point:TutorialPoint;destination:TutorialPoint;nodeId?:number;dropId?:number;action?:string;title:string;rows:{icon:string;current:number;needed:number}[];hint:string;reach:number;strength:number};
 const UPGRADE_SECONDS=14;
@@ -12,7 +12,7 @@ const clamp01=(n:number)=>Math.max(0,Math.min(1,n));
 const distance=(m:TutorialPoint,p:TutorialPoint)=>Math.hypot(m.x-p.x,m.y-p.y);
 const HALL_APPROACH={x:POINTS.hall.x,y:POINTS.hall.y+34};
 const STOVE_APPROACH={x:POINTS.stove.x-8,y:POINTS.stove.y+24};
-function aimNear(m:TutorialPoint,p:TutorialPoint,reach:number):TutorialPoint{
+export function aimNear(m:TutorialPoint,p:TutorialPoint,reach:number):TutorialPoint{
   const d=distance(m,p);if(d<reach-8)return{x:m.x,y:m.y};
   const stand=Math.min(32,reach*.65,d);
   return{x:p.x+(m.x-p.x)/Math.max(1,d)*stand,y:p.y+(m.y-p.y)/Math.max(1,d)*stand};
@@ -20,7 +20,7 @@ function aimNear(m:TutorialPoint,p:TutorialPoint,reach:number):TutorialPoint{
 const row=(icon:string,current:number,needed:number)=>({icon,current:Math.max(0,icon==="fire"||icon==="coin"?current:Math.min(current,needed)),needed});
 /** Select a real, currently harvestable target or conserved loose resource.
  * No centre-point approximation, dead trees or fictitious pickups. */
-function resourceGoal(m:AlphaShift,resource:HarvestResource,stage:"wood"|"metal"|"coal",have:number,need:number):TutorialGoal{
+export function resourceGoal(m:AlphaShift,resource:HarvestResource,stage:TutorialStage,have:number,need:number):TutorialGoal{
   const icon=resource==="wood"?"logs":resource==="scrap"?"metal":"coal";
   let point:TutorialPoint=POINTS[resource],nodeId:number|undefined,dropId:number|undefined,best=Infinity,reach=harvestRadius(m.toolLevelFor(resource));
   for(const n of m.nodes){
@@ -31,22 +31,46 @@ function resourceGoal(m:AlphaShift,resource:HarvestResource,stage:"wood"|"metal"
     if(p.resource!==resource||p.count<=0)continue;
     const d=distance(m,p);if(d<best-1e-8){best=d;point={x:p.x,y:p.y};nodeId=undefined;dropId=p.id;reach=62+m.toolLevelFor(resource)*9;}
   }
+  let recovering=false;
+  if(!Number.isFinite(best)){
+    const n=m.nodes.filter(n=>n.resource===resource).sort((a,b)=>distance(m,a)-distance(m,b)||a.id-b.id)[0];
+    if(n){point={x:n.x,y:n.y};nodeId=n.id;recovering=true;}
+  }
   const title=resource==="wood"?"Доски":resource==="scrap"?"Металл":"Уголь";
   const far=resource==="wood"?"К дереву":resource==="scrap"?"К руде":"К углю";
-  return {stage,site:resource,point,destination:aimNear(m,point,reach),nodeId,dropId,title,rows:[row(icon,have,need)],hint:dropId!==undefined?"Подбери":distance(m,point)<reach-3?"Стой рядом":far,reach,strength:1};
+  return {stage,site:resource,point,destination:aimNear(m,point,reach),nodeId,dropId,title,rows:[row(icon,have,need)],hint:recovering?"Жди восстановления":dropId!==undefined?"Подбери":distance(m,point)<reach-3?"Стой рядом":far,reach,strength:1};
 }
-function hallGoal(m:AlphaShift,stage:"hall"|"earn-cook"|"earn-stoker"|"earn-sword",title:string,rows:TutorialGoal["rows"],hint:string):TutorialGoal{
+export function hallGoal(m:AlphaShift,stage:TutorialStage,title:string,rows:TutorialGoal["rows"],hint:string):TutorialGoal{
   return {stage,site:"hall",point:HALL_APPROACH,destination:HALL_APPROACH,title,rows,hint,reach:26,strength:1};
 }
-function stoveGoal(stage:"repair"|"fuel",title:string,rows:TutorialGoal["rows"],hint:string):TutorialGoal{
+export function stoveGoal(stage:TutorialStage,title:string,rows:TutorialGoal["rows"],hint:string):TutorialGoal{
   return {stage,site:"stove",point:STOVE_APPROACH,destination:STOVE_APPROACH,title,rows,hint,reach:26,strength:1};
 }
-function fuelGoal(m:AlphaShift):TutorialGoal{
+export function fuelGoal(m:AlphaShift):TutorialGoal{
   // At least one real coal starts the furnace; replenish a useful reserve
   // without inventing a cost or demanding more than the current bag can hold.
   const need=Math.max(1,Math.min(m.capacityFor("coal"),Math.ceil((34-m.heat)/B.coalHeat)));
   if(m.bag.coal>0)return stoveGoal("fuel","Печь",[row("coal",m.bag.coal,need)],"Подложи уголь");
   return resourceGoal(m,"coal","coal",m.bag.coal,need);
+}
+export function paymentGoal(m:AlphaShift,site:Place,key:string,stage:TutorialStage,title:string,hint:string):TutorialGoal|undefined{
+  const pad=m.pads.find(p=>p.site===site&&p.key===key),cost=m.costFor(key);
+  if(!pad||!cost)return;
+  const remaining=m.orderAt(site,key)?.remaining??cost;
+  const available=(k:"wood"|"scrap"|"coal"|"coins")=>k==="coins"?m.coins:m.bag[k]+(k==="coal"?Math.max(0,m.stock.coal-B.trainCoalReserve):m.stock[k]);
+  const keys=[["wood","logs"],["scrap","metal"],["coal","coal"],["coins","coin"]] as const;
+  const rows=keys.filter(([k])=>(cost[k]??0)>0).map(([k,icon])=>row(icon,(cost[k]??0)-(remaining[k]??0)+available(k),cost[k]??0));
+  const missing=keys.find(([k])=>(remaining[k]??0)>available(k));
+  if(missing){
+    const [k]=missing;
+    if(k==="coins")return hallGoal(m,stage,title,rows,"Монеты с работяг");
+    if(m.bag[k]>=m.capacityFor(k)&&m.visible().some(s=>s.id==="store")){
+      const point=POINTS.store;return{stage,site:"store",point,destination:point,title,rows,hint:"Разгрузи рюкзак",reach:B.reach-5,strength:1};
+    }
+    const goal=resourceGoal(m,k,stage,available(k),remaining[k]??0);
+    return {...goal,title,rows};
+  }
+  const point={x:pad.x,y:pad.y};return {stage,site,point,destination:point,action:key,title,rows,hint,reach:pad.radius,strength:1};
 }
 const upgradeCount=(m:AlphaShift)=>m.pack+Number(m.bottomless)+m.toolLevels.wood+m.toolLevels.coal+m.sword;
 function availableUpgrade(m:AlphaShift){
@@ -76,7 +100,8 @@ function hireGoal(m:AlphaShift,job:"cook"|"stoker"):TutorialGoal|undefined{
 export function tutorialGoal(m:AlphaShift):TutorialGoal|undefined{
   if(m.done||m.lost)return;
   if(m.phase===3){
-    if(m.tutorialSwordDone||m.sword>0||!m.battle||m.battle.departure>=0)return;
+    if(m.tutorialSwordDone||m.sword>0||!m.battle||m.battle.departure>=0||m.battle.canBoard||m.battle.embarkable||m.battle.boarding||m.battle.integrity<45)return;
+    if(!m.fuelled||m.heat<18)return fuelGoal(m);
     const pad=m.pads.find(p=>p.site==="workshop"&&p.key==="sword"),cost=m.costFor("sword");
     if(!pad||!cost)return;
     const paid=cost.coins-(m.orderAt("workshop","sword")?.remaining.coins??cost.coins),progress=row("coin",m.coins+paid,cost.coins);
@@ -89,16 +114,7 @@ export function tutorialGoal(m:AlphaShift):TutorialGoal|undefined{
     // first show the real coal/fuel objective, then resume the missing hire or build.
     if(!m.fuelled||m.heat<18)return fuelGoal(m);
     if(job)return hireGoal(m,job);
-    if(m.trainUnlocked){
-      const pad=m.pads.find(p=>p.site==="train"&&p.key==="repair"),cost=m.costFor("repair");
-      if(!pad||!cost)return;
-      const point={x:pad.x,y:pad.y},order=m.orderAt("train","repair");
-      const rows=([['wood','logs'],['scrap','metal'],['coal','coal']] as const).map(([k,icon])=>{
-        const needed=cost[k]??0,paid=needed-(order?.remaining[k]??needed),stock=k==="coal"?Math.max(0,m.stock.coal-B.trainCoalReserve):m.stock[k];
-        return row(icon,paid+m.bag[k]+stock,needed);
-      });
-      return {stage:"train",site:"train",point,destination:point,action:"repair",title:"Рама поезда",rows,hint:"Собери первую часть",reach:pad.radius,strength:1};
-    }
+    if(m.trainUnlocked)return paymentGoal(m,"train","repair","train","Рама поезда","Собери первую часть");
     return;
   }
   if(m.tutorialDone)return;

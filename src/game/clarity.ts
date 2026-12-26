@@ -4,7 +4,7 @@ import { B } from "./balance.ts";
 import {structureId} from "./structures.ts";
 import { sites, type Place } from "./core.ts";
 import type { AlphaShift } from "./alpha.ts";
-import { targetFor } from "./guidance.ts";
+import { guidanceGoal } from "./guidance.ts";
 import {tutorialGoal} from "./tutorial.ts";
 export type ResourceInfo =
   "wood" | "coal" | "scrap" | "coins" | "heat" | "guests";
@@ -302,54 +302,8 @@ export function hitInfo(
     )[0];
   return site?.id ?? node?.resource;
 }
-export function nextStep(m: AlphaShift): { target: Place; text: string } {
-  const guide=tutorialGoal(m);if(guide)return{target:guide.site,text:guide.title+" · "+guide.hint};
-  const target = targetFor(m);
-  if (!m.fixed) {
-    if (target === "wood")
-      return {
-        target,
-        text: "Лес · " + (2 - m.stoveBuild.wood) + " доски для печи",
-      };
-    if (target === "scrap") return { target, text: "Шахта · 1 металл для печи" };
-    return {
-      target,
-      text: "Печь · отнеси " + (m.stoveBuild.wood < 2 ? "доски" : "металл"),
-    };
-  }
-  if (!m.fuelled || m.heat < 34)
-    return {
-      target,
-      text:
-        target === "coal" ? "Карьер · уголь для печи" : "Печь · подложи уголь",
-    };
-  if (m.phase === 1)
-    return {
-      target,
-      text: m.admission.ready
-        ? "Вокзал · +6 монет за человека"
-        : "Вокзал · дождись пассажира",
-    };
-  if (m.phase === 2)
-    return {
-      target,
-      text:
-        target === "stove"
-          ? "Печь · найми кочегара"
-          : target === "store"
-            ? "Склад · найми носильщика"
-            : "Вокзал · прими " + Math.min(m.served,B.unlockTrainGuests) + "/"+B.unlockTrainGuests+" работяг для депо",
-    };
-  return {
-    target,
-    text:
-      target==="archerTower"?"Башня · "+(m.battle?.archerTower?"найми лучников":"построй вышку"):
-      target === "workshop"
-        ? "Мастерская · найми механика"
-        : target === "train"
-          ? "Депо · собери поезд"
-          : "Осмотри линию",
-  };
+export function nextStep(m:AlphaShift):{target:Place;text:string}{
+ const g=guidanceGoal(m);return {target:g.site,text:g.title+" · "+g.hint};
 }
 export function feedbackFor(notice: string): string {
   if (notice.includes("Печь починена")) return "Печь исправна! Теперь уголь";
