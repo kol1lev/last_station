@@ -1,0 +1,22 @@
+name: Import original station Git history
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify and import exact original commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          git bundle verify last-station-history.bundle
+          git fetch ./last-station-history.bundle refs/heads/station:refs/heads/station
+          test "$(git rev-parse station)" = "8b809746adc0fff00f0bcec06d3d7a92032c6c90"
+          test "$(git rev-list --count station)" = 45
+          git log -1 --format='%H %s' station
+          git push origin refs/heads/station:refs/heads/station
+          git ls-remote origin refs/heads/station
