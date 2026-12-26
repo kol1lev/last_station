@@ -5,6 +5,7 @@ import {structureId} from "./structures.ts";
 import { sites, type Place } from "./core.ts";
 import type { AlphaShift } from "./alpha.ts";
 import { targetFor } from "./guidance.ts";
+import {tutorialGoal} from "./tutorial.ts";
 export type ResourceInfo =
   "wood" | "coal" | "scrap" | "coins" | "heat" | "guests";
 export type InfoChoice =
@@ -133,8 +134,8 @@ const defaultInfo: Partial<Record<Place, Info>> = {
   },
 };
 const actionEffect: Record<string, string> = {
-  axe: "Ещё один вращающийся топор: больше целей, шире радиус, +3 места для досок.",
-  pick: "Кирки работают и в угольном карьере, и в металлической шахте. Ещё одна вращающаяся кирка: больше целей, шире радиус, +3 места для угля.",
+  axe: "Первый топор за "+B.firstAxeWood+" досок; следующий за монеты. Больше целей, шире радиус, +3 места для досок.",
+  pick: "Первая кирка за "+B.firstPickScrap+" металла; следующая за монеты. Работает в угольном карьере и металлической шахте, увеличивает радиус и вместимость.",
   pack: "Постой на отдельной площадке рядом с вокзалом. Вместимость каждого ресурса увеличится на 2.",
   bottomless: "Постой на отдельной площадке рядом с вокзалом. Больше нет ограничения на количество ресурсов в рюкзаке.",
   sword: "Вращающийся меч поражает несколько ледяных тварей поблизости. Следующий уровень быстрее, сильнее и дальше.",
@@ -298,6 +299,7 @@ export function hitInfo(
   return site?.id ?? node?.resource;
 }
 export function nextStep(m: AlphaShift): { target: Place; text: string } {
+  const guide=tutorialGoal(m);if(guide)return{target:guide.site,text:guide.title+" · "+guide.hint};
   const target = targetFor(m);
   if (!m.fixed) {
     if (target === "wood")

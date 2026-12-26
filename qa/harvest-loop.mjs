@@ -109,25 +109,31 @@ until(() => m.phase === 2, m, 100);
 assert.equal(m.served, 5);
 assert.equal(m.coins, 30);
 snap("phase II unlocked", m);
-let mark = m.age;
-go(
-  m.pads.find((p) => p.key === "axe"),
-  m,
-);
-until(() => m.toolLevels.wood === 1, m, 8);
-assert.equal(m.coins, 21);
+// Buy the first tool from actual harvested material, using multiple trips
+// if the starter bag cannot hold its whole recipe. No injected stock/coins.
+function refuel(){for(let i=0;i<6&&m.heat<78;i++){go("coal",m);wait(1.7,m);go("stove",m);wait(.6,m);}}
+function payTool(key,resource){
+ const have=()=>key==="axe"?m.toolLevels.wood:m.toolLevels.coal;
+ const pad=()=>m.pads.find(p=>p.key===key);
+ for(let i=0;i<6&&!have();i++){
+   if(m.heat<55)refuel();
+   const due=m.orderAt(pad().site,key)?.remaining[resource]??m.costFor(key)[resource];
+   go(resource,m);until(()=>m.bag[resource]>=Math.min(due,m.capacityFor(resource)),m,8);
+   go(pad(),m);wait(2,m);
+ }
+ assert.equal(have(),1);
+}
+let mark=m.age;
+payTool("axe","wood");
+assert.equal(m.coins,30);
 go("wood",m);wait(1.5, m);
 let aw = m.strikes.filter((s) => s.age >= mark);
 assert(maxHits(aw, "wood") >= 2, "axe never hits two actual trees at once");
 assert.equal(m.toolLevels.coal, 0);
 snap("paid axe hits multiple trees", m);
 mark = m.age;
-go(
-  m.pads.find((p) => p.key === "pick"),
-  m,
-);
-until(() => m.toolLevels.coal === 1, m, 8);
-assert.equal(m.coins, 12);
+payTool("pick","scrap");
+assert.equal(m.coins,30);
 go("coal",m);wait(1.5, m);
 let cw = m.strikes.filter((s) => s.age >= mark);
 assert(maxHits(cw, "coal") >= 2, "pick never hits two actual rocks at once");

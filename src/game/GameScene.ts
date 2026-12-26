@@ -15,6 +15,7 @@ import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
 import { readShift, persist, clearShift } from "./save.ts";
 import { targetFor, stopLabel } from "./guidance.ts";
+import {tutorialGoal} from "./tutorial.ts";
 import { Diorama } from "./Diorama";
 import Phaser from "phaser";
 import { AlphaShift as Shift } from "./alpha.ts";
@@ -384,31 +385,35 @@ export class GameScene extends Phaser.Scene {
       .startFollow(this.diorama.actor, true, 0.1, 0.1, reveal ? -40 : 0, 28);
   }
   private placeAdmissionBadge() {
-    const el = $("admitBadge"), m = this.shift, cam = this.cameras.main,
-      view = cam.worldView, z = cam.zoom, w = cam.width, h = cam.height;
-    // Anchor to the entrance, not the HUD; never pin a distant station at screen edges.
-    const doorX = (POINTS.hall.x - view.left) * z, doorY = (POINTS.hall.y - view.top) * z;
-    if (!view.width || doorX < 0 || doorX > w || doorY < 24 || doorY > h - 12 ||
-        this.halted || m.done || m.lost ||
-        (m.battle?.departure ?? -1) >= 0) {
-      el.hidden = true;
-      return;
+    const el=$("admitBadge"),m=this.shift,cam=this.cameras.main,view=cam.worldView,z=cam.zoom,w=cam.width,h=cam.height;
+    const lesson=m.phase===1;
+    if(el.dataset.lesson!==String(lesson))el.dataset.lesson=String(lesson);
+    if($("admitLesson").hidden===lesson)$("admitLesson").hidden=!lesson;
+    const highlight=String(lesson&&m.fixed&&m.served===0&&!m.tutorialDone);if(el.dataset.tutorialQueue!==highlight)el.dataset.tutorialQueue=highlight;
+    // Anchor near the real entrance, never to a distant offscreen station.
+    const doorX=(POINTS.hall.x-view.left)*z,doorY=(POINTS.hall.y-view.top)*z;
+    if(!view.width||doorX<0||doorX>w||doorY<16||doorY>h-12||this.introOpen||this.halted||m.done||m.lost||(m.battle?.departure??-1)>=0){el.hidden=true;return;}
+    const pad=6,bw=Math.min(158,w-12),bh=lesson?66:52;
+    const preferred={x:doorX+22*z-bw/2,y:doorY-60*z-bh/2};
+    const obstacles:{left:number;right:number;top:number;bottom:number}[]=[];
+    for(const sel of [".mission",".meters","#context","#siteInfo","#feedback","#plan","#soundToggle","#stick"]){
+      const item=document.querySelector<HTMLElement>(sel);if(!item||item.hidden)continue;
+      const r=item.getBoundingClientRect();if(r.width>3&&r.height>3)obstacles.push(r);
     }
-    const pad = 6, bw = 102, bh = 42;
-    const x = Math.max(pad, Math.min(w - bw - pad, doorX + 22 * z - bw / 2));
-    // On a short screen the HUD occupies the top corners, not the centre.
-    const mission=document.querySelector(".mission")?.getBoundingClientRect(),meters=document.querySelector(".meters")?.getBoundingClientRect();
-    const top=x<(mission?.right??114)+4||x+bw>(meters?.left??w-174)-4?76:pad;
-    let y = Math.min(h - bh - 6, doorY - 60 * z - bh / 2);
-    if (y < top && doorY < top + bh) { el.hidden = true; return; }
-    y = Math.max(top, y);
-    // Keep the avatar's head clear even if the keeper walks behind the gate sign.
-    const px = (m.x - view.left) * z, py = (m.y - view.top - 34) * z;
-    if (px >= x - 12*z && px <= x + bw + 12*z && py >= y - 10*z && py <= y + bh + 12*z)
-      y = Math.max(top, y - bh - 7);
-    el.hidden = false;
-    const transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
-    if (el.style.transform !== transform) el.style.transform = transform;
+    // Hero's actual head-to-feet box, even if the camera is in a portrait crop.
+    const px=(m.x-view.left)*z,py=(m.y-view.top)*z;
+    obstacles.push({left:px-20*z,right:px+20*z,top:py-58*z,bottom:py+5*z});
+    const fit=(x:number,y:number)=>!obstacles.some(r=>x<r.right+4&&x+bw>r.left-4&&y<r.bottom+4&&y+bh>r.top-4);
+    const candidates:{x:number;y:number;d:number}[]=[];
+    for(const ox of [0,-bw*.48,bw*.48,-bw*.9,bw*.9,-bw*1.3,bw*1.3])for(const oy of [0,-bh*.66,bh*.52,-bh-12,bh+12,-bh*1.6,bh*1.6]){
+      const x=Math.max(pad,Math.min(w-bw-pad,preferred.x+ox)),y=Math.max(pad,Math.min(h-bh-pad,preferred.y+oy));
+      if(fit(x,y))candidates.push({x,y,d:Math.hypot(x-preferred.x,y-preferred.y)});
+    }
+    candidates.sort((a,b)=>a.d-b.d);
+    const p=candidates[0];if(!p||p.d>Math.max(174,z*112)){el.hidden=true;return;}
+    el.hidden=false;
+    const transform=`translate(${Math.round(p.x)}px,${Math.round(p.y)}px)`;
+    if(el.style.transform!==transform)el.style.transform=transform;
   }
   private placeThreatIndicators(){
     const m=this.shift,b=m.battle,box=$("enemyArrows");
@@ -460,12 +465,15 @@ export class GameScene extends Phaser.Scene {
     let site = m.near();
     const purchaseSite=m.purchaseSite(), availableActions=m.actionsForPlayer();
     const admission = m.admission;
+    const guide=tutorialGoal(m);
+    if($("taskDisplay").dataset.tutorial!==(guide?.stage??""))$("taskDisplay").dataset.tutorial=guide?.stage??"";
     this.placeAdmissionBadge();
     this.placeThreatIndicators();
     $("taskDisplay").dataset.attacked=String(!!m.battle?.underAttack);
     let summary = [
       m.title,
       m.goal,
+      guide?.stage,guide?.hint,guide?.rows.map(r=>r.current+"/"+r.needed),
       m.battleHUD,
       m.coins,
       m.served,
@@ -511,11 +519,13 @@ export class GameScene extends Phaser.Scene {
     badge.dataset.reason = admission.reason;
     $("admitHeat").textContent = admission.current + "/" + admission.minimum;
     $("admitSlots").textContent = String(admission.slots);
+    $("admitCost").textContent="−"+admission.cost;
+    $("admitReward").textContent="+"+B.passengerPay;
     const why = {
       repair: "Сначала почини печь.", fuel: "Принеси уголь в исправную печь.",
       cold: "Недостаточно тепла.", empty: "Пока никто не подошёл.", ready: "Приём открыт."
     }[admission.reason];
-    badge.title = `Вокзал. ${why} Тепло: ${admission.current} из необходимых ${admission.minimum}. Расход за человека: ${admission.cost}. Можно принять: ${admission.slots}.`;
+    badge.title = `Вокзал. ${why} Тепло: ${admission.current} из необходимых ${admission.minimum}. Расход тепла за человека: ${admission.cost}. Награда: ${B.passengerPay} монет. Можно принять: ${admission.slots}.`;
     badge.setAttribute("aria-label", badge.title);
     $("warmth").textContent = admission.current + "%";
     $("heatTrack").firstElementChild?.setAttribute(
@@ -554,7 +564,7 @@ export class GameScene extends Phaser.Scene {
 
     let tgt = targetFor(m);
     $("route").textContent = "";
-    $("route").title = "Маршрут: " + stopLabel(tgt);
+    $("route").title = "Маршрут: " + (guide?guide.title+" · "+guide.hint:stopLabel(tgt));
     $("route").setAttribute("aria-label", $("route").title);
     ($("route") as HTMLButtonElement).disabled =
       this.halted || m.done || m.lost;
@@ -562,6 +572,8 @@ export class GameScene extends Phaser.Scene {
       if (this.halted || m.lost || m.done) return;
       this.focusInfo = undefined;
       this.renderInfo();
+      const lesson=tutorialGoal(m);
+      if(lesson){this.dest={...lesson.destination};return;}
       let s = m.visible().find((p) => p.id === targetFor(m));
       if (s) this.dest = { x: s.x, y: s.y };
     };

@@ -2,7 +2,8 @@ import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
 import { targetFor } from "./guidance";
-import type { Resource } from "./physical";
+import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
+import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
 import type { Job,Worker } from "./crew";
 import { B } from "./balance";
 import { FORT_SITES, fortById, nearestFort, type FortId } from "./perimeter.ts";
@@ -50,6 +51,7 @@ const ART = {
   store: [164, 128, 0x8c7058],
   canteen: [164, 128, 0xcc8a65],
   "resource-coal":[48,48,0x2f424c],
+  "resource-wood":[48,48,0xb68d60],"resource-scrap":[48,48,0x899ba6],
   train: [224, 112, 0x385b68],
   "train-stage-0":[224,112,0x385b68],"train-stage-1":[224,112,0x385b68],"train-stage-2":[224,112,0x385b68],
   "train-stage-3":[224,112,0x385b68],"train-stage-4":[224,112,0x385b68],
@@ -195,12 +197,13 @@ export class Diorama {
   private readonly handCargo: Phaser.GameObjects.Graphics;
   private readonly goalTag: Phaser.GameObjects.Text;
   private readonly goalArrow: Phaser.GameObjects.Graphics;
+  private readonly tutorialAccent: Phaser.GameObjects.Graphics;
   private readonly orderTag: Phaser.GameObjects.Text;
   private readonly sourceStacks: Phaser.GameObjects.Graphics;
   private readonly piles = new Map<Place, Phaser.GameObjects.Graphics>();
   private readonly padLabels = new Map<string, Phaser.GameObjects.Text>();
   private readonly padIcons=new Map<string,Phaser.GameObjects.Image>();
-  private readonly padCoins=new Map<string,Phaser.GameObjects.Image>();
+  private readonly padPriceIcons=new Map<string,Phaser.GameObjects.Image>();
   private previouslyVisible = new Set<Place>();
   private revealTime = new Map<Place, number>();
   private previousPosition: Point = { x: 0, y: 0 };
@@ -340,6 +343,9 @@ export class Diorama {
       .setDepth(1790)
       .setVisible(false);
     this.goalArrow = scene.add.graphics().setDepth(1760);
+    // Above the highlighted resource, below shop figures, queue meters,
+    // moving keeper and physical tools. No new images or per-frame objects.
+    this.tutorialAccent = scene.add.graphics().setDepth(1632.5);
     this.goalTag = scene.add
       .text(0, 0, "", {
         fontFamily: "Nunito, system-ui, sans-serif",
@@ -446,7 +452,8 @@ export class Diorama {
     this.lastTime = t;
     this.lastPhase = m.phase;
     const active = m.near()?.id;
-    const objective = targetFor(m);
+    const lesson = tutorialGoal(m);
+    const objective = lesson?.site ?? targetFor(m);
     const available = new Set(m.visible().map((s) => s.id));
     this.floor.clear();
     this.detail.clear();
@@ -457,6 +464,7 @@ export class Diorama {
     for (const tag of this.recipeTexts.values()) tag.setVisible(false);
     this.sourceStacks.clear();
     this.goalArrow.clear();
+    this.tutorialAccent.clear();
     this.goalTag.setVisible(false);
     this.orderTag.setVisible(false);
     this.weather.clear();
@@ -596,7 +604,7 @@ export class Diorama {
       this.recipeMarker(m, extract, view);
       const order = m.construction.find((c) => c.site === site.id && (c.key!=="mechanic"||m.phase>=3));
       const isStove = site.id === "stove" && !m.fixed;
-      const isObjective = site.id === objective;
+      const isObjective = !lesson&&site.id === objective;
       const selected = site.id === active;
       const workPad =
         !!order ||
@@ -666,7 +674,8 @@ export class Diorama {
     this.renderWeather(m,cue);
     this.renderTransfers(m);
     this.purchasePads(m,cue);
-    this.wayfinder(m, objective);
+    if(lesson)this.renderTutorial(m,lesson);
+    else this.wayfinder(m, objective);
   }
 
   private inView(x:number,y:number,margin=100) {
@@ -1466,28 +1475,111 @@ export class Diorama {
         tag=this.scene.add.text(0,0,"",{fontFamily:"Nunito, system-ui, sans-serif",fontSize:"11px",fontStyle:"bold",color:"#fff7d1",backgroundColor:"#285849",padding:{x:4,y:2}}).setOrigin(.5).setDepth(1643).setResolution(2);
         this.padLabels.set(identity,tag);
       }
-      const hasRecipe=(m as Shift & Extract).recipeAt?.(p.site)?.length??0;
-      const cost=m.costFor(p.key),coinsOnly=!!(cost?.coins&&!cost.wood&&!cost.scrap&&!cost.coal);
-      const isTool=isUpgrade(p.key),show=(close||!!order)&&(isTool||coinsOnly||!hasRecipe);
+      const cost=m.costFor(p.key),keys=cost?PAYMENT_KEYS.filter(k=>costAmount(cost,k)>0):[];
+      const priceKey=keys.length===1?keys[0]:undefined;
+      const isTool=isUpgrade(p.key),show=!!priceKey&&(close||!!order);
       tag.setVisible(show);
-      let coin=this.padCoins.get(identity);
-      if(coinsOnly&&!coin){coin=this.image("resource-coin",0,0,.36).setOrigin(.5).setDepth(1644);this.padCoins.set(identity,coin);}
-      coin?.setVisible(show&&coinsOnly);
-      if(show){
+      let priceIcon=this.padPriceIcons.get(identity);
+      const priceAsset:ArtKey|undefined=priceKey?priceKey==="coins"?"resource-coin":`resource-${priceKey}`:undefined;
+      if(priceAsset){
+        if(!priceIcon){priceIcon=this.image(priceAsset,0,0,.36).setOrigin(.5).setDepth(1644);this.padPriceIcons.set(identity,priceIcon);}
+        else if(priceIcon.texture.key!==tex(priceAsset))priceIcon.setTexture(tex(priceAsset));
+      }
+      priceIcon?.setVisible(show);
+      if(show&&priceKey&&cost){
         const st=sites.find(s=>s.id===p.site)!,dir=p.x<st.x?-1:1;
         tag.setPosition(x+(isTool?0:dir*11),y+(isTool?23:18));
-        // Mixed-material orders already have actual icon/dollar counts at their
-        // building; never collapse them into an ambiguous monetary total.
-        const count=coinsOnly?(order?(cost!.coins-order.remaining.coins)+"/"+cost!.coins:String(cost!.coins)):"";
-        if(!count){tag.setVisible(false);continue;}
+        // Show one canonical material/coin icon, never collapse mixed recipes
+        // into a fictional price. A partially paid order shows real paid/total.
+        const needed=costAmount(cost,priceKey),paid=order?Math.max(0,Math.min(needed,needed-costAmount(order.remaining,priceKey))):0;
+        const count=order?paid+"/"+needed:String(needed);
         tag.setPadding(16,2,5,2);
         if(tag.text!==count)tag.setText(count);
-        coin?.setPosition(tag.x-tag.width/2+9,tag.y).setDisplaySize(16,16);
+        priceIcon?.setPosition(tag.x-tag.width/2+9,tag.y).setDisplaySize(16,16);
       }
     }
     for (const [k, v] of this.padLabels) if (!seen.has(k)) v.setVisible(false);
     for(const [k,v] of this.padIcons)if(!seen.has(k))v.setVisible(false);
-    for(const [k,v] of this.padCoins)if(!seen.has(k))v.setVisible(false);
+    for(const [k,v] of this.padPriceIcons)if(!seen.has(k))v.setVisible(false);
+  }
+  private renderTutorial(m:Shift,goal:TutorialGoal){
+    if(m.lost||m.done||goal.strength<=0)return;
+    const alpha=clamp(goal.strength),p=goal.point,t=m.age;
+    const wave=this.reducedMotion?0:.5+.5*Math.sin(t*3.2);
+    // Amber on cold blue snow, outlined in dark ochre for contrast on bright
+    // ground. Keep the target's actual model, stack and purchase icon intact.
+    const isResource=goal.nodeId!==undefined||goal.dropId!==undefined;
+    const atHall=goal.stage==="hall"||goal.stage.startsWith("earn-");
+    const atPad=["upgrade","cook","stoker","sword"].includes(goal.stage);
+    const radius=atHall?36:atPad?27:goal.stage==="repair"||goal.stage==="fuel"?40:isResource?30:32;
+    if(this.inView(p.x,p.y,90)){
+      const g=this.floor,y=p.y+3,w=radius*2,h=radius*.64;
+      g.fillStyle(0xfebc4c,.12*alpha).fillEllipse(p.x,y,w+10,h+6)
+        .lineStyle(5,0x785134,.68*alpha).strokeEllipse(p.x,y,w,h)
+        .lineStyle(2.7,0xffd775,.97*alpha).strokeEllipse(p.x,y,w,h);
+      if(!this.reducedMotion){
+        g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha)
+          .strokeEllipse(p.x,y,w+8+wave*13,h+4+wave*5);
+      }
+      // A pair of side corner accents around the actual live sprite, rather
+      // than a filled box over it. Ground ring remains visible behind feet.
+      const image=goal.nodeId!==undefined?this.resources.get(goal.nodeId):goal.dropId!==undefined?this.dropViews.get(goal.dropId)?.image:undefined;
+      if(image?.visible&&Math.hypot(p.x-m.x,p.y-m.y)>35){
+        const x=image.x,cy=image.y-image.displayHeight*image.originY*.42,side=image.displayWidth*.49+4;
+        for(const dir of [-1,1]){
+          const rx=x+dir*side,ry=cy;
+          const g=this.tutorialAccent;
+          g.lineStyle(4,0x62472f,.86*alpha).beginPath().moveTo(rx-dir*7,ry-8).lineTo(rx,ry-8).lineTo(rx,ry+8).lineTo(rx-dir*7,ry+8).strokePath();
+          g.lineStyle(2.2,0xffda86,alpha).beginPath().moveTo(rx-dir*7,ry-8).lineTo(rx,ry-8).lineTo(rx,ry+8).lineTo(rx-dir*7,ry+8).strokePath();
+        }
+      }
+    }
+    const dx=goal.destination.x-m.x,dy=goal.destination.y-m.y,d=Math.hypot(dx,dy);
+    if(d<Math.max(42,goal.reach*.9))return;
+    const ux=dx/d,uy=dy/d,nx=-uy,ny=ux;
+    // The markers are a visual bearing, not an automatic move: destination is
+    // the same safe approach as the action card. Four bounded ground chevrons,
+    // away from avatar/head and from numeric recipes. They are culled on the
+    // world view rather than spawning out-of-view sprites.
+    const first=uy<-.35?76:50,spacing=30,view=this.scene.cameras.main.worldView;
+    const g=this.floor,fg=this.tutorialAccent;
+    const silhouette=(im:Phaser.GameObjects.Image)=>im.visible&&im.displayWidth>0;
+    const clear=(x:number,y:number)=>{
+      const covers=(im:Phaser.GameObjects.Image)=>silhouette(im)&&Math.abs(x-im.x)<im.displayWidth*.48+11&&y>im.y-im.displayHeight*im.originY-8&&y<im.y+im.displayHeight*(1-im.originY)+8;
+      if(this.places.some(v=>covers(v.image))||this.closeProps.some(covers))return false;
+      for(const im of this.resources.values())if(covers(im))return false;
+      for(const im of this.padIcons.values())if(covers(im))return false;
+      for(const im of this.guests)if(covers(im))return false;
+      return true;
+    };
+    const onScreen=(x:number,y:number)=>!view.width||(x>=view.left+16&&x<=view.right-16&&y>=view.top+19&&y<=view.bottom-19);
+    const draw=(paint:Phaser.GameObjects.Graphics,x:number,y:number,i:number)=>{
+      const light=(.82+.18*(this.reducedMotion?1:Math.sin(t*4.5-i*.85)))*alpha;
+      for(const [width,color,opacity] of [[6,0x765231,.86*alpha],[3.2,0xffd36c,light]]){
+        paint.lineStyle(width,color,opacity).beginPath()
+          .moveTo(x-ux*9+nx*6,y-uy*9+ny*6).lineTo(x+ux*4,y+uy*4)
+          .lineTo(x-ux*9-nx*6,y-uy*9-ny*6).strokePath();
+      }
+    };
+    let visible=0;
+    for(let i=0;i<4;i++){
+      const step=first+i*spacing;
+      if(step>d-18)break;
+      const x=m.x+ux*step,y=m.y+uy*step;
+      if(!onScreen(x,y)||Math.hypot(x-p.x,y-p.y)<radius*.9)continue;
+      const unobscured=clear(x,y);
+      if(unobscured)visible++;
+      draw(unobscured?fg:g,x,y,i);
+    }
+    // In a dense grove or a tight portrait crop, retain one compact bearing
+    // beside the avatar if the direct breadcrumb positions are all occluded.
+    if(!visible&&d>90){
+      for(const offset of [28,-28,43,-43]){
+        const x=m.x+ux*42+nx*offset,y=m.y+uy*42+ny*offset;
+        if(!onScreen(x,y)||Math.abs(x-m.x)<26&&y<m.y&&y>m.y-67||!clear(x,y))continue;
+        draw(fg,x,y,0);break;
+      }
+    }
   }
   private wayfinder(m: Shift, id: Place) {
     if (m.lost || m.done || (m.battle && m.battle.departure >= 0)) return;

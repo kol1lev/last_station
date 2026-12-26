@@ -12,6 +12,6 @@ with sync_playwright() as p:
  if errors:raise RuntimeError(str(errors))
  page.locator('#introStart').wait_for(state='visible');page.locator('#introStart').click();page.locator('canvas').wait_for();page.locator('#route').click();page.wait_for_function("()=>Number(document.querySelector('#wood').textContent)>0",timeout=14000);hint=page.locator('#hint').inner_text()
  print('offline file:',hint,page.locator('#readout').inner_text(),errors,net,warnings)
- assert 'заготовка' in hint and not errors and not net and not warnings
+ assert int(page.locator("#wood").text_content())>0 and page.locator("#taskDisplay").get_attribute("data-tutorial") in ("wood","metal") and not errors and not net and not warnings
  if os.environ.get('STATION_SCREEN'):page.screenshot(path=os.environ['STATION_SCREEN'])
  b.close()

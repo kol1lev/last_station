@@ -13,6 +13,8 @@ export const B = {
   upgradeHoldSec: .9,
   upgradeRadius:26,
   packPrice:4,
+  firstAxeWood:10,
+  firstPickScrap:8,
   bottomlessPrice:50,
   cookCartPrice:30,
   cookCartCapacity:3,

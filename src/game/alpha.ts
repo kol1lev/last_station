@@ -7,6 +7,7 @@ import { POINTS } from "./layout.ts";
 import { units,costAmount,PAYMENT_KEYS,type Construction, type MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import { Shift } from "./model.ts";
+import {advanceTutorial} from "./tutorial.ts";
 import { sites, type Place, type Source } from "./core.ts";
 import {
   ARCHER_CAP,
@@ -30,6 +31,10 @@ export class AlphaShift extends Shift {
     globalThis.crypto?.randomUUID?.() ??
     Math.random().toString(36).slice(2) + "-" + Date.now().toString(36);
   battle: Battle | undefined;
+  tutorialDone=false;
+  tutorialUpgradeAt=-1;
+  tutorialUpgradeBaseline=-1;
+  tutorialSwordDone=false;
   override get title(): string {
     return this.phase < 3 ? super.title : "03 / ПОСЛЕДНИЙ РЕЙС";
   }
@@ -91,7 +96,7 @@ export class AlphaShift extends Shift {
   private available(k: Source) {
     return this.stock[k] + this.bag[k];
   }
-  canAfford(p: Defence) {
+  canAfford(p: MoneyCost) {
     return (
       this.available("wood") >= p.wood &&
       this.available("scrap") >= p.scrap &&
@@ -431,6 +436,7 @@ export class AlphaShift extends Shift {
       return;
     }
     super.tick(dt, dx, dy);
+    advanceTutorial(this);
     let b = this.battle;
     if (this.done || this.lost || !b) return;
     this.stepFreight(dt);

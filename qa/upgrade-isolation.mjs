@@ -17,19 +17,20 @@ for(let pack=0;pack<=2;pack++)for(const [x,y] of [[0,0],[-30,18],[31,0],[-40,0],
  assert(!m.construction.some(c=>c.key==="pack"||c.key==="bottomless"));
 }
 for(const key of ["axe","pick","sword","pack","bottomless"]){
- const m=fresh();if(key==="bottomless")m.pack=2;
- const p=m.pads.find(p=>p.key===key),s=POINTS[p.site],cost=m.costFor(key).coins;
+ const m=fresh();m.stock={wood:20,scrap:20,coal:20};if(key==="bottomless")m.pack=2;
+ const p=m.pads.find(p=>p.key===key),s=POINTS[p.site],cost=m.costFor(key),payment=cost.coins?"coins":cost.wood?"wood":"scrap";
+ const paid=(v)=>payment==="coins"?v.coins:v.stock[payment]+v.bag[payment];
  assert(Math.hypot(p.x-s.x,p.y-s.y)>=45+p.radius);
  at(m,s);m.purchase(key);tick(m,.1);assert(!m.orderAt(p.site,key));
- at(m,p);const coins=m.coins;m.purchase(key);tick(m,.5);assert.equal(m.coins,coins);assert(!m.orderAt(p.site,key));tick(m,.6);
+ at(m,p);const coins=m.coins,beforeHold=paid(m);m.purchase(key);tick(m,.5);assert.equal(m.coins,coins);assert.equal(paid(m),beforeHold);assert(!m.orderAt(p.site,key));tick(m,.6);
  const pending=m.orderAt(p.site,key);assert(pending&&pending.progress>0);
  const already=pending.progress;
  at(m,s);tick(m,2);
  assert.equal(m.orderAt(p.site,key).progress,already);
  const saved=restore(serialize(m));assert(saved);
  tick(saved,2);assert.equal(saved.orderAt(p.site,key).progress,already);
- at(saved,p);const before=saved.coins;tick(saved,.5);assert.equal(saved.coins,before);for(let i=0;i<200&&saved.orderAt(p.site,key);i++)tick(saved,.05);
- assert(!saved.orderAt(p.site,key));assert.equal(before-saved.coins,cost-already);
+ at(saved,p);const before=paid(saved),beforeCoins=saved.coins;tick(saved,.5);assert.equal(paid(saved),before);for(let i=0;i<200&&saved.orderAt(p.site,key);i++)tick(saved,.05);
+ assert(!saved.orderAt(p.site,key));assert.equal(before-paid(saved),cost[payment]-already);if(payment!=="coins")assert.equal(saved.coins,beforeCoins);
 }
 for(const quantity of [3,1000000001]){
  const m=fresh();m.bottomless=true;m.bag={wood:quantity,coal:quantity,scrap:quantity};

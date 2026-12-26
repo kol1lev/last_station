@@ -445,6 +445,20 @@ export function restore(text: string): AlphaShift | undefined {
         }
         if(obj(c)&&(c.site==="store"||c.site==="hall")&&(c.key==="pack"||c.key==="bottomless"))c.site="hall";
         if(obj(c)){
+          // The first tool order used to be nine coins. A partly paid
+          // obsolete order returns those actual coins once; don't convert
+          // currencies or auto-start a different material purchase on reload.
+          if((c.key==="axe"&&c.site==="wood"&&m.toolLevels.wood===0||c.key==="pick"&&c.site==="coal"&&m.toolLevels.coal===0)&&c.total===9){
+            refundOrder(c,{wood:0,scrap:0,coins:9});continue;
+          }
+          // If someone tested the short-lived 5/4 resource-price preview,
+          // credit its exact paid material toward the final larger price.
+          const oldMaterial=c.key==="axe"&&c.site==="wood"&&m.toolLevels.wood===0&&c.total===5?"wood":c.key==="pick"&&c.site==="coal"&&m.toolLevels.coal===0&&c.total===4?"scrap":undefined;
+          if(oldMaterial){
+            const r=c.remaining,old=oldMaterial==="wood"?5:4,total=oldMaterial==="wood"?B.firstAxeWood:B.firstPickScrap;
+            if(!obj(r)||!Number.isInteger(c.progress)||!finite(c.progress,0,old)||!Number.isInteger(r[oldMaterial])||r[oldMaterial]!==old-Number(c.progress)||r.coins!==0||r[oldMaterial==="wood"?"scrap":"wood"]!==0||(r.coal??0)!==0)continue;
+            c.total=total;c.remaining={wood:oldMaterial==="wood"?total-Number(c.progress):0,scrap:oldMaterial==="scrap"?total-Number(c.progress):0,coins:0};
+          }
           if((c.key==="axe"&&c.site==="wood"||c.key==="pick"&&c.site==="coal")&&c.total===54){
             refundOrder(c,{wood:0,scrap:0,coins:54});continue;
           }
@@ -556,6 +570,12 @@ export function restore(text: string): AlphaShift | undefined {
     if(migratedPad&&(fortById(migratedPad.site)||migratedPad.site==="archerTower")&&!m.orderAt(migratedPad.site,migratedPad.key))
       m.restoreUpgradeLatch(migratedPad.site+":"+migratedPad.key,true,true);
     else m.restoreUpgradeLatch(v.heldPad,v.padLatched,v.padCompleted,v.padStateVersion,v.heldPadX,v.heldPadY,v.heldPadRadius);
+    // A legacy player already past the first admission must not be put
+    // through a new beginner route. Resume real in-progress tutorial state.
+    m.tutorialDone=v.tutorialDone===true||m.phase>1||(typeof v.tutorialDone!=="boolean"&&m.served>0);
+    m.tutorialUpgradeAt=finite(v.tutorialUpgradeAt,0,m.age)?Number(v.tutorialUpgradeAt):-1;
+    m.tutorialUpgradeBaseline=Number.isInteger(v.tutorialUpgradeBaseline)&&finite(v.tutorialUpgradeBaseline,0,12)?Number(v.tutorialUpgradeBaseline):-1;
+    m.tutorialSwordDone=v.tutorialSwordDone===true||m.sword>0||(typeof v.tutorialSwordDone!=="boolean"&&m.phase===3&&((m.battle?.wave??0)>0||(m.battle?.repair??0)>0||m.served>B.unlockTrainGuests));
     if (typeof v.runId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(v.runId))
       m.runId = v.runId;
     m.say(

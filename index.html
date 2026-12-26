@@ -16,6 +16,7 @@
         <div id="enemyArrows" aria-hidden="true"></div>
         <button id="admitBadge" type="button" hidden aria-label="Приём пассажиров" aria-controls="siteInfo">
           <span class="admitPlate" aria-hidden="true">
+            <span class="admitMain">
             <svg class="gateStatus" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path class="ready" d="m3.5 9 3.5 3.5 7.5-8"/>
               <path class="repair" d="M14.5 3.1a4.1 4.1 0 0 1-4.8 5.9L4.3 15a1.4 1.4 0 0 1-2-1.9l5.8-5.6A4.1 4.1 0 0 1 13 2.4L10.4 5l2.2 1.8z"/>
@@ -25,6 +26,8 @@
             </svg>
             <i class="icon fire"></i>
             <b id="admitHeat"></b><span class="admitGuest"><svg viewBox="0 0 12 16" fill="currentColor"><circle cx="6" cy="4" r="2.9"/><path d="M.7 14v-2.7c0-5.4 10.6-5.4 10.6 0V14Z"/></svg><b id="admitSlots"></b></span>
+            </span>
+            <span id="admitLesson" class="admitLesson" hidden><small>За работягу</small><span><i class="icon fire"></i><b id="admitCost"></b></span><span><i class="icon coin"></i><b id="admitReward"></b></span></span>
           </span>
         </button>
         <div id="stick" hidden aria-hidden="true"><span></span></div>
@@ -161,7 +164,7 @@
         <div class="intro-layout">
           <h1 id="introTitle">Последний вокзал</h1>
           <div class="intro-bottom">
-            <p id="introStory">Наступила вечная зима.<br>Ты хранитель последнего тёплого вокзала.<br>Согрей работяг и отправь их на юг.<br>Не дай пламени погаснуть.</p>
+            <p id="introStory">Наступила вечная зима.<br>Ты хранитель последнего тёплого вокзала.<br>Согрей и собери работяг, построй поезд и отправь их на юг.<br>Не дай пламени погаснуть.</p>
             <button id="introStart" type="button">Начать</button>
             <div class="analytics-option" data-analytics-consent hidden><label><input type="checkbox"> Разрешить статистику (Яндекс Метрика)</label><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Подробнее</a></div>
           </div>

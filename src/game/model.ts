@@ -208,6 +208,7 @@ export class Shift extends CoreShift {
   protected price(key: string): MoneyCost | undefined {
     if (key === "axe" || key === "pick") {
       const lv = this.toolLevels[key === "axe" ? "wood" : "coal"];
+      if(lv===0)return key==="axe"?bill(0,B.firstAxeWood):bill(0,0,B.firstPickScrap);
       if (lv < toolPrice.length) return bill(toolPrice[lv]);
     }
     if (key === "pack") return bill(B.packPrice);
@@ -344,8 +345,7 @@ export class Shift extends CoreShift {
           "Топоры " +
           (this.toolLevels.wood + 1) +
           " · " +
-          toolPrice[this.toolLevels.wood] +
-          " жет.",
+          (this.toolLevels.wood===0?B.firstAxeWood+" дос.":toolPrice[this.toolLevels.wood]+" жет."),
       });
     if (id === "coal" && this.toolLevels.coal < toolPrice.length)
       a.push({
@@ -354,8 +354,7 @@ export class Shift extends CoreShift {
           "Кирки " +
           (this.toolLevels.coal + 1) +
           " · " +
-          toolPrice[this.toolLevels.coal] +
-          " жет.",
+          (this.toolLevels.coal===0?B.firstPickScrap+" мет.":toolPrice[this.toolLevels.coal]+" жет."),
       });
 
     if (id === "hall" && this.pack < 2 && !this.bottomless)

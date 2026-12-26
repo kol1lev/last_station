@@ -1,6 +1,7 @@
 import { isUpgrade,isArchery } from "./upgrades.ts";
 import { B } from "./balance.ts";
 import type { AlphaShift } from "./alpha.ts";
+import {tutorialGoal} from "./tutorial.ts";
 const badge = (icon: string, value: string | number, title: string) =>
   '<span class="hud-chip" title="' +
   title +
@@ -10,6 +11,13 @@ const badge = (icon: string, value: string | number, title: string) =>
   value +
   "</b></span>";
 export function taskDisplay(m: AlphaShift): string {
+  const tutorial=tutorialGoal(m);
+  if(tutorial){
+    const label=["wood","metal","coal","repair","fuel","hall"].includes(tutorial.stage)?tutorial.hint:tutorial.stage.startsWith("earn-")?"Монеты":tutorial.title;
+    const teaching='<span class="tutorial-label" title="'+tutorial.title+' · '+tutorial.hint+'">'+label+'</span>'+tutorial.rows.map(r=>badge(r.icon,r.current+"/"+r.needed,tutorial.title+" · "+tutorial.hint)).join("");
+    // Retain the phase objective/defence counters during an optional guide.
+    return teaching+(m.battle?badge("shield",Math.ceil(m.battle.integrity),"Прочность перрона")+badge("rail",m.battle.repair+"/5","Собрано частей поезда"):m.phase===2?badge("guest",Math.min(m.served,B.unlockTrainGuests)+"/"+B.unlockTrainGuests,"Согрето пассажиров")+badge("crew",m.crew.length,"Нанятые рабочие"):"");
+  }
   if (!m.fixed)
     return (
       '<span class="task-word">Печь</span>' +

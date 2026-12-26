@@ -1,6 +1,8 @@
 import type { AlphaShift as Shift } from "./alpha.ts";
 import { sites, type Place } from "./core.ts";
+import {tutorialGoal} from "./tutorial.ts";
 export function targetFor(m: Shift): Place {
+  const tutorial=tutorialGoal(m);if(tutorial)return tutorial.site;
   if (!m.fixed) {
     // Guide one actual delivery at a time, so the player sees why it was needed.
     if (m.stoveBuild.wood < 2)

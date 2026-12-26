@@ -55,7 +55,7 @@ tick(chain,.6);assert.equal(chain.coins,cash-12);tick(chain,5);assert.equal(chai
 console.log("PASS continuous tower-to-first archer and all three timed purchases, no duplicate payment");
 
 for(const [key,site,max,initial] of [["axe","wood",2,200],["pick","coal",2,200],["sword","workshop",3,250],["pack","hall",2,200]]){
- const a=fresh(2);a.coins=initial;const p=a.pads.find(p=>p.key===key);at(a,p);
+ const a=fresh(2);a.coins=initial;a.stock.wood=20;a.stock.scrap=20;const p=a.pads.find(p=>p.key===key);at(a,p);
  const level=()=>key==="axe"?a.toolLevels.wood:key==="pick"?a.toolLevels.coal:key==="pack"?a.pack:a.sword;
  tick(a,.75);assert.equal(level(),0);assert.equal(a.coins,initial);
  for(let i=0;i<160&&!level();i++)tick(a,.05);
@@ -63,7 +63,7 @@ for(const [key,site,max,initial] of [["axe","wood",2,200],["pick","coal",2,200],
  tick(a,.7);assert.equal(level(),1);assert.equal(a.coins,cash);
  tick(a,9);assert.equal(level(),max);assert(!a.bottomless);assert.equal(a.pads.filter(p=>p.site===site&&p.key===key).length,0);
 }
-let low=fresh(2);low.coins=9;let a=low.pads.find(p=>p.key==="axe");at(low,a);tick(low,2.8);assert.equal(low.toolLevels.wood,1);assert(low.orderAt("wood","axe"));assert.equal(low.coins,0);
+let low=fresh(2);low.coins=0;low.stock.wood=low.costFor("axe").wood;let a=low.pads.find(p=>p.key==="axe");at(low,a);for(let i=0;i<120&&!(low.toolLevels.wood===1&&low.orderAt("wood","axe"));i++)tick(low,.05);assert.equal(low.toolLevels.wood,1);assert(low.orderAt("wood","axe"));assert.equal(low.coins,0);assert.equal(low.stock.wood,0);
 low.coins=24;tick(low,3);assert.equal(low.toolLevels.wood,2);assert.equal(low.coins,0);
 // No manual dispatch or pre-phase-3 train square. The 24th real admission
 // enables the one relocated train construction square immediately.

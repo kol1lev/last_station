@@ -38,19 +38,13 @@ assert(
 assert.equal(nextStep(m).target, "wood");
 go("wood");
 until(() => m.bag.wood >= 2);
-assert.equal(nextStep(m).target, "stove");
-go("stove");
-until(() => m.stoveBuild.wood === 2);
 assert.equal(nextStep(m).target, "scrap");
-assert(
-  siteCard(m, "stove").rows.some(
-    (r) => r.icon === "wood" && r.current === 2 && r.needed === 2,
-  ),
-);
 go("scrap");
 until(() => m.bag.scrap >= 1);
 assert.equal(nextStep(m).target, "stove");
 go("stove");
+until(() => m.stoveBuild.wood === 2);
+assert(siteCard(m,"stove").rows.some(r=>r.icon==="wood"&&r.current===2&&r.needed===2));
 until(() => m.fixed);
 assert.equal(nextStep(m).target, "coal");
 go("coal");
@@ -78,7 +72,7 @@ go(RESOURCE_POCKETS.coal[0], outer);
 until(() => outer.bag.coal >= 3, outer);
 assert(outer.strikes.some((s) => s.node >= 125));
 console.log(
-  "PASS staged wood→stove→metal→stove→coal→stove→hall, effects and peripheral gameplay",
+  "PASS staged wood→metal→stove→coal→stove→hall, effects and peripheral gameplay",
 );
 const previous = JSON.parse(serialize(m));
 previous.state.layoutVersion = 2;

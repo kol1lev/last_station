@@ -79,6 +79,12 @@ function collectForDepot(k,wanted=16){
  if(m.heat<34){go("stove");wait(.65);}
  go("store");wait(1.25);
 }
+function improveTool(key,site){
+ const cost=m.orderAt(site,key)?.remaining??m.costFor(key);if(!cost)return false;
+ if(m.canAfford(cost)){act(site,key);return true;}
+ const resource=cost.wood>m.bag.wood+m.stock.wood?"wood":cost.scrap>m.bag.scrap+m.stock.scrap?"scrap":undefined;
+ if(resource){collectForDepot(resource,Math.max(cost[resource],8));return true;}return false;
+}
 function admitUntil(predicate,max=180){
  const end=m.age+max;go("hall");
  while(!predicate()&&m.age<end&&!m.lost){if(m.heat<40){refuel();go("hall");}wait(.5);}
@@ -165,14 +171,14 @@ while (!m.done && !m.lost && m.age < 2400) {
   // this is a normal paid progression route, not an injected economy state.
   if(process.env.STATION_COOK_CART==="1"&&b.archers.length>=2&&!b.monsters.length){
     if(m.pack<2&&m.coins>=m.costFor("pack").coins){act("hall","pack");continue;}
-    if(m.toolLevels.coal===0&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
+    if(m.toolLevels.coal===0&&improveTool("pick","coal"))continue;
     if(process.env.STATION_STOKER_BOOST==="1"&&!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){act("stove","stokerBoost");snap("stokerBoost");continue;}
     if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
   if(!b.monsters.length&&b.archers.length>=2&&b.repair<5){
     if(m.pack<2&&m.coins>=4){act("hall","pack");continue;}
-    if(m.toolLevels.coal<2&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
-    if(m.toolLevels.wood<1&&m.coins>=m.costFor("axe").coins){act("wood","axe");continue;}
+    if(m.toolLevels.coal<2&&improveTool("pick","coal"))continue;
+    if(m.toolLevels.wood<1&&improveTool("axe","wood"))continue;
     if(!m.bottomless&&m.coins>=50){act("hall","bottomless");continue;}
   }
   if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
