@@ -38,6 +38,6 @@ assert.deepEqual(orbitTargets(POINTS.hall.x,POINTS.hall.y,levels,3,q.nodes,[]),{
 assert(orbitTargets(0,0,levels,1,[],[{x:50,y:0,hp:10}]).sword);
 assert(!orbitTargets(0,0,levels,1,[],[{x:50,y:0,hp:0}]).sword);
 assert(!orbitTargets(0,0,levels,3,[],[{x:500,y:0,hp:10}]).sword);
-const archer=q.pads.find(p=>p.key==="archerTower");assert.equal(archer.x,ARCHER_TOWER.x+10);assert.equal(archer.y,ARCHER_TOWER.y+54);
-const sword=q.pads.find(p=>p.key==="sword");assert.deepEqual([sword.x,sword.y],[1055,1095]);
+const archer=q.pads.find(p=>p.key==="archerTower");assert.equal(archer.x,ARCHER_TOWER.x-15);assert.equal(archer.y,ARCHER_TOWER.y+54);
+const sword=q.pads.find(p=>p.key==="sword");assert.deepEqual([sword.x,sword.y],[1055,1109]);
 console.log("PASS freight purchases, physical speed and obstacle clearance, two actual shipments from nodes with exact cargo/delivery, reload, legacy carts, contextual orbit type and distance, tower pad location");

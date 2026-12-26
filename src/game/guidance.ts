@@ -50,8 +50,13 @@ export const routeIdentity=(g:TutorialGoal)=>[g.stage,g.site,g.action??"",g.titl
 export function advanceGuidedDestination(m:Shift,identity:string){const goal=guidanceGoal(m);return routeIdentity(goal)===identity?{...goal.destination}:undefined;}
 /** Clicked pad art, including its visible raised icon, resolves by exact
  * physical tile and nearest visual hit, never by the first matching site. */
+export function isPurchasePadVisible(m:Shift,p:{site:Place;key:string;x:number;y:number;radius:number},lesson=m.phase===1?tutorialGoal(m):undefined){
+  return m.phase!==1||distance(m,p)<p.radius+20||
+    (lesson?.action===p.key&&lesson.site===p.site)||!!m.orderAt(p.site,p.key);
+}
 export function clickedPad(m:Shift,p:TutorialPoint){
-  return m.pads.map(pad=>({pad,score:Math.min(distance(p,pad),isUpgrade(pad.key)?distance(p,{x:pad.x,y:pad.y-28}):Infinity)}))
+  const lesson=m.phase===1?tutorialGoal(m):undefined;
+  return m.pads.filter(pad=>isPurchasePadVisible(m,pad,lesson)).map(pad=>({pad,score:Math.min(distance(p,pad),isUpgrade(pad.key)?distance(p,{x:pad.x,y:pad.y-28}):Infinity)}))
     .filter(({pad,score})=>score<(isUpgrade(pad.key)?pad.radius+5:pad.radius+6))
     .sort((a,b)=>a.score-b.score||a.pad.site.localeCompare(b.pad.site))[0]?.pad;
 }

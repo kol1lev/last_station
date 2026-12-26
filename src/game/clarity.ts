@@ -4,7 +4,7 @@ import { B } from "./balance.ts";
 import {structureId} from "./structures.ts";
 import { sites, type Place } from "./core.ts";
 import type { AlphaShift } from "./alpha.ts";
-import { guidanceGoal } from "./guidance.ts";
+import { guidanceGoal,clickedPad } from "./guidance.ts";
 import {tutorialGoal} from "./tutorial.ts";
 export type ResourceInfo =
   "wood" | "coal" | "scrap" | "coins" | "heat" | "guests";
@@ -135,7 +135,7 @@ const defaultInfo: Partial<Record<Place, Info>> = {
 };
 const actionEffect: Record<string, string> = {
   axe: "Первый топор за "+B.firstAxeWood+" досок; следующий за монеты. Больше целей, шире радиус, +3 места для досок.",
-  pick: "Первая кирка за "+B.firstPickScrap+" металла; следующая за монеты. Работает в угольном карьере и металлической шахте, увеличивает радиус и вместимость.",
+  pick: "Площадка улучшения у железной шахты. Первая кирка за "+B.firstPickScrap+" металла; следующая за монеты. Работает в угольном карьере и металлической шахте, увеличивает радиус и вместимость.",
   pack: "Внеси доски и металл на отдельной площадке рядом с вокзалом. Вместимость каждого ресурса увеличится на 2.",
   bottomless: "Постой на отдельной площадке рядом с вокзалом. Больше нет ограничения на количество ресурсов в рюкзаке.",
   sword: "Вращающийся меч поражает несколько ледяных тварей поблизости. Следующий уровень быстрее, сильнее и дальше.",
@@ -290,9 +290,9 @@ export function hitInfo(
     .sort(
       (a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y),
     )[0];
-  const p = m.pads.find((q) => Math.hypot(q.x - x, q.y - y) < q.radius + 8);
+  const p = clickedPad(m,{x,y});
   if (p) return p.site;
-  const site = sites
+  const site = (m.phase===1?m.visible():sites)
     .filter(s=>(!fortById(s.id)&&s.id!=="archerTower")||m.phase===3)
     .filter((s) => Math.abs(s.x - x) < 85 && y >= s.y - 155 && y <= s.y + 38)
     .sort(

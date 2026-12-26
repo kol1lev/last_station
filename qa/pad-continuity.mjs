@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {AlphaShift} from "../src/game/alpha.ts";
 import {Battle} from "../src/game/battle.ts";
 import {POINTS} from "../src/game/layout.ts";
+import {UPGRADE_PADS} from "../src/game/upgrades.ts";
 import {hire} from "../src/game/crew.ts";
 import {serialize,restore} from "../src/game/save.ts";
 const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y}),tick=(m,t)=>{for(let i=0;i<Math.round(t/.05);i++)m.tick(.05,0,0)};
@@ -30,7 +31,7 @@ m.disabled=false;tick(m,.15);assert(m.orderAt("hall","pack").progress>0);
 for(let i=0;i<80&&m.pack===0;i++)tick(m,.05);assert.equal(m.pack,1);assert.equal(m.coins,100);
 tick(m,.3);const half=m.orderAt("hall","pack").progress;assert(half>0);m.resetUpgradeHold();m=restore(serialize(m));assert.equal(m.orderAt("hall","pack").progress,half);
 for(let i=0;i<80&&m.pack===1;i++)tick(m,.05);assert.equal(m.pack,2);assert.equal(m.coins,100);tick(m,5);assert(!m.bottomless);assert.equal(m.coins,100);
-m=fresh(2);m.crew=[hire("stoker")];p={x:POINTS.stove.x-96,y:POINTS.stove.y+8};at(m,p);tick(m,1.1);assert(!m.stokerBoost&&m.coins===100);m.phase=3;m.battle=new Battle();m.battle.rest=1000;tick(m,.5);assert.equal(m.coins,100);tick(m,2.5);assert(m.stokerBoost&&m.coins===70);
+m=fresh(2);m.crew=[hire("stoker")];p={x:POINTS.stove.x+UPGRADE_PADS.stokerBoost.dx,y:POINTS.stove.y+UPGRADE_PADS.stokerBoost.dy};at(m,p);tick(m,1.1);assert(!m.stokerBoost&&m.coins===100);m.phase=3;m.battle=new Battle();m.battle.rest=1000;tick(m,.5);assert.equal(m.coins,100);tick(m,2.5);assert(m.stokerBoost&&m.coins===70);
 console.log("PASS exact normal tile beyond service radius, incoming coins complete held purchase, legacy stranded latch recovery, temporary actions, fresh repeat hold/pause/save, newly unlocked pad");
 
 // A first-ever or one-time upgrade cannot legitimately be completed while its

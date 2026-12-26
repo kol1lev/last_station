@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
-import { guidanceGoal } from "./guidance.ts";
+import { guidanceGoal,isPurchasePadVisible } from "./guidance.ts";
 import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
 import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
 import type { Job,Worker } from "./crew";
@@ -242,13 +242,6 @@ export class Diorama {
     for (const [name, x, y, size] of [
       ["platform-bench", 780, 502, 0.7],
       ["platform-bench", 805, 462, 0.68],
-      ["baggage", 1053, 475, 0.74],
-      ["baggage", 1325, 320, 0.7],
-      ["platform-bench", 1013, 619, 0.7],
-      ["baggage", 1140, 481, 0.67],
-      ["platform-bench", 1188, 920, 0.77],
-      ["water-tower", 284, 384, 0.88],
-      ["baggage", 434, 776, 0.65],
     ] as const)
       this.closeProps.push(this.image(name, x+EXPANSION.x, y+EXPANSION.y, size).setDepth(y+EXPANSION.y-1));
     this.image("yard", 0, 0, 1).setOrigin(0).setDepth(-30);
@@ -508,7 +501,7 @@ export class Diorama {
       }
       // A translucent, unmistakable preview of each future building.
       // It never changes model collision, interaction or unlock state.
-      const preview = !shown && ["workshop","store","canteen","train","siding","yardCart"].includes(site.id);
+      const preview = m.phase>1&&!shown && ["workshop","store","canteen","train","siding","yardCart"].includes(site.id);
       image.setVisible(shown||preview).setAlpha(shown?1:.29);
       const structural=shown&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
       const ruined=!!structural&&structural.hp<=0;
@@ -603,7 +596,7 @@ export class Diorama {
         this.renderStructureDamage(site.id,image,structural.hp,structural.maxHp,t,m);
       this.recipeMarker(m, extract, view);
       const order = m.construction.find((c) => c.site === site.id && (c.key!=="mechanic"||m.phase>=3));
-      const isStove = site.id === "stove" && !m.fixed;
+      const isStove = site.id === "stove" && !m.fixed && (m.phase>1||objective.site==="stove"||active==="stove");
       const isObjective = false;
       const selected = site.id === active;
       const workPad =
@@ -1005,6 +998,11 @@ export class Diorama {
   private recipeMarker(m: Shift, v: Extract, view: SiteView) {
     const site = view.site;
     if (!v.recipeAt) return;
+    // Phase one is about one actual next task, not an inventory of later
+    // building requirements. A player at the stove can still read its recipe.
+    if(m.phase===1){if(site.id!=="stove")return;const g=tutorialGoal(m),near=Math.hypot(m.x-site.x,m.y-site.y)<68;
+      if(g?.site!=="stove"&&!near)return;
+    }
     const damaged=structureId(site.id)&&m.battle?.structureRepairable(site.id);
     if(damaged&&Math.hypot(m.x-site.x,m.y-site.y)>65)return;
     const all = v.recipeAt(site.id) ?? [];
@@ -1018,28 +1016,18 @@ export class Diorama {
       (site.id === "hall" && entries.every((e) => e.icon === "guest"))
     )
       return;
-    // A small pointer assigns the plate to the actual building. Clamp within
-    // the visible safe area when its foundation is on screen, never pull an
-    // off-screen structure's card into another district.
+    // Requirement plates live in world space. Ordinary camera travel and
+    // zoom may clip them, never slide them independently off their building.
     const repair = site.id === "stove" && !m.fixed;
     const locked = !m.visible().some(q=>q.id===site.id);
     if ((locked || !!fortById(site.id)) && Math.hypot(m.x - site.x, m.y - site.y) > 178) return;
     const list = entries.filter(
       (e) => e.icon !== "repair" || entries.length === 1,
     );
-    let anchorX = site.x;
-    const stoveHeight = m.fixed
-      ? 140
-      : m.stoveBuild.wood + m.stoveBuild.scrap > 0
-        ? 122
-        : 108;
-    let anchorY = site.id==="archerTower"?site.y-136:fortById(site.id) ? site.y - 56 : locked
-      ? view.image.y - view.image.displayHeight*.63 - 8
-      : site.id === "stove"
-        ? site.y - stoveHeight
-        : view.image.y - view.image.displayHeight * 0.91 - 16;
-    if(fortById(site.id)||damaged)anchorY=Math.min(anchorY,m.y-86);
-    if(damaged)anchorY=Math.min(anchorY,site.y-61);
+    const anchorX=site.x;
+    // Fixed-height plate also remains steady while the building itself grows
+    // from a foundation into its completed/repairable structure.
+    const anchorY=site.id==="archerTower"?site.y-136:fortById(site.id)?site.y-64:site.id==="stove"?site.y-140:site.y-((ART[site.id as ArtKey]?.[1]??125)*1.05*.91+25);
     const widths = list.map((e) =>
       Math.max(38, 29 + Math.ceil(this.labelWidth(e.current + "/" + e.needed,11))),
     );
@@ -1047,30 +1035,8 @@ export class Diorama {
       widths.reduce((a, b) => a + b, 0) + 10 + (repair || locked ? 18 : 0);
     const h = 25,
       g = this.labels;
-    const cam = this.scene.cameras.main,
-      viewBox = cam.worldView,
-      zoom = Math.max(0.1, cam.zoom);
-    // An offscreen foundation must not project half a recipe into the
-    // adjacent building. Reveal its card once its own anchor enters view.
-    if (viewBox.width > 0 && (site.x < viewBox.left || site.x > viewBox.right))
-      return;
-    if (viewBox.width > 0 && viewBox.contains(site.x, site.y)) {
-      const margin = 7 / zoom;
-      if (viewBox.width > width + margin * 2)
-        anchorX = clamp(
-          anchorX,
-          viewBox.left + width * 0.5 + margin,
-          viewBox.right - width * 0.5 - margin,
-        );
-      const top = viewBox.top + 66 / zoom + h * 0.5,
-        bottom = viewBox.bottom - 27 / zoom - h * 0.5;
-      if (top < bottom) anchorY = clamp(anchorY, top, bottom);
-    }
-    const tipX = clamp(
-      site.x,
-      anchorX - width * 0.5 + 8,
-      anchorX + width * 0.5 - 8,
-    );
+    if(!this.inView(anchorX,anchorY,Math.max(width*.5,28)))return;
+    const tipX=anchorX;
     const left = anchorX - width * 0.5;
     const muted = list.every((e) => e.current >= e.needed),
       c = muted ? 0x418365 : 0x527d7b;
@@ -1418,10 +1384,15 @@ export class Diorama {
           }[];
         }
       ).pads ?? [];
-    const seen = new Set<string>(),activePad=m.purchasePadAt();
+    const seen = new Set<string>(),activePad=m.purchasePadAt(),lesson=m.phase===1?tutorialGoal(m):undefined;
     for (const p of pads) {
       const identity=p.site+":"+p.key;
       if(!this.inView(p.x,p.y,100))continue;
+      // Always reveal a tile before the player can interact with it. In the
+      // first phase other, distant upgrades do not distract from gathering
+      // and repair; the tutorial target, pending payment and occupied pad
+      // remain clearly visible.
+      if(!isPurchasePadVisible(m,p,lesson))continue;
       seen.add(identity);
       const r = p.radius || 13,
         x = p.x,

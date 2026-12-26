@@ -1,4 +1,4 @@
-import { isUpgrade, isArchery, repeatPadAction,needsLongHold,manualPadAction,UPGRADE_PADS } from "./upgrades.ts";
+import { isUpgrade, isArchery, repeatPadAction,needsLongHold,manualPadAction,UPGRADE_PADS,SERVICE_PAD_OFFSETS } from "./upgrades.ts";
 import { fortById } from "./perimeter.ts";
 import { POINTS } from "./layout.ts";
 import { toolPrice, type ToolGroup } from "./harvest.ts";
@@ -67,7 +67,8 @@ export class Shift extends CoreShift {
         // work-pad location (the centre in front of its locomotive).
         // Build, boarding and departure retain exactly the same position.
         const dx=fortById(s.id)||s.id==="train"?0:["hall","defense","yardCart"].includes(s.id)?-30:30;
-        add(normal.key,normal.label,dx,fortById(s.id)?0:s.id==="train"?1:18);
+        const offset=SERVICE_PAD_OFFSETS[s.id];
+        add(normal.key,normal.label,offset?.dx??dx,offset?.dy??(fortById(s.id)?0:s.id==="train"?1:18));
       }
     }
     return out;
@@ -203,6 +204,10 @@ export class Shift extends CoreShift {
     const prior=held.slice(held.indexOf(":")+1),identity=p.site+":"+p.key;
     const sameSite=held.startsWith(p.site+":");
     const sameStoredTile=x===p.x&&y===p.y&&radius===p.radius;
+    // The relocated aprons are new physical tiles, not a continuation of a
+    // previous completed dwell saved at an old world position.
+    if(version===2&&sameSite&&typeof x==="number"&&typeof y==="number"&&
+      (x!==p.x||y!==p.y)&&["wood","coal","stove","hall","siding","workshop","store","canteen","archerTower"].includes(p.site))return;
     const compatibleOldTile=sameSite&&((!isUpgrade(p.key)&&!isUpgrade(prior))||(isArchery(p.key)&&isArchery(prior)));
     const legacyCompleted=completed===undefined&&isUpgrade(p.key)&&this.actionPreviouslyCompleted(p.key);
     if(!(completed===true||legacyCompleted)||!(held===identity||sameStoredTile&&sameSite||compatibleOldTile))return;

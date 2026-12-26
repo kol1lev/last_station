@@ -73,7 +73,7 @@ def terrain():
  repo=Path(__file__).resolve().parents[1]
  nodes=json.loads(subprocess.check_output([
   'node','--input-type=module','-e',
-  "import {createNodes} from './src/game/harvest.ts'; import {POINTS,RESOURCE_POCKETS,NEW_POCKETS} from './src/game/layout.ts'; console.log(JSON.stringify({nodes:createNodes(),centers:Object.fromEntries(['wood','coal','scrap'].map(r=>[r,r==='scrap'?[POINTS.scrap]:[POINTS[r],...RESOURCE_POCKETS[r],...NEW_POCKETS[r]]]))}))"
+  "import {createNodes} from './src/game/harvest.ts'; import {POINTS,ARCHER_TOWER,RESOURCE_POCKETS,NEW_POCKETS,PASSENGER_EXIT} from './src/game/layout.ts'; import {AlphaShift} from './src/game/alpha.ts'; import {Battle} from './src/game/battle.ts'; import {hire} from './src/game/crew.ts'; import {STRUCTURE_IDS} from './src/game/structures.ts'; const m=new AlphaShift();m.phase=3;m.battle=new Battle();m.served=30;const pads=[...m.pads];m.crew=[hire('cook'),hire('stoker')];pads.push(...m.pads);for(const id of STRUCTURE_IDS)m.battle.structures[id]=0;pads.push(...m.pads);console.log(JSON.stringify({nodes:createNodes(),points:POINTS,archer:ARCHER_TOWER,exit:PASSENGER_EXIT,pads,centers:Object.fromEntries(['wood','coal','scrap'].map(r=>[r,r==='scrap'?[POINTS.scrap]:[POINTS[r],...RESOURCE_POCKETS[r],...NEW_POCKETS[r]]]))}))"
  ],cwd=repo,text=True))
  groups={}
  for resource,centers in nodes['centers'].items():
@@ -224,6 +224,31 @@ def terrain():
   prior=[]
   for (_,cx,cy),h in items:
    biome(resource,cx,cy,base,edge,h,prior);prior.append(h[0])
+ # Geometry below is shared by terrain drawing and the route planner.
+ # Real stone foundations, stove apron and physical purchase tiles may never
+ # lie underneath a normal road. Gate pads and platform stairs are deliberate
+ # pedestrian interfaces; they are not opaque building obstacles.
+ P={k:(p['x'],p['y']) for k,p in nodes['points'].items()}
+ archer=(nodes['archer']['x'],nodes['archer']['y'])
+ ground_specs=[('stove',-14,70,30),('hall',-17,107,40),('workshop',-15,76,30),('store',-15,82,35),('canteen',-21,80,30)]
+ def diamond(x,y,w,d):return [(x-w,y),(x,y-d),(x+w,y),(x,y+d)]
+ def oval(x,y,rx,ry):return [(x+rx*cos(2*pi*i/32),y+ry*sin(2*pi*i/32))for i in range(32)]
+ building_footprints=[(k,hull(diamond(P[k][0],P[k][1]+dy,w,d)+[(x,y+5)for x,y in diamond(P[k][0],P[k][1]+dy,w,d)]))for k,dy,w,d in ground_specs]
+ sx,sy=P['stove'];building_footprints.append(('stove-apron',hull(oval(sx,sy-2,75,42))))
+ # The three additional props use the same compact footprint as their drawn
+ # original models. Elevated train platform is an intentional destination.
+ for k,(x,y),w,d in [('yardCart',P['yardCart'],45,16),('siding',P['siding'],45,16),('archerTower',archer,36,15)]:
+  building_footprints.append((k,hull(diamond(x,y-9,w,d))))
+ platform=hull([(971,482),(1687,512),(1789,552),(1789,565),(1073,535)])
+ pad_footprints=[]
+ for p in nodes['pads']:
+  if p['site'].startswith('fort-') or p['site']=='train':continue
+  k=p['site']+':'+p['key']
+  if any(n==k for n,_ in pad_footprints):continue
+  if any(abs(sum(x for x,y in shape)/len(shape)-p['x'])<.01 and abs(sum(y for x,y in shape)/len(shape)-p['y'])<.01 for _,shape in pad_footprints):continue
+  r=p['radius'];x,y=p['x'],p['y']
+  pad_footprints.append((k,hull(diamond(x,y,1.3*r+2,.7*r+2))))
+ static_footprints=building_footprints+pad_footprints+[('platform',platform)]
  # Visibility routing around every outer resource hull and its grounding shadow.
  # Buffer is a conservative square expansion: road outer radius + 4px clear
  # snow margin, plus 2px used by the tiny corner rounding / serialization.
@@ -235,8 +260,9 @@ def terrain():
   return all(cross(poly[i-1],poly[i],p)>1e-5 for i in range(len(poly)))
  def obstacle_set(w,extra=2):
   pad=w*.5+5+4+extra
-  return [hull([(x+dx,y+dy+shift)for x,y in outer for dx in [-pad,pad]for dy in [-pad,pad]for shift in (0,9)])
+  resources=[hull([(x+dx,y+dy+shift)for x,y in outer for dx in [-pad,pad]for dy in [-pad,pad]for shift in (0,9)])
           for _,outer in all_biomes.values()]
+  return resources+[hull([(x+dx,y+dy)for x,y in shape for dx in [-pad,pad]for dy in [-pad,pad]])for _,shape in static_footprints]
  def point_clear(p,obs):return not any(strict_inside(q,p)for q in obs)
  def segment_clear(a,b,obs):
   # Cyrus-Beck interval clipping against convex CCW obstacles. Open interior
@@ -294,6 +320,43 @@ def terrain():
   choices=boundary_candidates(p,p,w)
   if not choices:raise RuntimeError('No visible approach to '+str(p))
   return min(choices,key=lambda q:dist(p,q))
+ def grid_route(a,goals,obs,clear):
+  """Numerically robust fallback when merged convex border vertices nearly
+  coincide. A small 14-unit lattice searches actual clear segments, then
+  removes every redundant vertex; serialized paving is still exact geometry."""
+  step=14;ends=list(goals)
+  xmin=max(20,min(p[0] for p in [a]+ends)-230);xmax=min(W-20,max(p[0] for p in [a]+ends)+230)
+  ymin=max(20,min(p[1] for p in [a]+ends)-230);ymax=min(H-20,max(p[1] for p in [a]+ends)+230)
+  def heuristic(p):return min(dist(p,g) for g in ends)
+  q0=(round(a[0]/step)*step,round(a[1]/step)*step)
+  starts=[(q0[0]+i*step,q0[1]+j*step)for i in range(-2,3)for j in range(-2,3)]
+  cost={a:0.};prev={};queue=[];done=set()
+  for p in starts:
+   if point_clear(p,obs) and clear(a,p):
+    g=dist(a,p);cost[p]=g;prev[p]=a;heappush(queue,(g+heuristic(p),g,p))
+  best=None
+  while queue:
+   _,g,p=heappop(queue)
+   if p in done:continue
+   done.add(p)
+   candidates=[q for q in ends if dist(p,q)<step*5 and clear(p,q)]
+   if candidates:
+    best=min(candidates,key=lambda q:dist(p,q))
+    if best!=p:prev[best]=p
+    break
+   for i,j in [(-1,0),(1,0),(0,-1),(0,1),(-1,-1),(-1,1),(1,-1),(1,1)]:
+    n=(p[0]+i*step,p[1]+j*step);ng=g+dist(p,n)
+    if n in done or ng>=cost.get(n,1e99) or not(xmin<=n[0]<=xmax and ymin<=n[1]<=ymax) or not point_clear(n,obs) or not clear(p,n):continue
+    prev[n]=p;cost[n]=ng;heappush(queue,(ng+heuristic(n),ng,n))
+  if best is None:return None
+  out=[best]
+  while out[-1]!=a:out.append(prev[out[-1]])
+  seq=out[::-1];compact=[seq[0]];k=0
+  while k<len(seq)-1:
+   j=len(seq)-1
+   while j>k+1 and not clear(seq[k],seq[j]):j-=1
+   compact.append(seq[j]);k=j
+  return compact
  def find_route(start,end,w,target_resource=False):
   obs,loops,verts,clear=routing_data(w)
   a=snap_anchor(start,w)
@@ -316,7 +379,10 @@ def terrain():
     ng=g+dist(p,q)
     if ng>=cost.get(q,1e99)-1e-7 or not clear(p,q):continue
     cost[q]=ng;prev[q]=p;heappush(queue,(ng,q))
-  if best is None:raise RuntimeError(f'No physical route from {start} to {end}, width {w}')
+  if best is None:
+   fallback=grid_route(a,goals,obs,clear)
+   if fallback:return fallback
+   raise RuntimeError(f'No physical route from {start} to {end}, width {w}')
   out=[best]
   while out[-1]!=a:out.append(prev[out[-1]])
   return out[::-1]
@@ -331,23 +397,24 @@ def terrain():
  resource_targets={(cx,cy)for _,cx,cy in groups}
  # Shared road branch anchors always resolve to a single point.
  cross_width=24;service_width=20;outer_width=16
- west=(1080,778);east=(1470,778);hall=(1260,692);workshop=(1005,1035)
- store=(1590,1065);canteen=(1555,615)
- spine=chain(cross_width,hall,(1260,865),(1260,1095))
+ west=(1080,778);east=(1470,778);hall=(1260,753);workshop=P['workshop']
+ store=P['store'];canteen=P['canteen']
+ spine=chain(cross_width,hall,(1260,865),P['wood'])
  quarry=find_route(west,(860,815),cross_width,True)[::-1]
- cross_lane=quarry+chain(cross_width,west,(1260,820),(1395,780),east)[1:]
- # Two central branches, all outer areas served by simple edge approaches.
+ cross_lane=quarry+chain(cross_width,west,(1260,820))[1:]
+ east_link=chain(cross_width,(1383,704),(1458,730),east)
+ # Short purposeful approaches, never a long detour around an entire
+ # harvesting district merely to draw pavement to its back side. The open
+ # snow remains freely walkable; central roads lead to actual entrances.
  workshop_lane=chain(service_width,west,workshop)
- nw=chain(outer_width,west,(970,550),(750,590),(300,500))
- junction=snap_anchor((820,1040),outer_width)
- west_woods=chain(outer_width,workshop,junction,(370,1230))
- wood1=chain(outer_width,junction,(820,1190))
- store_lane=chain(service_width,east,store,(1730,1220))
- canteen_lane=chain(service_width,east,canteen,(1620,530))
- mine_lane=chain(outer_width,canteen,(1850,640))
- paths=[(cross_width,spine),(cross_width,cross_lane),(service_width,workshop_lane),
-        (outer_width,nw),(outer_width,west_woods),(outer_width,wood1),
-        (service_width,store_lane),(service_width,canteen_lane),(outer_width,mine_lane)]
+ nw=chain(outer_width,west,(1010,610),P['yardCart'])
+ store_lane=chain(service_width,east,(1510,1025))
+ canteen_front=(1535,655)
+ canteen_lane=chain(service_width,(1458,730),canteen_front)
+ mine_lane=chain(outer_width,canteen_front,P['scrap'])
+ paths=[(cross_width,spine),(cross_width,cross_lane),(cross_width,east_link),
+        (service_width,workshop_lane),(outer_width,nw),(service_width,store_lane),
+        (service_width,canteen_lane),(outer_width,mine_lane)]
  def path_string(points,w):
   # Assert all true segments against actual outer-radius + 4px margin, then
   # emit rounded joins. Our planner used an extra 2px of buffer.
@@ -360,8 +427,23 @@ def terrain():
   compact=[p for i,p in enumerate(points)if i==0 or dist(p,points[i-1])>.05]
   if len(compact)>1:groups.setdefault(w,[]).append(path_string(compact,w))
  # Exact accepted-passenger route; resources are far outside this corridor.
- passenger='M1260 692 Q1300 730 1354 730 Q1373 730 1373 714 Q1383 708 1383 688 L1383 632 L1383 564 Q1383 544 1368 537'
- groups.setdefault(22,[]).append(passenger)
+ # The porch itself carries the first few passenger steps; paved path joins
+ # immediately in front, follows the physical exit waypoints, and terminates
+ # at the raised platform rather than continuing invisibly underneath it.
+ passenger_points=chain(22,(1378,704),(1383,704),(1383,632),(1383,590),(1383,572))
+ groups.setdefault(22,[]).append(path_string(passenger_points,22))
+ # Keep non-interactive scenery out of the *actual* new road widths and
+ # protected structure/pad zones, using world coordinates (not screenshots).
+ road_segments=[(a,b,w*.5+5)for w,route in paths+[(22,passenger_points)]for a,b in zip(route,route[1:])]
+ def decoration_clear(x,y,r=18):
+  p=(x,y);rr=r+3
+  # No decorative props on either visible railway ballast strip.
+  if 970-rr<x<2240+rr and any(abs(y-(370+yy+(x-480)*.041))<15+rr for yy in (50,91)):return False
+  if not safe(x,y):return False
+  if any(point_inside(shape,p) or min(dist(p,closest_on(a,b,p))for a,b in zip(shape,shape[1:]+shape[:1]))<rr for _,shape in static_footprints):return False
+  if any(dist(p,closest_on(a,b,p))<width+rr for a,b,width in road_segments):return False
+  return True
+
  # All outer borders first, then snow edging, then a unified stone surface.
  # A whole layer uses the same colour/pattern, and transparent highlights
  # are deliberately omitted: they would double up at a T or cross junction.
@@ -372,6 +454,8 @@ def terrain():
  for _,outer in all_biomes.values():
   for shape in (outer,[(x,y+9) for x,y in outer]):
    a.append('<polygon points="'+pts(shape)+'" fill="#000" stroke="#000" stroke-width="4" stroke-linejoin="round"/>')
+ for k,shape in static_footprints:
+  a.append('<polygon points="'+pts(shape)+'" fill="#000" stroke="#000" stroke-width="4" stroke-linejoin="round" data-layout-obstacle="'+k+'"/>')
  a.append('</mask></defs>')
  a.append('<g id="connected-road-network" mask="url(#road-exclusion-mask)">')
  for c,extra in [('#9fb8b9',10),('#e2efe5',5),('url(#walk)',0)]:
@@ -403,27 +487,30 @@ def terrain():
   for j in range(4):poly([(x-24-j*1.2,y+10+j*3.6),(x+24+j*2,y+12+j*3.6),(x+27+j*2,y+15+j*3.6),(x-22-j*1.5,y+14+j*3.6)],'#bd9975')
  # The isolated boiler apron has warm tan masonry and its own small walkway,
  # visibly distinct from the grey station platform.
- ell(855,408,83,42,'#9eafab',.62);ell(855,404,79,38,'#ede3c8');ell(855,404,68,31,'#d7bc94')
+ sx,sy=P['stove'][0]-540,P['stove'][1]-370
+ ell(sx,sy-2,75,42,'#9eafab',.62);ell(sx,sy-6,71,38,'#ede3c8');ell(sx,sy-6,60,31,'#d7bc94')
  for i in range(10):
-  q=(i+.4)*pi/5;line(f'M{855+cos(q)*37:.1f} {404+sin(q)*17:.1f}L{855+cos(q)*68:.1f} {404+sin(q)*31:.1f}','#b89c7b',1.6)
+  q=(i+.4)*pi/5;line(f'M{sx+cos(q)*37:.1f} {sy-6+sin(q)*17:.1f}L{sx+cos(q)*60:.1f} {sy-6+sin(q)*31:.1f}','#b89c7b',1.6)
  # Loading yard, useful foundations, and later unlocked building footprints.
- grounds=[(855,396,70,30),(720,305,107,40),(465,650,76,30),(1050,680,82,35),(1015,224,80,30)]
+ grounds=[(P[k][0]-540,P[k][1]+dy-370,w,d)for k,dy,w,d in ground_specs]
  for n,(x,y,w,d) in enumerate(grounds):
   tile(x,y,w,d,5,'#edf4e5','#819fa8');tile(x,y,w-4,d-1,2,'#bbcfc7' if n not in [0,1] else '#cdc6a9','#afc2ba')
   for i in range(1,7):
    t=i/7;line(f'M{x-w+w*t:.1f} {y-d*t:.1f}l{w:.1f} {d:.1f}','#e0eee0',1)
  for x,y in [(610,406),(828,420),(720+70,503),(656,525),(875,485),(612,613),(844,544),(603,315),(874,327),(1122,368),(1037,502),(890,651),(544,727),(397,641),(327,285),(511,267),(825,211)]:
-  if mine_sign_clear(x+540,y+370):sign(x,y)
+  if decoration_clear(x+540,y+370,14) and mine_sign_clear(x+540,y+370):sign(x,y)
  # Peripheral landscape details will be drawn in world coordinates.
  for x,y in [(187,445),(269,531),(282,638),(376,794),(543,568),(610,477),(827,376),(857,531),(1080,628),(1287,680),(1321,464),(1027,318),(1190,253)]:
-  poly([(x-11,y),(x-7,y-8),(x+4,y-10),(x+12,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-9,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
+  if decoration_clear(x+540,y+370,14):
+   poly([(x-11,y),(x-7,y-8),(x+4,y-10),(x+12,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-9,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
  a.append('</g>')
  for x,y,k in [(95,565,1.5),(63,601,1.55),(315,398,1.3),(339,423,1.1),(163,722,1.3),(120,751,1.65),(85,773,1.4),(486,1080,1.5),(541,1095,1.65),(582,1111,1.25),(857,1103,1.55),(890,1111,1.4),(1201,1114,1.52),(1260,1104,1.30),(1660,1054,1.6),(1695,1034,1.45),(1750,1008,1.55),(1732,862,1.35),(1760,556,1.42),(1734,585,1.35),(1624,296,1.5),(1668,325,1.65),(1698,344,1.25),(459,254,1.3),(501,228,1.1),(1405,255,1.3),(1436,283,1.36),(1471,254,1.08)]:
-  if safe(x+340,y+240):tree(x,y,k)
+  if decoration_clear(x+340,y+240,18*k):tree(x,y,k)
  for x,y in [(279,530),(334,756),(486,931),(554,1011),(680,1056),(826,990),(1009,1085),(1324,1027),(1476,938),(1666,821),(1630,633),(1728,428),(1488,386),(1120,258),(583,367)]:
-  poly([(x-13,y),(x-7,y-8),(x+4,y-10),(x+13,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-10,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
+  if decoration_clear(x+340,y+240,15):
+   poly([(x-13,y),(x-7,y-8),(x+4,y-10),(x+13,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-10,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
  for x,y in [(308,605),(550,902),(803,1017),(1440,947),(1587,831),(1616,595),(1387,386),(541,337)]:
-  if mine_sign_clear(x+340,y+240):sign(x,y)
+  if decoration_clear(x+340,y+240,14) and mine_sign_clear(x+340,y+240):sign(x,y)
  a.append('</g>')
  # Mine spur from the portal apron to the extraction area, visible silver rails.
  d='M1850 563 Q1854 600 1859 634 Q1866 655 1908 672'
@@ -445,16 +532,16 @@ def terrain():
  for cx,cy,count in clusters:
   for j in range(count):
    x=cx+rng.randint(-74,74);y=cy+rng.randint(-62,62)
-   if safe(x,y):tree(x,y,.65+rng.random()*.40)
+   if decoration_clear(x,y,20):tree(x,y,.65+rng.random()*.40)
  # Low windswept drifts in gaps with exposed, snow-dusted rocks.
  for x,y in [(110,390),(290,183),(570,290),(1090,165),(1545,240),(1850,205),(2420,550),(2345,850),(2410,1040),(2375,1465),(1630,1565),(1190,1580),(760,1530),(450,1450),(150,1100),(360,683)]:
-  if safe(x,y):
+  if decoration_clear(x,y,45):
    ell(x,y,44,11,'#9dbfc9',.33)
    poly([(x-31,y),(x-14,y-16),(x+5,y-20),(x+24,y-7),(x+32,y+1)],'#dceee9')
    poly([(x-31,y),(x-14,y-16),(x+5,y-20),(x+1,y-7),(x-8,y+2)],'#ecf7ef')
    line(f'M{x+9} {y-6}l15 6','#9fc1c8',1.4)
  # Practical wooden waymarks beside the connecting routes.
  for x,y in [(412,649),(494,1105),(626,1287),(1002,1371),(1618,1388),(1965,1162),(2220,1005),(1998,700),(1710,505)]:
-  if safe(x,y) and mine_sign_clear(x,y):sign(x,y)
+  if decoration_clear(x,y,14) and mine_sign_clear(x,y):sign(x,y)
  (DIR/'yard.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">'+''.join(a)+'</svg>')
 terrain()

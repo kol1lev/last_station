@@ -22,7 +22,7 @@ import { AlphaShift as Shift } from "./alpha.ts";
 import { source } from "./core.ts";
 import { PhaseCue } from "./phase-cue.ts";
 import { SiegeTour } from "./siege-tour.ts";
-import { UPGRADE_PADS } from "./upgrades.ts";
+import { UPGRADE_PADS,SERVICE_PAD_OFFSETS } from "./upgrades.ts";
 import { StationSound } from "./sound.ts";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -56,7 +56,7 @@ export class GameScene extends Phaser.Scene {
     const m=this.shift,cam=this.cameras.main;
     if(!m.battle||m.phase!==3||m.done||m.lost||this.siegeTour.active)return;
     const pad=m.pads.find(p=>p.site==="workshop"&&p.key==="sword")??{x:POINTS.workshop.x+UPGRADE_PADS.sword.dx,y:POINTS.workshop.y+UPGRADE_PADS.sword.dy};
-    const mechanicPad=m.pads.find(p=>p.site==="workshop"&&(p.key==="mechanic"||p.key==="mechanic2"))??{x:POINTS.workshop.x+30,y:POINTS.workshop.y+18};
+    const mechanicPad=m.pads.find(p=>p.site==="workshop"&&(p.key==="mechanic"||p.key==="mechanic2"))??{x:POINTS.workshop.x+SERVICE_PAD_OFFSETS.workshop!.dx,y:POINTS.workshop.y+SERVICE_PAD_OFFSETS.workshop!.dy};
     const origin={x:cam.worldView.centerX||m.x,y:cam.worldView.centerY||m.y-28};
     this.siegeTour.start(origin,{x:m.x,y:m.y-28},{x:POINTS.train.x,y:POINTS.train.y-53},{x:pad.x,y:pad.y-22},{x:ARCHER_TOWER.x,y:ARCHER_TOWER.y-48},{x:mechanicPad.x,y:mechanicPad.y},matchMedia("(prefers-reduced-motion: reduce)").matches);
     cam.stopFollow();this.dest=undefined;this.stick.reset();this.input.keyboard?.resetKeys();m.resetUpgradeHold();
@@ -482,6 +482,9 @@ export class GameScene extends Phaser.Scene {
   }
   private placeAdmissionBadge() {
     const el=$("admitBadge"),m=this.shift,cam=this.cameras.main,view=cam.worldView,z=cam.zoom,w=cam.width,h=cam.height;
+    // No admission meter while the broken boiler is the distant objective.
+    // It returns on approach or when repair is complete; heat stays in the HUD.
+    if(m.phase===1&&!m.fixed&&Math.hypot(m.x-POINTS.hall.x,m.y-POINTS.hall.y)>74){el.hidden=true;return;}
     // Explain the transaction in words during the first real rescue step or
     // when approaching the repaired station; the normal meter stays compact.
     const lesson=m.phase===1&&m.fixed&&(

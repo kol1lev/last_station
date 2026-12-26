@@ -31,7 +31,7 @@ function go(id) {
 }
 function act(id, key) {
   go(id);
-  const p=(isUpgrade(key)||key==='repair')&&m.pads.find(p=>p.key===key);if(p){go(p);wait(.95);}
+  const p=m.pads.find(p=>p.site===id&&p.key===key);if(p){go(p);wait(.95);}
   m.purchase(key);
   for (
     let i = 0;
@@ -72,7 +72,7 @@ function refuel(target=78){
  for(let i=0;i<6&&!m.lost&&m.heat<target;i++){go("coal");wait(1.7);go("stove");wait(.6);}
 }
 function collectForDepot(k,wanted=16){
- const id=k==="scrap"?"scrap":k;go(id);
+ const point=POINTS[k];const node=m.nodes.filter(n=>n.resource===k&&n.hp>0).sort((a,b)=>Math.hypot(a.x-point.x,a.y-point.y)-Math.hypot(b.x-point.x,b.y-point.y))[0];go(node??point);
  const aim=Math.min(wanted,m.capacityFor(k));
  const begin=m.age;
  while(m.bag[k]<aim&&m.age-begin<12&&!m.lost){wait(.3);}
@@ -202,7 +202,7 @@ while (!m.done && !m.lost && m.age < 2400) {
     act("fort-3", "gate");
     continue;
   }
-  if (b.repair < 5 && !b.monsters.length && m.canAfford(m.orderAt("train","repair")?.remaining??partCost(b.repair))) {
+  if (b.repair < 5 && (!b.monsters.length || b.archers.length===3&&b.integrity>150&&b.monsters.length<8&&b.monsters.every(e=>Math.hypot(e.x-POINTS.hall.x,e.y-(POINTS.hall.y+30))>110)) && m.canAfford(m.orderAt("train","repair")?.remaining??partCost(b.repair))) {
     act("train", "repair");
     continue;
   }

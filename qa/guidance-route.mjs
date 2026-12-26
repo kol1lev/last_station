@@ -7,7 +7,7 @@ const fresh=phase=>{const m=Object.assign(new AlphaShift(),{phase,fixed:true,fue
 let m=new AlphaShift();const tree=m.nodes.find(n=>n.id===241),hit=clickedResource(m,tree);assert.equal(hit.nodeId,241);assert(distance(hit.destination,tree)<hit.reach);assert(distance(hit.destination,POINTS.wood)>700);
 const ore=m.nodes.find(n=>n.resource==='scrap'&&n.hp>0);assert.equal(clickedResource(m,ore).nodeId,ore.id);
 m.drops=[{id:tree.id,resource:'wood',x:tree.x+12,y:tree.y+9,count:4}];const pile=clickedResource(m,{x:tree.x+12,y:tree.y+1});assert.equal(pile.dropId,tree.id);assert(distance(pile.destination,pile.point)<pile.reach);
-const pad=m.pads.find(p=>p.key==='pack');assert.equal(clickedPad(m,{x:pad.x,y:pad.y-28}).key,'pack');
+const pad=m.pads.find(p=>p.key==='pack');assert.equal(clickedPad(m,{x:pad.x,y:pad.y-28}),undefined);Object.assign(m,{x:pad.x,y:pad.y});assert.equal(clickedPad(m,{x:pad.x,y:pad.y-28}).key,'pack');
 assert(distance(manualDestination(m,'hall'),POINTS.hall)<B.reach);assert(distance(manualDestination(m,'stove'),POINTS.stove)<B.reach);
 // Actual collection while walking changes to a new lesson before reaching the
 // old dotted endpoint; the automatic route must clear instead of continuing.
