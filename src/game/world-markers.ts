@@ -60,3 +60,12 @@ export function clearGuidePrices(center:TutorialPoint,zoom:number,prices:GuidePr
  const margin=22/zoom;
  return !prices.some(r=>center.x+margin>r.x&&center.x-margin<r.x+r.width&&center.y+margin>r.y&&center.y-margin<r.y+r.height);
 }
+
+/** A fixed screen-size CTA anchored to the actual locomotive roof, not a
+ * bottom control or viewport-clamped overlay. */
+export function departureButtonRect(anchor:TutorialPoint,view:{left:number;top:number},zoom:number,w:number,h:number){
+ const width=Math.min(174,w-12),height=w>h&&h<=490?53:56;
+ const cx=(anchor.x-view.left)*zoom,cy=(anchor.y-view.top)*zoom;
+ const x=cx-width/2,y=cy-height/2;
+ return {x,y,w:width,h:height,visible:x>=0&&y>=0&&x+width<=w&&y+height<=h};
+}

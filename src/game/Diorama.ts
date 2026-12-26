@@ -685,6 +685,12 @@ export class Diorama {
     if(!dest&&!(m.battle&&m.battle.departure>=0))this.renderTutorial(m,objective);
   }
 
+  departureRoof(){
+    const locomotive=this.places.find(v=>v.site.id==="train")?.image;
+    if(!locomotive?.visible)return;
+    const bounds=locomotive.getBounds();
+    return {x:locomotive.x,y:bounds.top-4};
+  }
   private inView(x:number,y:number,margin=100) {
     const v=this.scene.cameras.main.worldView;
     return !v.width || (x>=v.left-margin&&x<=v.right+margin&&y>=v.top-margin&&y<=v.bottom+margin);

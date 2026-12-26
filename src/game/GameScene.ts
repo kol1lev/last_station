@@ -16,7 +16,8 @@ import { metricsForPage } from "../analytics.ts";
 import { readShiftSession, persist, clearShift, capturePhaseCheckpoint, repeatPhase, type PhaseCheckpoint } from "./save.ts";
 import { guidanceGoal,routeIdentity,advanceGuidedDestination,clickedPad,clickedResource,manualDestination } from "./guidance.ts";
 import {tutorialGoal} from "./tutorial.ts";
-import {admissionBadgeRect} from "./world-markers.ts";
+import {admissionBadgeRect,departureButtonRect} from "./world-markers.ts";
+import {HireFeedbackFeed} from "./hire-feedback.ts";
 import { Diorama } from "./Diorama";
 import Phaser from "phaser";
 import { AlphaShift as Shift } from "./alpha.ts";
@@ -51,6 +52,7 @@ export class GameScene extends Phaser.Scene {
   private focusUntil = 0;
   private infoSignature = "";
   private feedbackUntil = 0;
+  private readonly hireFeedback=new HireFeedbackFeed();
   private audioActive(){return !this.introOpen&&!this.halted&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
   private playable(){return !this.introOpen&&!this.halted&&!this.siegeTour.active&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
   private beginSiegeTour(){
@@ -227,6 +229,7 @@ export class GameScene extends Phaser.Scene {
   create() {
     const resumed = readShiftSession();
     this.shift = resumed?.shift ?? this.shift;
+    this.hireFeedback.reset(this.shift);
     this.phaseCheckpoint=resumed?.checkpoint;
     this.introOpen=!resumed;
     this.phaseCue.reset(this.shift.phase);
@@ -288,6 +291,11 @@ export class GameScene extends Phaser.Scene {
     const ready = () => this.playable();
     $("skipSiegeTour").onclick=()=>{if(this.siegeTour.active&&!this.halted){this.endSiegeTour();this.renderUI();}};
     $("admitBadge").onclick = () => { if (ready()) this.showInfo({ site: "hall" }); };
+    $("departWorld").onclick=()=>{
+      if(!this.canDepartHere()||$("departWorld").hidden)return;
+      this.dest=undefined;this.guidedRoute=undefined;this.stick.reset();
+      this.shift.purchase("depart");this.renderUI();this.placeDepartureButton();
+    };
     this.stick = new FloatingStick(
       this.game.canvas,
       $("stick"),
@@ -365,6 +373,7 @@ export class GameScene extends Phaser.Scene {
       this.finishedSaved = false;
       this.nextSave = 5;
       this.shift = new Shift();
+      this.hireFeedback.reset(this.shift);
       this.endSiegeTour();
       this.introOpen=true;this.stationAudio.setActive(false);
       this.phaseCue.reset(this.shift.phase);
@@ -397,6 +406,7 @@ export class GameScene extends Phaser.Scene {
       this.metrics.finish(this.shift,this.shift.battle?.failed?"station_lost":"cold");
       volume.blur();
       this.shift=session.shift;
+      this.hireFeedback.reset(this.shift);
       this.phaseCheckpoint=session.checkpoint;
       this.finishedSaved=false;
       this.nextSave=this.shift.age+5;
@@ -465,7 +475,9 @@ export class GameScene extends Phaser.Scene {
     // The camera computes its final follow projection during pre-render.
     // Update the HTML plate after that exact transform, eliminating even a
     // one-frame drift during fast pan or rotation.
-    this.cameras.main.on(Phaser.Cameras.Scene2D.Events.POST_RENDER,()=>this.placeAdmissionBadge());
+    this.cameras.main.on(Phaser.Cameras.Scene2D.Events.POST_RENDER,()=>{
+      this.placeAdmissionBadge();this.placeDepartureButton();
+    });
     this.setEntry(this.introOpen);
     this.renderUI();
   }
@@ -481,10 +493,11 @@ export class GameScene extends Phaser.Scene {
       w / (w < h ? 385 : 700),
       h / (w < h ? (reveal ? 535 : 450) : 460),
     );
+    const departure=this.departureFollowOffset();
     this.cameras.main
       .setBounds(0, 0, WORLD.width, WORLD.height)
       .setZoom(Math.max(0.65, z))
-      .startFollow(this.diorama.actor, true, 0.1, 0.1, reveal ? -40 : 0, 28);
+      .startFollow(this.diorama.actor, true, 0.1, 0.1, departure?.x??(reveal?-40:0), departure?.y??28);
   }
   private placeAdmissionBadge() {
     const el=$("admitBadge"),m=this.shift,cam=this.cameras.main,view=cam.worldView,z=cam.zoom,w=cam.width,h=cam.height;
@@ -504,6 +517,35 @@ export class GameScene extends Phaser.Scene {
     // avatar/HUD and never clamp the plate to a different world location.
     const p=admissionBadgeRect(view,z,w,h,lesson);
     if(!view.width||!p.visible||this.introOpen||this.halted||this.siegeTour.active||m.done||m.lost||(m.battle?.departure??-1)>=0){el.hidden=true;return;}
+    el.hidden=false;
+    const transform=`translate(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px)`;
+    if(el.style.transform!==transform)el.style.transform=transform;
+  }
+  private canDepartHere(){
+    const m=this.shift;
+    return this.playable()&&!!m.battle?.embarkable&&m.actionsForPlayer().some(a=>a.key==="depart");
+  }
+  private departureFollowOffset(){
+    if(!this.canDepartHere())return;
+    // While departure is a valid local action, frame the locomotive and
+    // the player together, including the south edge of its service area.
+    // The actual button remains anchored to its unchanged world roof.
+    const m=this.shift;
+    return {x:m.x-POINTS.train.x,y:m.y-POINTS.train.y+88};
+  }
+  private placeDepartureButton(){
+    const el=$("departWorld"),cam=this.cameras.main;
+    const anchor=this.canDepartHere()?this.diorama.departureRoof():undefined;
+    if(!anchor||!cam.worldView.width){el.hidden=true;return;}
+    const p=departureButtonRect(anchor,cam.worldView,cam.zoom,cam.width,cam.height);
+    if(!p.visible){el.hidden=true;return;}
+    // During a camera pan the roof can briefly slide beneath the HUD.
+    // Cull that frame rather than displace the world-anchored button.
+    const field=$("field").getBoundingClientRect();
+    const overlaps=(r:DOMRect)=>r.width>0&&r.height>0&&
+      field.left+p.x<r.right&&field.left+p.x+p.w>r.left&&
+      field.top+p.y<r.bottom&&field.top+p.y+p.h>r.top;
+    if(Array.from(document.querySelectorAll<HTMLElement>(".mission,.meters")).some(h=>!h.hidden&&overlaps(h.getBoundingClientRect()))){el.hidden=true;return;}
     el.hidden=false;
     const transform=`translate(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px)`;
     if(el.style.transform!==transform)el.style.transform=transform;
@@ -561,6 +603,7 @@ export class GameScene extends Phaser.Scene {
     const guide=tutorialGoal(m),route=guide??guidanceGoal(m);
     if($("taskDisplay").dataset.tutorial!==(guide?.stage??""))$("taskDisplay").dataset.tutorial=guide?.stage??"";
     this.placeAdmissionBadge();
+    this.placeDepartureButton();
     this.placeThreatIndicators();
     $("taskDisplay").dataset.attacked=String(!!m.battle?.underAttack);
     let summary = [
@@ -729,7 +772,7 @@ export class GameScene extends Phaser.Scene {
               : "дежурная точка")
       : "";
     let actions = $("actions");
-    const choices = !this.playable() ? [] : availableActions;
+    const choices = !this.playable() ? [] : availableActions.filter(a=>a.key!=="depart");
     const display = choices.map((a) => {
       const c = purchaseSite ? m.orderAt(purchaseSite.id, a.key) : undefined;
       return {
@@ -840,17 +883,20 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const portrait = this.scale.width < this.scale.height;
     if (this.siegeTour.active)this.paintSiegeTour(ms/1000);
-    else if (portrait) {
-      const reveal = !m.fixed && Math.hypot(m.x - SPAWN.x, m.y - SPAWN.y) < 70;
-      const desired = Math.max(
-        this.scale.width / 385,
-        this.scale.height / (reveal ? 535 : 450),
-      );
-      if (Math.abs(cam.zoom - desired) > 0.003)
-        cam.setZoom(Phaser.Math.Linear(cam.zoom, desired, 0.1));
+    else {
+      const reveal = portrait&&!m.fixed && Math.hypot(m.x - SPAWN.x, m.y - SPAWN.y) < 70;
+      if(portrait){
+        const desired = Math.max(
+          this.scale.width / 385,
+          this.scale.height / (reveal ? 535 : 450),
+        );
+        if (Math.abs(cam.zoom - desired) > 0.003)
+          cam.setZoom(Phaser.Math.Linear(cam.zoom, desired, 0.1));
+      }
+      const departure=this.departureFollowOffset();
       cam.setFollowOffset(
-        Phaser.Math.Linear(cam.followOffset.x, reveal ? -40 : 0, 0.12),
-        28,
+        Phaser.Math.Linear(cam.followOffset.x, departure?.x??(reveal?-40:0), 0.12),
+        Phaser.Math.Linear(cam.followOffset.y, departure?.y??28, 0.12),
       );
     }
     this.stationAudio.observe(m,this.audioActive());
@@ -879,12 +925,14 @@ export class GameScene extends Phaser.Scene {
       !this.siegeTour.active&&(this.introOpen||this.halted || m.done || m.lost),
       this.dest,cue,
     );
+    const hire=this.hireFeedback.observe(m);
     if (m.noticeId !== this.lastNotice) {
       this.lastNotice = m.noticeId;
       this.noticeSince = m.age;
       const feedback = feedbackFor(m.notice);
-      if (feedback) {
+      if (feedback&&!this.hireFeedback.active(m.age)) {
         const box = $("feedback");
+        delete box.dataset.hire;box.style.removeProperty("top");
         box.replaceChildren();
         box.setAttribute("aria-label", feedback);
         box.title = feedback;
@@ -915,8 +963,20 @@ export class GameScene extends Phaser.Scene {
       }
       $("toast").textContent = "";
     }
+    if(hire){
+      const box=$("feedback"),icon=document.createElement("i");
+      icon.className="icon "+hire.icon;icon.setAttribute("aria-hidden","true");
+      box.dataset.hire=hire.kind;box.replaceChildren(icon,document.createTextNode(hire.text));
+      box.title=hire.text;box.setAttribute("aria-label",hire.text);box.hidden=false;
+      this.feedbackUntil=this.hireFeedback.until;
+    }
     if (m.age - this.noticeSince > 2.4) $("toast").textContent = "";
-    if (m.age >= this.feedbackUntil) $("feedback").hidden = true;
+    const feedback=$("feedback");
+    if (m.age >= this.feedbackUntil) feedback.hidden = true;
+    if(!feedback.hidden&&feedback.dataset.hire){
+      const meters=document.querySelector(".meters")!.getBoundingClientRect();
+      feedback.style.top=Math.ceil(meters.bottom+6)+"px";
+    }
     this.renderUI();
   }
 }
