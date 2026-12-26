@@ -52,7 +52,7 @@ export const B = {
   mechanicWorkSec: .65,
   unlockTrainGuests: 24,
   maxQueue: 15,
-  waveRestSec: 32,
+  waveRestSec: 64,
   openingAlarmSec: 35,
   boardingSec: 8,
 } as const;
