@@ -15,4 +15,8 @@ with sync_playwright() as p:
  pg.locator('details summary').click();pg.locator('button[data-place=wood]').click();pg.wait_for_timeout(3400)
  print('Entry + navigation:',pg.locator('#readout').inner_text(),pg.locator('#hint').inner_text(),errors)
  assert 'заготовка' in pg.locator('#hint').inner_text() and not errors
- b.close()
+ for i in range(5):
+  pg.keyboard.press('p' if i%2==0 else 'Escape');pg.locator('#modal').wait_for(state='visible',timeout=1600);assert pg.locator('#modal h2').inner_text()=='Пауза'
+  before=pg.locator('#readout').inner_text();pg.wait_for_timeout(200);assert before==pg.locator('#readout').inner_text()
+  pg.keyboard.press('Escape');pg.locator('#modal').wait_for(state='hidden',timeout=1600)
+ print('5 pause/resume cycles passed');b.close()

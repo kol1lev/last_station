@@ -1,0 +1,1 @@
+export const B={width:960,height:540,speed:145,reach:45,actionSec:1.35,firstGuests:5,firstArrivalSec:18,rushArrivalSec:10,rushCold:.60,coalHeat:18,passengerHeat:8,passengerPay:6,capacity:3,crewSpeed:54,unlockTrainGuests:14,maxQueue:15} as const;
