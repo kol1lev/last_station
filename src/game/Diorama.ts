@@ -5,7 +5,7 @@ import { targetFor } from "./guidance";
 import type { Resource } from "./physical";
 import type { Job } from "./crew";
 import { B } from "./balance";
-import { WORLD, POINTS, SPAWN, RESOURCE_POCKETS } from "./layout";
+import { WORLD, POINTS, SPAWN } from "./layout";
 
 const ART = {
   fir: [67, 92, 0x427968],
@@ -22,11 +22,11 @@ const ART = {
   coal: [112, 104, 0x405562],
   wood: [112, 104, 0xb79667],
   scrap: [112, 104, 0x64838b],
-  stove: [112, 104, 0x35575e],
-  "stove-cold": [112, 104, 0x35575e],
-  "stove-base": [112, 104, 0x9c8d78],
-  "stove-frame": [112, 104, 0x928273],
-  hall: [188, 139, 0xa8795b],
+  stove: [132, 126, 0x35575e],
+  "stove-cold": [132, 126, 0x35575e],
+  "stove-base": [132, 126, 0x9c8d78],
+  "stove-frame": [132, 126, 0x928273],
+  hall: [196, 151, 0xa8795b],
   workshop: [164, 128, 0x546d79],
   store: [164, 128, 0x8c7058],
   canteen: [164, 128, 0xcc8a65],
@@ -101,7 +101,6 @@ type BattleView = {
 type SiteView = {
   site: Site;
   image: Phaser.GameObjects.Image;
-  label: Phaser.GameObjects.Text;
 };
 const tex = (name: ArtKey) => "art." + name;
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -232,18 +231,6 @@ export class Diorama {
         .setDepth(site.y - 10)
         .setVisible(false);
       if (isTrain) image.setRotation(0.041);
-      const label = scene.add
-        .text(site.x, site.y + 16, site.name, {
-          fontFamily: "system-ui, sans-serif",
-          fontSize: "11px",
-          fontStyle: "bold",
-          color: "#fbf7e5",
-          backgroundColor: "#274e56ee",
-          padding: { x: 6, y: 2 },
-        })
-        .setOrigin(0.5, 0)
-        .setDepth(1656)
-        .setVisible(false);
       if (source(site.id))
         this.piles.set(site.id, scene.add.graphics().setDepth(site.y - 4));
       this.padLabels.set(
@@ -261,7 +248,7 @@ export class Diorama {
           .setDepth(1636)
           .setVisible(false),
       );
-      this.places.push({ site, image, label });
+      this.places.push({ site, image });
     }
 
     for (let i = 0; i < B.maxQueue + 5; i++) {
@@ -333,7 +320,6 @@ export class Diorama {
       this.queueLabel,
       this.goalTag,
       this.orderTag,
-      ...this.places.map((p) => p.label),
       ...this.padLabels.values(),
     ])
       text.setResolution(2);
@@ -431,28 +417,18 @@ export class Diorama {
         .setVisible(!!battle && (battle.repair > i || !!battle.boarding));
     }
     for (const view of this.places) {
-      const { site, label, image } = view;
+      const { site, image } = view;
       const shown = available.has(site.id);
       // The old lumber and mine delivery racks are replaced by individual living nodes.
       if ((site.id === "wood" || site.id === "coal") && extract.nodes?.length) {
         image.setVisible(false);
-        label.setVisible(false);
         this.piles.get(site.id)?.clear();
-        const district = [
-          site,
-          ...RESOURCE_POCKETS[site.id].map((point) => ({ ...site, ...point })),
-        ].sort(
-          (a, b) =>
-            Math.hypot(m.x - a.x, m.y - a.y) - Math.hypot(m.x - b.x, m.y - b.y),
-        )[0];
-        if (Math.hypot(m.x - district.x, m.y - district.y) < 145) {
-          // Name near the open path edge, not across tree tops.
-          this.nearName(label, m, district, district.x - 39, district.y - 17);
-        }
         continue;
       }
-      // Future districts remain empty until their phase unlocks.
-      image.setVisible(shown).setAlpha(1);
+      // A translucent, unmistakable preview of each future building.
+      // It never changes model collision, interaction or unlock state.
+      const preview = !shown && ["workshop","store","canteen","train","defense","siding","yardCart"].includes(site.id);
+      image.setVisible(shown||preview).setAlpha(shown?1:.29);
       if (shown && site.id !== "stove" && image.texture.key !== tex(site.id)) {
         image
           .setTexture(tex(site.id))
@@ -478,8 +454,7 @@ export class Diorama {
             true,
           );
       }
-      label.setVisible(false);
-      this.fadeBehindKeeper(image, m.x, m.y);
+      if(shown)this.fadeBehindKeeper(image,m.x,m.y);
       const x = site.x,
         y = site.y;
       if (site.id === "stove") {
@@ -494,12 +469,12 @@ export class Diorama {
               : "stove-cold",
         );
         if (image.texture.key !== key)
-          image.setTexture(key).setDisplaySize(112 * 1.06, 104 * 1.06);
+          image.setTexture(key).setDisplaySize(132 * 1.06, 126 * 1.06);
         if (m.fuelled && m.heat > 0) {
           const glow = 0.05 + (m.heat / 100) * 0.13;
           this.floor.fillStyle(0xfcb66e, glow).fillEllipse(x, y - 5, 114, 78);
           this.floor.fillStyle(0xffcd7d, glow).fillEllipse(x, y - 5, 78, 52);
-          this.smoke(x + 4, y - 80, t, 0.65, 5);
+          this.smoke(x+4,y-111,t,.78,6);
         }
       } else if (site.id === "train") {
         const dep = battle?.departure ?? -1;
@@ -507,8 +482,7 @@ export class Diorama {
         image
           .setPosition(x + travel, y - 20 + travel * 0.041)
           .setDepth(y + travel * 0.041);
-        if (dep >= 0) label.setVisible(false);
-        else if (battle) {
+        if (dep < 0 && battle) {
           for (let part = 0; part < 5; part++) {
             const px = x - 18 + part * 9;
             this.detail
@@ -526,28 +500,6 @@ export class Diorama {
         continue;
       }
       this.recipeMarker(m, extract, view);
-      if (!label.visible && Math.hypot(m.x - site.x, m.y - site.y) < 145) {
-        if (site.id === "hall") {
-          // Queue name sits over the hall front, separate from confirmation badge.
-          this.nearName(label, m, site, site.x - 41, site.y - 36);
-        } else if (site.id === "scrap") {
-          this.nearName(
-            label,
-            m,
-            site,
-            site.x,
-            site.y - view.image.displayHeight * 0.8 - 13,
-          );
-        } else {
-          this.nearName(
-            label,
-            m,
-            site,
-            site.x,
-            site.y - view.image.displayHeight * 0.82 - 13,
-          );
-        }
-      }
       const order = m.construction.find((c) => c.site === site.id);
       const isStove = site.id === "stove" && !m.fixed;
       const isObjective = site.id === objective;
@@ -937,29 +889,6 @@ export class Diorama {
     }
   }
 
-  private nearName(
-    label: Phaser.GameObjects.Text,
-    m: Shift,
-    site: Site,
-    x: number,
-    y: number,
-  ) {
-    // Short proximity-only labels; reserve main HUD for the action explanation.
-    if (Math.hypot(m.x - site.x, m.y - site.y) > 150) return;
-    const cam = this.scene.cameras.main,
-      box = cam.worldView,
-      z = Math.max(0.1, cam.zoom);
-    if (box.width > 0 && !box.contains(site.x, site.y)) return;
-    if (label.text !== site.name) label.setText(site.name);
-    const w = label.width;
-    const sx =
-      box.width > w + 16 / z
-        ? clamp(x, box.left + w / 2 + 6 / z, box.right - w / 2 - 6 / z)
-        : x;
-    const sy = box.height > 0 ? Math.max(y, box.top + 68 / z) : y;
-    label.setPosition(sx, sy).setVisible(true);
-  }
-
   private recipeMarker(m: Shift, v: Extract, view: SiteView) {
     const site = view.site;
     if (!v.recipeAt) return;
@@ -978,26 +907,25 @@ export class Diorama {
     // the visible safe area when its foundation is on screen, never pull an
     // off-screen structure's card into another district.
     const repair = site.id === "stove" && !m.fixed;
-    const locked = !view.image.visible;
+    const locked = !m.visible().some(q=>q.id===site.id);
     if (locked && Math.hypot(m.x - site.x, m.y - site.y) > 170) return;
     const list = entries.filter(
       (e) => e.icon !== "repair" || entries.length === 1,
     );
     let anchorX = site.x;
     const stoveHeight = m.fixed
-      ? 116
+      ? 140
       : m.stoveBuild.wood + m.stoveBuild.scrap > 0
-        ? 105
-        : 77;
+        ? 122
+        : 108;
     let anchorY = locked
-      ? site.y - 22
+      ? view.image.y - view.image.displayHeight*.63 - 8
       : site.id === "stove"
         ? site.y - stoveHeight
         : view.image.y - view.image.displayHeight * 0.91 - 16;
     const widths = list.map((e) =>
       Math.max(34, 25 + String(e.current + "/" + e.needed).length * 6.2),
     );
-    const nearby = Math.hypot(m.x - site.x, m.y - site.y) < 150;
     const width =
       widths.reduce((a, b) => a + b, 0) + 10 + (repair || locked ? 18 : 0);
     const h = 25,
@@ -1017,7 +945,7 @@ export class Diorama {
           viewBox.left + width * 0.5 + margin,
           viewBox.right - width * 0.5 - margin,
         );
-      const top = viewBox.top + 66 / zoom + h * 0.5 + (nearby ? 16 : 0),
+      const top = viewBox.top + 66 / zoom + h * 0.5,
         bottom = viewBox.bottom - 27 / zoom - h * 0.5;
       if (top < bottom) anchorY = clamp(anchorY, top, bottom);
     }
@@ -1027,9 +955,6 @@ export class Diorama {
       anchorX + width * 0.5 - 8,
     );
     const left = anchorX - width * 0.5;
-    if (nearby) {
-      this.nearName(view.label, m, site, anchorX, anchorY - h / 2 - 16);
-    }
     const muted = list.every((e) => e.current >= e.needed),
       c = muted ? 0x418365 : 0x527d7b;
     g.fillStyle(0x365c65, 0.22).fillRoundedRect(
@@ -1476,9 +1401,7 @@ export class Diorama {
         const count = order
           ? order.progress + "/" + order.total
           : (price ?? "");
-        const shortName =
-          p.key === "axe" ? "Топоры" : p.key === "pick" ? "Кирки" : "";
-        const msg = (close && shortName ? shortName + " · " : "") + count;
+        const msg = count;
         if (tag.text !== msg) tag.setText(msg);
       }
     }

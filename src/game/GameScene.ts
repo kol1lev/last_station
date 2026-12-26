@@ -1,5 +1,4 @@
 import {
-  nearInfo,
   hitInfo,
   nextStep,
   infoFor,
@@ -57,8 +56,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (m.age >= this.focusUntil) this.focusInfo = undefined;
-    const near = nearInfo(m);
-    const chosen = this.focusInfo ?? (near ? { site: near } : undefined);
+    const chosen = this.focusInfo;
     if (!chosen) {
       card.hidden = true;
       this.infoSignature = "";
@@ -133,15 +131,16 @@ export class GameScene extends Phaser.Scene {
       (x, y, touch) => {
         const w = this.cameras.main.getWorldPoint(x, y),
           id = hitInfo(this.shift, w.x, w.y);
-        if (id) this.showInfo({ site: id });
+        const pad = this.shift.pads.find(
+          (p) => Math.hypot(p.x - w.x, p.y - w.y) < p.radius + 6,
+        );
+        if (pad) this.showInfo({ site: pad.site, action: pad.key });
+        else if (id) this.showInfo({ site: id });
         else {
           this.focusInfo = undefined;
           this.renderInfo();
         }
         if (touch) return;
-        const pad = this.shift.pads.find(
-          (p) => Math.hypot(p.x - w.x, p.y - w.y) < p.radius + 6,
-        );
         if (pad) {
           this.dest = { x: pad.x, y: pad.y };
           return;
@@ -175,6 +174,11 @@ export class GameScene extends Phaser.Scene {
           }
         };
       });
+    $("closeInfo").onclick = () => {
+      this.focusInfo = undefined;
+      this.infoSignature = "";
+      this.renderInfo();
+    };
     $("app").dataset.input = matchMedia("(pointer:coarse)").matches
       ? "touch"
       : "mouse";
@@ -350,13 +354,15 @@ export class GameScene extends Phaser.Scene {
     }
 
     let tgt = targetFor(m);
-    $("route").textContent = "К цели";
+    $("route").textContent = "";
     $("route").title = "Маршрут: " + stopLabel(tgt);
     $("route").setAttribute("aria-label", $("route").title);
     ($("route") as HTMLButtonElement).disabled =
       this.halted || m.done || m.lost;
     $("route").onclick = () => {
       if (this.halted || m.lost || m.done) return;
+      this.focusInfo = undefined;
+      this.renderInfo();
       let s = m.visible().find((p) => p.id === targetFor(m));
       if (s) this.dest = { x: s.x, y: s.y };
     };
@@ -374,6 +380,8 @@ export class GameScene extends Phaser.Scene {
         b.textContent = place.name;
         b.onclick = () => {
           if (this.halted || this.shift.lost || this.shift.done) return;
+          this.focusInfo = undefined;
+          this.renderInfo();
           this.dest = { x: place.x, y: place.y };
           ($("plan") as HTMLDetailsElement).open = false;
         };
@@ -443,7 +451,6 @@ export class GameScene extends Phaser.Scene {
         b.onclick = () => {
           if (this.halted || this.shift.lost || this.shift.done) return;
           this.shift.purchase(a.key);
-          if (site) this.showInfo({ site: site.id, action: a.key });
           this.renderUI();
         };
         actions.append(b);
@@ -534,9 +541,34 @@ export class GameScene extends Phaser.Scene {
       this.noticeSince = m.age;
       const feedback = feedbackFor(m.notice);
       if (feedback) {
-        $("feedback").textContent = feedback;
-        $("feedback").hidden = false;
-        this.feedbackUntil = m.age + 2.6;
+        const box = $("feedback");
+        box.replaceChildren();
+        box.setAttribute("aria-label", feedback);
+        box.title = feedback;
+        let icon = "check",
+          value = "";
+        if (feedback.includes("+6 монет")) {
+          icon = "coin";
+          value = "+6";
+        } else if (feedback.includes("Тепло +18")) {
+          icon = "fire";
+          value = "+18";
+        } else if (feedback.startsWith("Топоры")) {
+          icon = "axe";
+          value = "+1";
+        } else if (feedback.startsWith("Кирки")) {
+          icon = "pick";
+          value = "+1";
+        } else if (feedback.includes("Материал принят")) {
+          icon = "repair";
+          value = feedback.split("·")[1]?.trim() ?? "";
+        }
+        let i = document.createElement("i");
+        i.className = "icon " + icon;
+        box.append(i);
+        if (value) box.append(document.createTextNode(value));
+        box.hidden = false;
+        this.feedbackUntil = m.age + 1.8;
       }
       $("toast").textContent = "";
     }

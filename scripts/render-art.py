@@ -58,56 +58,196 @@ def bench(m,x,y,z,w=1.4):
  m.box(x,y-.25,z+.47,w,.1,.45,'#bb8050')
 def lamp(m,x,y,z=0,sz=1):
  m.cyl(x,y,z,.13*sz,.89*sz,dark,8);m.cyl(x,y,z+.89*sz,.24*sz,.37*sz,gold,8);m.cyl(x,y,z+1.26*sz,.28*sz,.15*sz,blue,8,r2=0)
-def stove(on):
- m=Mesh();pad(m,3.6,3.1);m.box(0,0,.38,2.7,1.89,.33,'#726167');m.box(-.16,-.1,.71,2.05,1.55,1.45,'#a37662' if on else '#597583')
- if on:
-  m.box(-.2,.7,.9,1.47,.16,.89,'#383d44');m.box(-.2,.84,1.02,1.18,.10,.62,'#ff8d28');m.box(-.18,.91,1.02,.64,.04,.39,'#ffdc74')
-  for x in [-.65,-.33,0,.33]:m.box(x,.98,1.00,.07,.09,.72,'#5b413d')
- m.cyl(-.16,-.09,2.15,1.02,.16,blue,12);m.cyl(-.16,-.09,2.30,.88,.45,'#c07f56' if on else '#77919a',12,r2=.64)
- m.cyl(-.2,-.16,2.74,.32,1.22,blue,10)
- for z in [2.85,3.45,3.9]:m.cyl(-.20,-.16,z,.39,.12,'#9ab1b5',10)
- m.cyl(-.20,-.16,4.02,.25,.02,ink,10)
- for x in [.85,1.2]:
-  m.cyl(x,-.45,.5,.18,1.59,'#c68c62',8);m.cyl(x,-.45,2.05,.23,.13,iron,8)
- if not on:
-  m.box(-.2,.78,.95,1.43,.14,.92,'#2c4c61')
-  for dx in [-.5,0,.5]:m.box(dx,.88,1.02,.1,.06,.7,iron)
-  m.box(.27,.47,2.32,.82,.5,.13,snow)
- m.svg('stove' if on else 'stove-cold',112,104)
-def hall():
- m=Mesh();pad(m,7.3,4.8)
- # Warm wood floor of a cutaway chalet, two walls and open waiting area
- for i in range(11):m.box(-3.14+i*.63,.03,.39,.59,4.30,.09,'#d4a474' if i%3 else '#dfb482')
- m.box(0,-1.99,.48,6.67,.27,1.99,'#d4a467');m.box(-3.18,-.03,.48,.28,4.05,1.7,'#bd8756')
- for x in [-2.5,-.85,.84,2.44]:window(m,x,-1.80,.91,1.29,1.12)
- for x in [-3.2,-1.69,.1,1.7,3.20]:m.box(x,-1.76,.5,.13,.20,2.1,'#875d48')
- m.box(-3.16,0,2.18,.46,4.25,.2,'#3e6b78');m.box(-3.17,0,2.38,.50,4.36,.1,snow)
- m.blockroof(0,-1.99,2.50,7.15,1.34,.65,blue);m.blockroof(0,-2.02,2.65,7.14,1.20,.57,snow)
- # clock tower (beside, not covering the interior)
- m.box(-2.67,-1.65,2.5,.95,.85,.82,'#cb8450');m.blockroof(-2.67,-1.65,3.30,1.28,1.26,.57,'#365d74')
- m.blockroof(-2.67,-1.65,3.40,1.31,1.27,.51,snow);m.ball(-2.67,-1.19,2.96,.31,.07,.31,'#fff0bb');m.box(-2.67,-1.09,2.93,.035,.04,.21,ink);m.box(-2.57,-1.09,2.93,.19,.04,.04,ink)
- for x in [-1.14,.74]:
-  bench(m,x,.0,.50,1.55);bench(m,x,1.27,.50,1.55)
- m.box(2.32,-1.1,.51,1.30,.74,.81,'#487582');m.box(2.32,-1.1,1.32,1.43,.82,.15,'#f0c795')
- for x in [-3.37,3.35]:
-  m.box(x,1.94,.48,.20,.20,1.23,blue);lamp(m,x,1.94,1.71,.62)
- m.svg('hall',188,139)
-def shed(name,c,style):
- m=Mesh();pad(m,4.85,3.51);m.box(0,-.15,.38,4.18,2.81,1.95,c)
- for x in [-1.95,0,1.96]:m.box(x,1.30,.40,.16,.15,1.95,'#6e675e')
- if style==0:
-  window(m,-1.03,1.34,.81,1.35,.94);m.box(.86,1.35,.39,.98,.15,1.6,ink);m.box(.87,1.46,.39,.70,.1,1.36,'#c79771')
- elif style==1:
-  m.box(0,1.32,.4,2.85,.2,1.60,'#65594d')
-  for i in range(3):m.box(-.91+i*.90,1.57,.4,.8,.7,.72,'#d4a46d')
-  m.box(.5,1.58,1.12,.82,.73,.65,'#bd8855')
+def boiler(stage):
+ # 0 frozen damage, 1 braced repair, 2 repaired cold, 3 lit. All four share
+ # a single physical footprint and extents; the boiler body never disappears.
+ m=Mesh();pad(m,3.7,3.1)
+ m.box(0,0,.38,3.05,2.17,.23,'#7c6561')
+ for y in [-.8,.8]:m.box(0,y,.62,2.79,.21,.14,'#957c74')
+ for x in [-1.15,1.15]:m.box(x,0,.55,.23,1.86,.24,'#694f4b')
+ brick=('#688895','#9b7764','#a66e54','#b27957')[stage]
+ m.box(-.15,-.10,.77,2.50,1.87,1.57,brick)
+ # Brass bands and masonry seams, with recognizable dark furnace mouth.
+ for z in [.84,1.31,1.92,2.27]:
+  m.box(-.16,.85,z,2.45,.055,.052,'#4a626a' if stage==0 else '#785747')
+ for x in [-1.16,1.02]:m.box(x,.91,.88,.14,.14,1.35,'#506a74' if stage==0 else '#715245')
+ m.box(-.17,.88,.97,1.67,.17,1.18,'#354b57')
+ m.box(-.17,1.00,1.08,1.38,.065,.94,'#182f3b')
+ m.box(-.17,1.04,2.01,1.63,.11,.11,'#a8b7b4' if stage<2 else '#bca27d')
+ m.box(-.17,1.05,1.02,1.61,.18,.12,'#8a9692')
+ if stage==3:
+  m.box(-.17,1.04,1.14,1.31,.05,.83,'#c34a24')
+  for dx,h in [(-.49,.39),(-.23,.69),(.01,.49),(.24,.81),(.46,.33)]:
+   m.face([(-.17+dx-.13,1.11,1.16),(-.17+dx+.18,1.11,1.16),(-.17+dx+.05,1.11,1.16+h)],'#ffb547')
+   m.face([(-.17+dx-.07,1.12,1.16),(-.17+dx+.09,1.12,1.16),(-.17+dx+.02,1.12,1.16+h*.64)],'#fff1a1')
+ for x in [-.69,-.37,-.04,.28,.59]:
+  m.box(x,1.14,1.11,.085,.08,.91,'#57696c' if stage==0 else '#57423a')
+ m.box(.69,1.15,1.44,.22,.11,.10,'#d4b27d')
+ # Pressure gauge, cast lid, silver flange and chimney.
+ m.cyl(-.15,-.12,2.34,1.05,.18,'#4d6979',12)
+ m.cyl(-.15,-.12,2.52,.95,.42,brick,12,r2=.61)
+ m.cyl(-.2,-.14,2.94,.36,.15,'#93aaba',10)
+ if stage<2:
+  height=.21 if stage==0 else .72
+  m.cyl(-.2,-.14,3.09,.33,height,'#64818b',10)
+  m.cyl(-.2,-.14,3.09+height,.27,.035,'#233e50',10)
  else:
-  for x in [-1.1,1.0]:window(m,x,1.33,.9,1.33,1.22)
-  m.box(0,1.68,1.0,3.8,.83,.2,'#b67e4d')
- roof='#547b8f' if style!=2 else '#b85e49';m.blockroof(0,-.15,2.39,4.8,3.45,1.0,roof)
- m.blockroof(-.03,-.25,2.58,4.7,3.20,.89,snow)
- m.box(1.18,-.65,2.9,.45,.46,1.22,'#a86650');m.box(1.18,-.65,4.10,.57,.57,.14,blue)
- m.svg(name,164,128)
+  m.cyl(-.2,-.14,3.09,.33,1.24,'#507080',10)
+  for z in [3.16,3.69,4.24]: m.cyl(-.20,-.14,z,.40,.13,'#99b6b7',10)
+  m.cyl(-.20,-.14,4.35,.31,.035,'#233a4a',10)
+ # Side controls and vertical pressure pipes.
+ for x in [1.09,1.41]:
+  m.cyl(x,-.44,.72,.145,1.75,'#68949e' if stage==0 else '#b37d61',8)
+  m.cyl(x,-.44,2.42,.19,.12,'#a6babe',8)
+ m.ball(.91,.88,2.53,.33,.105,.33,'#f7e1a2')
+ m.box(.92,1.005,2.43,.065,.04,.19,'#334b58')
+ m.box(.96,1.018,2.52,.12,.04,.045,'#334b58')
+ if stage==0:
+  # Cracked icy enamel and detached tubular flue beside the wreckage.
+  for a,b,c in [((-.95,1.15,2.16),(-.77,1.15,1.77),(-1.05,1.15,1.46)),((.89,1.13,1.96),(.59,1.13,1.67),(.93,1.13,1.32))]:
+   m.face([a,b,c,(c[0]+.055,c[1],c[2]+.10),(b[0]+.055,b[1],b[2]),(a[0]+.045,a[1],a[2])],'#263f51')
+  for x,y,z,w,d,h in [(-.93,.72,2.31,.72,.43,.12),(.48,-.83,2.35,.83,.37,.13),(-1.12,.96,.77,.57,.36,.12)]:
+   m.box(x,y,z,w,d,h,'#d7f2f6')
+  for x0,x1,y,z,r in [(.42,1.70,.97,.76,.25)]:
+   n=10
+   def ring(x):return [(x,y+r*cos(2*pi*i/n),z+r*sin(2*pi*i/n)) for i in range(n)]
+   a=ring(x0);b=ring(x1)
+   for i in range(n):
+    k=(i+1)%n
+    if cos(2*pi*(i+.5)/n)*.62+sin(2*pi*(i+.5)/n)*.47>-.05:m.face([a[i],b[i],b[k],a[k]],'#6c8997',.85+.15*sin(2*pi*i/n))
+   m.face(b,'#405c70');m.face([(x1+.01,y+.74*r*cos(2*pi*i/n),z+.74*r*sin(2*pi*i/n)) for i in range(n)],'#243d4e')
+  m.box(-1.22,-.82,.64,.46,.41,.12,'#d1e8eb')
+ elif stage==1:
+  # Actual wooden bracing and a repaired half flue.
+  for x in [-1.28,1.18]:m.box(x,.89,.66,.21,.20,1.84,teak)
+  m.box(-.15,.92,2.08,2.75,.18,.22,'#d4a161')
+  for j in range(2):m.box(.72,.90+j*.21,.66,.95,.15,.18,'#ba8453')
+  m.box(-1.0,-.67,2.32,.62,.33,.12,'#afdae0')
+ # Stable projected extents make wood/metal repair visually continuous.
+ m.faces.append((0,[(-3.0,-5.02)],'#000'));m.faces.append((0,[(3.0,1.72)],'#000'))
+ m.svg(['stove-base','stove-frame','stove-cold','stove'][stage],132,126)
+def hall():
+ m=Mesh();pad(m,7.65,5.05)
+ # Front sheltered passenger platform and a full station back building.
+ for i in range(12):m.box(-3.43+i*.625,.15,.39,.60,4.56,.09,'#cc9b66' if i%3 else '#dfb480')
+ m.box(0,-1.24,.49,7.10,1.80,2.53,'#d7a266')
+ m.box(0,-.32,.52,7.11,.10,.22,'#a87b55')
+ for x in [-3.34,-1.80,1.80,3.34]:m.box(x,-.24,.57,.17,.13,2.4,'#845f4a')
+ for x in [-2.48,2.48]:window(m,x,-.21,1.07,1.39,1.10)
+ # Broad unmistakable double entrance and glass fanlight.
+ m.box(0,-.23,.50,1.79,.18,2.08,'#3a5c69')
+ m.box(0,-.107,.57,1.45,.08,1.72,'#cda166')
+ for x in [-.37,.37]:
+  m.box(x,-.028,1.25,.57,.07,.76,'#6d9ca5')
+  m.box(x,.03,1.30,.05,.035,.65,'#d9efe8')
+  m.box(x,.08,.93,.09,.045,.09,'#f2cc86')
+ m.box(0,.04,.58,.055,.08,1.65,'#6d5748')
+ m.box(0,-.05,2.38,1.86,.13,.22,'#f0d196')
+ # Gabled snowy roof prominent beyond the entrance.
+ m.blockroof(0,-1.20,3.04,7.53,2.52,1.02,'#376979')
+ m.blockroof(0,-1.25,3.17,7.38,2.27,.95,'#e3f4ef')
+ m.box(0,.08,3.00,7.46,.30,.20,'#315f75')
+ # Centre clock tower with oversized golden dial, visible even at small scale.
+ m.box(0,-.71,3.15,1.68,1.36,1.53,'#c18053')
+ m.blockroof(0,-.70,4.68,1.98,1.68,.62,'#386b7d')
+ m.blockroof(0,-.70,4.79,1.90,1.60,.54,snow)
+ m.ball(0,.006,3.91,.64,.095,.64,'#29495a')
+ m.ball(0,.08,3.91,.57,.105,.57,'#ffdb82')
+ for i in range(12):
+  th=2*pi*i/12;x=.43*sin(th);z=3.91+.43*cos(th)
+  m.box(x,.21,z,.060,.035,.065,'#775444')
+ m.box(0,.225,3.91,.07,.045,.36,ink);m.box(.16,.238,3.88,.34,.045,.06,ink)
+ # Two rows of seats and canopy legs remain open to reveal passenger function.
+ for x in [-2.0,1.9]:bench(m,x,1.05,.51,1.73)
+ for x in [-2.0,1.9]:bench(m,x,1.96,.51,1.67)
+ for x in [-3.49,3.49]:
+  m.box(x,2.17,.48,.23,.23,1.78,blue);lamp(m,x,2.17,2.20,.57)
+ m.box(-3.15,-.05,.50,.95,.73,.93,'#614f43');m.box(-3.15,-.05,1.43,1.10,.83,.16,'#f0bc7c')
+ m.svg('hall',196,151)
+def workshop():
+ m=Mesh();pad(m,5.1,3.8)
+ m.box(0,-1.15,.45,4.53,.27,2.40,'#77979d')
+ m.box(-2.15,-.19,.45,.25,2.00,2.40,'#66808b')
+ m.box(0,-1.16,2.88,4.70,1.4,.24,'#426e83');m.blockroof(0,-1.35,3.12,4.9,1.70,.73,'#487c93');m.blockroof(0,-1.35,3.23,4.8,1.54,.63,snow)
+ # Open-front workbench, vice, pegboard tools, satchel, metal worktable.
+ m.box(0,-.49,.53,4.08,.74,.33,'#bd8756')
+ for x in [-1.62,1.62]:m.box(x,-.41,.45,.22,.20,.94,'#5b6d74')
+ m.box(0,-.44,1.25,4.15,.95,.18,'#eba86a')
+ m.box(-1.4,-.40,1.39,.60,.44,.35,'#376d8c');m.box(-1.4,-.26,1.73,.78,.31,.11,'#9bbdc4');m.box(-1.4,-.10,1.65,.09,.19,.10,'#eaad63')
+ m.box(.15,-.98,1.53,2.7,.095,1.10,'#425e70')
+ for x in [-.85,-.27,.31,.89]:m.box(x,-.88,1.66,.09,.08,.67,'#c1ad8c')
+ # Large, real hammer and wrench shapes hang on the wall.
+ m.box(-.86,-.79,2.18,.48,.11,.18,'#b0c9c9');m.box(-.86,-.79,1.74,.10,.11,.50,'#d5a062')
+ m.box(.27,-.79,1.74,.12,.10,.59,'#c9e1e1')
+ m.box(.27,-.79,2.31,.46,.10,.18,'#c9e1e1')
+ m.box(.27,-.66,2.31,.19,.035,.17,'#425e70')
+ for x in [.84,1.12,1.40]:
+  m.box(x,.13,1.45,.09,.57,.085,'#bcc8c6')
+ m.box(1.69,.78,.46,.73,.56,.73,'#bb824d');m.box(1.69,.78,1.19,.78,.61,.11,'#e7b67e')
+ # Bright awning and distinctive workshop blue post.
+ for x in [-2.28,2.28]:m.box(x,1.34,.48,.20,.21,2.18,'#406b81')
+ m.box(0,1.30,2.68,4.85,.28,.22,'#7097aa')
+ m.svg('workshop',164,128)
+def storehouse():
+ m=Mesh();pad(m,5.40,3.82)
+ m.box(0,-1.16,.45,4.76,.30,2.40,'#ab845b')
+ m.box(-2.22,-.28,.45,.29,1.86,2.40,'#8a7056')
+ m.blockroof(0,-1.07,2.92,5.16,1.88,.71,'#6a7064');m.blockroof(0,-1.11,3.04,5.08,1.72,.63,snow)
+ # Warehouse bays stocked with visually different materials.
+ for x in [-2.18,-.72,.72,2.18]:
+  m.box(x,-.77,.46,.15,.18,2.38,'#795a46')
+ for z in [.52,1.36,2.22]:m.box(0,-.63,z,4.45,1.03,.17,'#b98e61')
+ for j in range(4):m.box(-1.46,-.48,.69+j*.13,1.19,.63,.11,'#d5a064')
+ for j in range(2):m.box(-1.46,-.40,1.56+j*.11,1.17,.58,.095,'#9cc0c7')
+ for j in range(4):
+  for k in range(2):m.ball(-.35+j*.23,-.58+k*.28,.83,.15,.16,.16,'#344d61')
+ m.box(-.02,-.28,.69,1.13,.70,.37,'#62717b')
+ for x in [.97,1.65]:m.box(x,-.40,.69,.59,.70,.77,'#c79565');m.box(x,-.40,1.46,.63,.74,.095,'#d9b079')
+ for x in [.96,1.65]:m.box(x,-.40,1.57,.52,.62,.54,'#786654')
+ # Pallet stacks of beams at the visible front.
+ for j in range(3):
+  for y in [.53,.80,1.07]:m.box(-1.34,y,.55+j*.16,1.41,.22,.14,'#db9f59')
+ for j in range(3):m.box(.43,.93,.58+j*.13,1.15,.62,.10,'#8fb7c4')
+ for x in [-2.4,2.4]:m.box(x,1.42,.47,.22,.23,2.25,'#9a7652')
+ m.box(0,1.42,2.74,4.99,.29,.19,'#bd986c')
+ m.svg('store',164,128)
+def canteen():
+ m=Mesh();pad(m,5.40,3.95)
+ m.box(0,-1.20,.45,4.84,.27,2.28,'#e0a16b')
+ m.blockroof(0,-1.12,2.80,5.17,1.93,.75,'#bc6248');m.blockroof(0,-1.15,2.90,5.05,1.74,.66,snow)
+ # Visible service counter and oversized cooking vessel.
+ m.box(-1.21,-.37,.46,2.15,.92,.81,'#9e6549');m.box(-1.21,-.37,1.27,2.29,1.02,.17,'#f0c18a')
+ m.cyl(-1.25,-.42,1.44,.64,.52,'#526c78',12);m.cyl(-1.25,-.42,1.97,.67,.10,'#91b5b9',12)
+ m.cyl(-1.25,-.42,2.07,.18,.10,'#354d5b',8)
+ for x in [-1.98,-.52]:m.box(x,-.42,1.66,.21,.15,.13,'#4b6870')
+ # Warm orange stove chimney beside the kitchen.
+ m.box(.42,-.63,.47,.72,.65,.98,'#a15f48');m.box(.42,-.26,.62,.54,.085,.61,'#623d31');m.box(.42,-.17,.71,.39,.046,.36,'#ffbc5e')
+ m.cyl(.42,-.63,1.47,.15,1.17,'#596d73',8)
+ # Dining tables with distinct plates, eating benches and bowls.
+ for x,y in [(.83,.99),(1.89,.33)]:
+  m.cyl(x,y,.46,.10,.56,'#7f5741',8);m.cyl(x,y,1.03,.54,.14,'#cb9158',12)
+  m.cyl(x-.15,y-.10,1.18,.18,.035,'#f3e6b6',10);m.cyl(x+.14,y+.10,1.18,.14,.065,'#f7eac7',10)
+  m.cyl(x-.15,y-.10,1.23,.10,.065,'#de9b51',8)
+  bench(m,x,y+.68,.46,.93)
+ for x in [-2.36,2.36]:m.box(x,1.55,.46,.20,.22,2.04,'#a95e47')
+ # Striped canopy fascia is readable from all distances.
+ for j in range(10):m.box(-2.22+j*.49,1.54,2.54,.48,.33,.32,'#c35f44' if j%2 else '#f7e3ad')
+ m.svg('canteen',164,128)
+def defense():
+ m=Mesh();pad(m,5.0,3.9)
+ for x in [-2.0,2.0]:
+  m.box(x,-1.02,.45,.90,.96,2.50,'#648698')
+  for dx in [-.36,.32]:m.box(x+dx,-.98,2.97,.29,.94,.35,'#a8d0d1')
+  m.box(x,-.60,2.76,1.09,.21,.16,'#a5c4c6')
+ for x in [-1.29,-.99,.99,1.29]:m.box(x,-.77,.46,.28,.42,1.77,'#9c7756')
+ m.box(0,-.31,.45,1.79,.25,1.48,'#4e6676')
+ for j in range(6):m.box(-.70+j*.28,-.15,.46,.24,.12,1.45,'#876c52')
+ m.box(0,-.06,1.41,1.87,.15,.17,'#78939c');m.box(0,-.06,.83,1.87,.15,.12,'#78939c')
+ for x in [-1.27,1.27]:
+  m.face([(x-.38,.1,1.60),(x+.38,.1,1.60),(x+.35,.1,.99),(x,.1,.70),(x-.35,.1,.99)],'#c2d8dd')
+  m.face([(x-.26,.12,1.50),(x+.26,.12,1.50),(x+.23,.12,1.02),(x,.12,.83),(x-.23,.12,1.02)],'#467b9a')
+  m.box(x,.15,1.00,.075,.054,.44,'#d6eddf');m.box(x,.15,1.20,.38,.06,.075,'#d6eddf')
+ m.svg('defense',164,128)
 def person(name,coat,cap,scarf):
  m=Mesh()
  for x in [-.22,.22]:m.ball(x,.09,.22,.21,.30,.19,'#304e60');m.cyl(x,0,.3,.155,.47,blue,8)
@@ -141,7 +281,8 @@ def resources():
      for i in range(4-layer):
       m.ball(-1.08+i*.72+layer*.25,-.59+j*.61+layer*.2,.85+layer*.42,.45,.41,.4,['#314b60','#456277','#385367'][(i+j)%3])
   m.svg(n,112,104)
-stove(True);stove(False);hall();shed('workshop','#b18a6b',0);shed('store','#b99c72',1);shed('canteen','#efa665',2);person('keeper','#ed7133','#274e65','#ffe095');person('guest','#758fb3','#8e607a','#ffe1a7');person('helper','#429991','#d48a43','#ffce84');resources()
+for stage in range(4):boiler(stage)
+hall();workshop();storehouse();canteen();defense();person('keeper','#ed7133','#274e65','#ffe095');person('guest','#758fb3','#8e607a','#ffe1a7');person('helper','#429991','#d48a43','#ffce84');resources()
 def terrain():
  rng=random.Random(912);a=[]
  def path(d,c,extra=''):a.append(f'<path d="{d}" fill="{c}" {extra}/>')
@@ -278,18 +419,6 @@ def terrain():
  for x,y in [(308,605),(550,902),(803,1017),(1440,947),(1587,831),(1616,595),(1387,386),(541,337)]:sign(x,y)
  (DIR/'yard.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">'+''.join(a)+'</svg>')
 terrain()
-for level,n in [(0,'stove-base'),(1,'stove-frame')]:
- m=Mesh();pad(m,3.6,3.1);m.box(0,0,.4,2.2,1.75,.32,'#786e67')
- for i in range(3):m.box(-.66+i*.62,-.59,.72,.55,.38,.32,'#b88365')
- for y in [-.86,.86]:
-  for x in [-1.2,1.2]:m.box(x,y,.38,.14,.16,.70+level*.50,'#7894a2')
- if level:
-  m.box(-.18,-.08,.70,1.82,1.42,1.2,'#a97c67');m.box(-.18,.69,.93,1.10,.13,.76,'#354f5f');m.cyl(-.2,-.14,1.9,.57,.34,blue,10);m.cyl(-.2,-.14,2.22,.29,.43,iron,10)
- else:
-  for i in range(2):m.box(.52,.28+i*.2,.72,1.05,.17,.13,teak)
- # All stages share the same scale: the chimney position is a transparent extent, not scaled-to-fit scaffolding.
- m.faces.append((0,[(0,-3.87)],'#000'))
- m.svg(n,112,104)
 def rack(n):
  m=Mesh();pad(m,3.8,2.9)
  for j in range(6):m.box(-1.48+j*.60,.05,.40,.55,2.48,.13,'#c19768')
@@ -302,7 +431,21 @@ def rack(n):
   m.box(-.76,-1.04,1.15,1.6,.62,.35,blue);m.box(-.76,-1.05,1.51,2,.78,.39,'#548793');m.box(-.76,-1.06,1.89,2.17,.87,.12,'#bad4cf')
   m.box(-.76,-.64,1.19,.61,.11,.39,'#293e4e')
  else:
-  m.box(0,-.94,1.72,3.23,.25,.18,'#da945b');m.box(.72,-.9,1.24,.07,.06,.49,'#4c6a77');m.box(.45,-.91,1.14,.59,.10,.10,iron)
+  # Tubes, sheet offcuts, steel I-beams and coiled cable beside the rack.
+  m.box(0,-.80,.63,3.23,.32,.17,'#708e9c')
+  for x in [-1.10,.52]:
+   m.box(x,-.68,.80,.95,.39,.11,'#b4cbd0')
+   m.box(x,-.67,.91,.10,.37,.44,'#617f91')
+   m.box(x,-.67,1.35,.96,.39,.12,'#a0bfca')
+  for x in [-1.16,-.52,.10]:
+   m.cyl(x,-.89,.70,.25,.74,'#77919f',12)
+   m.cyl(x,-.89,1.45,.19,.03,'#2f5267',12)
+  for j in range(3):
+   m.box(.93,-.54,.71+j*.11,.95,.83,.07,'#a1bdc6')
+  m.cyl(1.12,-.95,1.06,.51,.38,'#8faeb6',15)
+  for j in range(4):m.cyl(1.12,-.95,1.08+j*.087,.53,.052,'#667f8c',15)
+  m.cyl(1.12,-.95,1.46,.36,.035,'#2f4d5d',15)
+  m.box(-.4,-1.16,1.33,1.68,.16,.18,'#b7c9c6')
  m.svg(n,112,104)
 for n in ['coal','wood','scrap']:rack(n)
 # Non-interactive landmarks give the station scale and break long runs of blank snow.

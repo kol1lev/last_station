@@ -59,13 +59,13 @@ mode=os.getenv('MODE','desktop')
 with sync_playwright()as p:
  b=p.chromium.launch(executable_path=os.getenv('STATION_CHROMIUM'),args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
  if mode=='desktop':
-  pg=init(b,1280,800);dims(pg,1280,800);pic(pg,'desktop-start');readstep(pg)
+  pg=init(b,1280,800);dims(pg,1280,800);assert not pg.locator('#siteInfo').is_visible();pic(pg,'desktop-start');readstep(pg)
   note('initial hud',check_dom(pg));s0=nextsave(pg);snap('initial',s0)
   for k in ['wood','scrap','coal']:open_resource(pg,k);pic(pg,'desktop-resource-'+k)
   # Actual route button guides novice, no knowledge of coordinates.
   route(pg,'лес');waitbag(pg,'wood',2);readstep(pg);pic(pg,'desktop-wood-secured');s=state_when(pg,'s.bag.wood>=2');snap('wood gathered',s)
   route(pg,'печь');pg.wait_for_function("()=>document.querySelector('#nextStep').dataset.target==='scrap'",timeout=18000)
-  t=state_when(pg,'s.stoveBuild.wood===2');snap('wood delivered',t);assert t['stoveBuild']['wood']==2 and t['bag']['wood']<s['bag']['wood'];pic(pg,'desktop-wood-delivered')
+  t=state_when(pg,'s.stoveBuild.wood===2');snap('wood delivered',t);assert t['stoveBuild']['wood']==2 and t['bag']['wood']<s['bag']['wood'];pic(pg,'desktop-wood-delivered');assert not pg.locator('#siteInfo').is_visible()
   pg.reload();pg.wait_for_selector('#nextStep');u=nextsave(pg,t);assert u['stoveBuild']['wood']==2;readstep(pg);pic(pg,'desktop-reload');
   route(pg,'металл');waitbag(pg,'scrap',1);readstep(pg);pic(pg,'desktop-metal-secured')
   route(pg,'печь');pg.wait_for_function("()=>document.querySelector('#nextStep').dataset.target==='coal'",timeout=18000)
@@ -77,11 +77,11 @@ with sync_playwright()as p:
   pg.keyboard.press('Escape');pg.wait_for_selector('#modal');pg.locator('#again').click();pg.wait_for_function("()=>document.querySelector('#wood').textContent==='0'");s=nextsave(pg);assert s['phase']==1 and not s['fixed'] and s['served']==0;pic(pg,'desktop-restart')
   note('Desktop actual guided early loop, save/resume, reward and restart PASS')
  elif mode=='mobile':
-  pg=init(b,390,844,True);dims(pg,390,844);pic(pg,'portrait-start');readstep(pg);s=nextsave(pg);snap('mobile initial',s)
+  pg=init(b,390,844,True);dims(pg,390,844);assert not pg.locator('#siteInfo').is_visible();pic(pg,'portrait-start');readstep(pg);s=nextsave(pg);snap('mobile initial',s)
   for k in ['wood','scrap','coal']:open_resource(pg,k,True);pic(pg,'portrait-resource-'+k)
   # Actual mobile canvas tap on initial visible hall then stove. Tap doesn't move.
   pg.touchscreen.tap(130,155);pg.wait_for_function("()=>document.querySelector('#siteInfo').dataset.site==='hall'");z=info(pg);assert 'печь' in z['#infoBody'].lower();pic(pg,'portrait-tap-hall')
-  pg.touchscreen.tap(330,336);pg.wait_for_function("()=>document.querySelector('#siteInfo').dataset.site==='stove'");z=info(pg);assert 'Доски 0/2' in z['#infoRecipe'] and 'Металл 0/1' in z['#infoRecipe'];pic(pg,'portrait-tap-stove')
+  pg.touchscreen.tap(330,336);pg.wait_for_function("()=>document.querySelector('#siteInfo').dataset.site==='stove'");z=info(pg);assert 'Доски 0/2' in z['#infoRecipe'] and 'Металл 0/1' in z['#infoRecipe'];pic(pg,'portrait-tap-stove');pg.locator('#closeInfo').tap();pg.locator('#siteInfo').wait_for(state='hidden')
   t=nextsave(pg,s);assert math.hypot(t['x']-s['x'],t['y']-s['y'])<1;assert t['coins']==s['coins']
   # Native touch gesture. At startup forest south.
   touch(pg,(190,510),(190,650),.98);assert not pg.locator('#stick').is_visible()
