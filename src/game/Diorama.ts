@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
 import { guidanceGoal,isPurchasePadVisible } from "./guidance.ts";
-import {padFootprint,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,type GuidePriceRect} from "./world-markers.ts";
+import {padFootprint,diamondFootprint,serviceFoundation,goalServiceSite,destinationServiceSite,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,type GuidePriceRect} from "./world-markers.ts";
 import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
 import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
 import type { Job,Worker } from "./crew";
@@ -447,6 +447,7 @@ export class Diorama {
     const active = m.near()?.id;
     const lesson = tutorialGoal(m);
     const objective = lesson ?? guidanceGoal(m);
+    const targetService=dest?destinationServiceSite(dest):goalServiceSite(objective);
     const available = new Set(m.visible().map((s) => s.id));
     this.floor.clear();
     this.guidePriceRects.length=0;
@@ -597,19 +598,24 @@ export class Diorama {
       this.recipeMarker(m, extract, view);
       const order = m.construction.find((c) => c.site === site.id && (c.key!=="mechanic"||m.phase>=3));
       const isStove = site.id === "stove" && !m.fixed && (m.phase>1||objective.site==="stove"||active==="stove");
-      const isObjective = false;
+      const isObjective = site.id===targetService;
       const selected = site.id === active;
       const workPad =
         !!order ||
         isStove ||
         (!source(site.id) && m.phase > 1 && site.id !== "hall"&&site.id!=="archerTower");
       const singlePurchaseTile=site.id==="train"||site.id==="archerTower";
-      if (!singlePurchaseTile&&(workPad || selected || isObjective)) {
+      const foundation=site.id==="hall"||site.id==="stove"?serviceFoundation(site.id):undefined;
+      // These two stone aprons are the visible service squares. While they
+      // are the guide target its outline is drawn once below; otherwise the
+      // normal local feedback follows the same existing paving geometry.
+      if (!singlePurchaseTile&&(workPad || selected || isObjective)&&!(foundation&&isObjective)) {
+        const marker=foundation??{x,y:y+1,w:selected||isObjective?35:29,h:selected||isObjective?14:11};
         this.pad(
-          x,
-          y + 1,
-          selected || isObjective ? 35 : 29,
-          selected || isObjective ? 14 : 11,
+          marker.x,
+          marker.y,
+          marker.w,
+          marker.h,
           order
             ? 0x83de9b
             : isObjective
@@ -651,8 +657,9 @@ export class Diorama {
         const step=(25+i*24)/z;if(step>=distance-16)break;
         this.floor.strokeCircle(m.x+((dest.x-m.x)*step)/distance,m.y+((dest.y-m.y)*step)/distance,2.5/z);
       }
-      const pad=endpointPad(m.pads,dest);
-      if(pad)this.floor.lineStyle(2.7,0xd78a45,.9).strokePoints(padFootprint(pad,5).map(p=>new Phaser.Math.Vector2(p.x,p.y)),true);
+      const pad=endpointPad(m.pads,dest),service=destinationServiceSite(dest);
+      const outline=pad?padFootprint(pad,5):service?diamondFootprint(serviceFoundation(service),3):undefined;
+      if(outline)this.floor.lineStyle(2.7,0xd78a45,.9).strokePoints(outline.map(p=>new Phaser.Math.Vector2(p.x,p.y)),true);
       else this.floor.lineStyle(2,0xd78a45,.9).strokeEllipse(dest.x,dest.y,25+5*Math.sin(t*3),12);
     }
 
@@ -1304,12 +1311,7 @@ export class Diorama {
     opacity=1,
   ) {
     const g = this.floor,
-      vertices = [
-        [x - w, y],
-        [x, y - h],
-        [x + w, y],
-        [x, y + h],
-      ];
+      vertices = diamondFootprint({x,y,w,h}).map(p=>[p.x,p.y]);
     g.fillStyle(color, (lit ? 0.27 : 0.11)*opacity).fillPoints(
       vertices.map(([x, y]) => new Phaser.Math.Vector2(x, y)),
       true,
@@ -1499,16 +1501,20 @@ export class Diorama {
     const wave=this.reducedMotion?0:.5+.5*Math.sin(t*3.2);
     const isResource=goal.nodeId!==undefined||goal.dropId!==undefined;
     const atHall=goal.stage==="hall"||goal.stage.startsWith("earn-");
-    const pad=goalPurchasePad(m.pads,goal);
+    const pad=goalPurchasePad(m.pads,goal),service=goalServiceSite(goal);
+    const foundation=service?serviceFoundation(service):undefined;
+    const visualCenter=foundation??p;
     const radius=atHall?36:pad?pad.radius*1.3+5:goal.stage==="repair"||goal.stage==="fuel"?40:isResource?30:32;
-    if(this.inView(p.x,p.y,90)){
+    if(this.inView(visualCenter.x,visualCenter.y,Math.max(90,(foundation?.w??0)+12))){
       const g=this.floor;
-      if(pad){
-        // Trace the exact physical square; pulse expands about its center.
-        const points=(gap:number)=>padFootprint(pad,gap).map(q=>new Phaser.Math.Vector2(q.x,q.y));
-        g.lineStyle(5,0x785134,.82*alpha).strokePoints(points(5),true)
-          .lineStyle(2.7,0xffd775,.99*alpha).strokePoints(points(5),true);
-        if(!this.reducedMotion)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokePoints(points(9+wave*5),true);
+      if(pad||foundation){
+        // The control destination can be below the building, but the
+        // highlight always follows the actual baked stone face or buy pad.
+        const gap=foundation?3:5;
+        const points=(extra:number)=>(foundation?diamondFootprint(foundation,extra):padFootprint(pad!,extra)).map(q=>new Phaser.Math.Vector2(q.x,q.y));
+        g.lineStyle(5,0x785134,.82*alpha).strokePoints(points(gap),true)
+          .lineStyle(2.7,0xffd775,.99*alpha).strokePoints(points(gap),true);
+        if(!this.reducedMotion)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokePoints(points(gap+4+wave*5),true);
       }else{
         const y=p.y+3,w=radius*2,h=radius*.64;
         g.fillStyle(0xfebc4c,.12*alpha).fillEllipse(p.x,y,w+10,h+6)

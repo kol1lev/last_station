@@ -1,13 +1,27 @@
-import {POINTS} from "./layout.ts";
+import {POINTS,GROUND_FOUNDATIONS,SERVICE_APPROACHES,type ServiceSite} from "./layout.ts";
 import {isUpgrade} from "./upgrades.ts";
 import type {TutorialGoal,TutorialPoint} from "./tutorial.ts";
 type Pad={site:string;key:string;x:number;y:number;radius:number};
 /** Actual ground diamond, expanded concentrically; the decorative shadow
  * below it is not its center or interaction region. */
 export function padFootprint(p:Pad,gap=0):TutorialPoint[]{
- const w=p.radius*(isUpgrade(p.key)?1.28:1.3)+gap,
-       h=p.radius*(isUpgrade(p.key)?.7:.65)+gap;
- return [{x:p.x-w,y:p.y},{x:p.x,y:p.y-h},{x:p.x+w,y:p.y},{x:p.x,y:p.y+h}];
+ return diamondFootprint({x:p.x,y:p.y,w:p.radius*(isUpgrade(p.key)?1.28:1.3),h:p.radius*(isUpgrade(p.key)?.7:.65)},gap);
+}
+export type GroundDiamond={x:number;y:number;w:number;h:number};
+export function diamondFootprint(d:GroundDiamond,gap=0):TutorialPoint[]{
+ const w=d.w+gap,h=d.h+gap;
+ return [{x:d.x-w,y:d.y},{x:d.x,y:d.y-h},{x:d.x+w,y:d.y},{x:d.x,y:d.y+h}];
+}
+export function serviceFoundation(site:ServiceSite):GroundDiamond{
+ const [,dy,w,h]=GROUND_FOUNDATIONS.find(q=>q[0]===site)!;
+ return {x:POINTS[site].x,y:POINTS[site].y+dy,w,h};
+}
+export function goalServiceSite(g:TutorialGoal):ServiceSite|undefined{
+ if(g.action||g.nodeId!==undefined||g.dropId!==undefined)return;
+ return g.site==="hall"||g.site==="stove"?g.site:undefined;
+}
+export function destinationServiceSite(p:TutorialPoint):ServiceSite|undefined{
+ return (Object.keys(SERVICE_APPROACHES) as ServiceSite[]).find(site=>Math.hypot(SERVICE_APPROACHES[site].x-p.x,SERVICE_APPROACHES[site].y-p.y)<.5);
 }
 export function goalPurchasePad<T extends Pad>(pads:T[],g:TutorialGoal):T|undefined{
  if(!g.action||g.nodeId!==undefined||g.dropId!==undefined)return;

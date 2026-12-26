@@ -4,8 +4,8 @@ import {Battle} from '../src/game/battle.ts';
 import {hire} from '../src/game/crew.ts';
 import {isUpgrade} from '../src/game/upgrades.ts';
 import {isPurchasePadVisible,clickedPad} from '../src/game/guidance.ts';
-import {tutorialGoal,paymentGoal} from '../src/game/tutorial.ts';
-import {padFootprint,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,admissionBadgeRect,ADMISSION_ANCHOR} from '../src/game/world-markers.ts';
+import {tutorialGoal,paymentGoal,hallGoal,stoveGoal} from '../src/game/tutorial.ts';
+import {padFootprint,diamondFootprint,serviceFoundation,goalServiceSite,destinationServiceSite,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,admissionBadgeRect,ADMISSION_ANCHOR} from '../src/game/world-markers.ts';
 const near=(a,b)=>assert(Math.abs(a-b)<1e-7,[a,b]);
 let m=new AlphaShift();
 for(const key of ['axe','pick','pack']){
@@ -46,3 +46,15 @@ assert(!clearGuidePrices({x:1230,y:745},1.875,prices));
 assert(clearGuidePrices({x:1240,y:780},1.875,prices));
 console.log('PASS clear arrow footprint around actual price strip');
 console.log('PASS shared exact pad outlines/visible early upgrades, fixed world admission anchors through camera/orientation and one normalized 36×28 screen-pixel arrow for all bearings/distances');
+
+// Exact stone tops are the same projected polygons generated into yard.svg,
+// not the navigation approach or the former small selected work diamond.
+assert.deepEqual(diamondFootprint(serviceFoundation("hall")),[{x:1153,y:675},{x:1260,y:635},{x:1367,y:675},{x:1260,y:715}]);
+assert.deepEqual(diamondFootprint(serviceFoundation("stove")),[{x:1297,y:781},{x:1367,y:751},{x:1437,y:781},{x:1367,y:811}]);
+for(const goal of [hallGoal(m,"hall","Перрон",[],"Стой рядом"),hallGoal(m,"earn-cook","Повар",[],"Монеты"),stoveGoal("repair","Печь",[],"Ремонт"),stoveGoal("fuel","Печь",[],"Уголь")]){
+ const site=goalServiceSite(goal);assert(site);
+ const p=goal.destination;assert.deepEqual(p,site==="hall"?{x:1260,y:726}:{x:1359,y:819});
+ assert.equal(destinationServiceSite(p),site);assert.notDeepEqual({x:serviceFoundation(site).x,y:serviceFoundation(site).y},p);
+ assert.deepEqual({x:serviceFoundation(site).x,y:serviceFoundation(site).y},site==="hall"?{x:1260,y:675}:{x:1367,y:781});
+}
+console.log("PASS actual service foundation geometry and separate unchanged navigation approach");

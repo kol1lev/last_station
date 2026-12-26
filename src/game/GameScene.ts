@@ -580,6 +580,7 @@ export class GameScene extends Phaser.Scene {
       m.toolLevels.coal,
       admission.reason,
       admission.slots,
+      admission.waiting,
       m.stoveBuild.wood,
       m.stoveBuild.scrap,
       m.construction.map((c) => c.site+":"+c.key + ":" + c.progress),
@@ -610,14 +611,14 @@ export class GameScene extends Phaser.Scene {
     const badge = $("admitBadge");
     badge.dataset.reason = admission.reason;
     $("admitHeat").textContent = admission.current + "/" + admission.minimum;
-    $("admitSlots").textContent = String(admission.slots);
+    $("admitSlots").textContent = admission.waiting + "/1";
     $("admitCost").textContent="−"+admission.cost;
     $("admitReward").textContent="+"+B.passengerPay;
     const why = {
       repair: "Сначала почини печь.", fuel: "Принеси уголь в исправную печь.",
       cold: "Недостаточно тепла.", empty: "Пока никто не подошёл.", ready: "Приём открыт."
     }[admission.reason];
-    badge.title = `Вокзал. ${why} Тепло: ${admission.current} из необходимых ${admission.minimum}. Расход тепла за человека: ${admission.cost}. Награда: ${B.passengerPay} монет. Можно принять: ${admission.slots}.`;
+    badge.title = `Вокзал. ${why} Тепло: ${admission.current} из необходимых ${admission.minimum}. Расход тепла за человека: ${admission.cost}. Награда: ${B.passengerPay} монет. Ожидают на перроне: ${admission.waiting}; для приёма нужен один человек. Можно принять при текущем тепле: ${admission.slots}.`;
     badge.setAttribute("aria-label", badge.title);
     $("warmth").textContent = admission.current + "%";
     $("heatTrack").firstElementChild?.setAttribute(

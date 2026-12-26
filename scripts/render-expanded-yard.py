@@ -73,7 +73,7 @@ def terrain():
  repo=Path(__file__).resolve().parents[1]
  nodes=json.loads(subprocess.check_output([
   'node','--input-type=module','-e',
-  "import {createNodes} from './src/game/harvest.ts'; import {POINTS,ARCHER_TOWER,RESOURCE_POCKETS,NEW_POCKETS,PASSENGER_EXIT} from './src/game/layout.ts'; import {AlphaShift} from './src/game/alpha.ts'; import {Battle} from './src/game/battle.ts'; import {hire} from './src/game/crew.ts'; import {STRUCTURE_IDS} from './src/game/structures.ts'; const m=new AlphaShift();m.phase=3;m.battle=new Battle();m.served=30;const pads=[...m.pads];m.crew=[hire('cook'),hire('stoker')];pads.push(...m.pads);for(const id of STRUCTURE_IDS)m.battle.structures[id]=0;pads.push(...m.pads);console.log(JSON.stringify({nodes:createNodes(),points:POINTS,archer:ARCHER_TOWER,exit:PASSENGER_EXIT,pads,centers:Object.fromEntries(['wood','coal','scrap'].map(r=>[r,r==='scrap'?[POINTS.scrap]:[POINTS[r],...RESOURCE_POCKETS[r],...NEW_POCKETS[r]]]))}))"
+  "import {createNodes} from './src/game/harvest.ts'; import {POINTS,ARCHER_TOWER,RESOURCE_POCKETS,NEW_POCKETS,PASSENGER_EXIT,GROUND_FOUNDATIONS} from './src/game/layout.ts'; import {AlphaShift} from './src/game/alpha.ts'; import {Battle} from './src/game/battle.ts'; import {hire} from './src/game/crew.ts'; import {STRUCTURE_IDS} from './src/game/structures.ts'; const m=new AlphaShift();m.phase=3;m.battle=new Battle();m.served=30;const pads=[...m.pads];m.crew=[hire('cook'),hire('stoker')];pads.push(...m.pads);for(const id of STRUCTURE_IDS)m.battle.structures[id]=0;pads.push(...m.pads);console.log(JSON.stringify({nodes:createNodes(),points:POINTS,groundSpecs:GROUND_FOUNDATIONS,archer:ARCHER_TOWER,exit:PASSENGER_EXIT,pads,centers:Object.fromEntries(['wood','coal','scrap'].map(r=>[r,r==='scrap'?[POINTS.scrap]:[POINTS[r],...RESOURCE_POCKETS[r],...NEW_POCKETS[r]]]))}))"
  ],cwd=repo,text=True))
  groups={}
  for resource,centers in nodes['centers'].items():
@@ -230,7 +230,7 @@ def terrain():
  # pedestrian interfaces; they are not opaque building obstacles.
  P={k:(p['x'],p['y']) for k,p in nodes['points'].items()}
  archer=(nodes['archer']['x'],nodes['archer']['y'])
- ground_specs=[('stove',-14,70,30),('hall',-17,107,40),('workshop',-15,76,30),('store',-15,82,35),('canteen',-21,80,30)]
+ ground_specs=nodes['groundSpecs']
  def diamond(x,y,w,d):return [(x-w,y),(x,y-d),(x+w,y),(x,y+d)]
  def oval(x,y,rx,ry):return [(x+rx*cos(2*pi*i/32),y+ry*sin(2*pi*i/32))for i in range(32)]
  building_footprints=[(k,hull(diamond(P[k][0],P[k][1]+dy,w,d)+[(x,y+5)for x,y in diamond(P[k][0],P[k][1]+dy,w,d)]))for k,dy,w,d in ground_specs]

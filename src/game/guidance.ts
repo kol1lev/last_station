@@ -1,7 +1,7 @@
 import type { AlphaShift as Shift } from "./alpha.ts";
 import { B } from "./balance.ts";
 import { sites, source, type Place } from "./core.ts";
-import { POINTS } from "./layout.ts";
+import { POINTS,SERVICE_APPROACHES } from "./layout.ts";
 import { harvestRadius } from "./harvest.ts";
 import { isUpgrade } from "./upgrades.ts";
 import { aimNear, fuelGoal, hallGoal, paymentGoal, resourceGoal, stoveGoal, tutorialGoal, type TutorialGoal, type TutorialPoint } from "./tutorial.ts";
@@ -11,7 +11,7 @@ export function guidanceGoal(m:Shift):TutorialGoal{
   const lesson=tutorialGoal(m);if(lesson)return lesson;
   const siteGoal=(site:Place,title:string,hint:string,action?:string):TutorialGoal=>{
     const p=action?m.pads.find(p=>p.site===site&&p.key===action):undefined;
-    const point=p?{x:p.x,y:p.y}:site==="hall"?{x:POINTS.hall.x,y:POINTS.hall.y+34}:site==="stove"?{x:POINTS.stove.x-8,y:POINTS.stove.y+24}:sites.find(s=>s.id===site)!;
+    const point=p?{x:p.x,y:p.y}:site==="hall"||site==="stove"?SERVICE_APPROACHES[site]:sites.find(s=>s.id===site)!;
     return{stage:"objective",site,point,destination:point,action:p?.key,title,rows:[],hint,reach:p?.radius??B.reach-6,strength:.86};
   };
   const b=m.battle;
@@ -75,7 +75,6 @@ export function clickedResource(m:Shift,p:TutorialPoint){
  * click on a building does not automatically purchase a different action. */
 export function manualDestination(m:Shift,id:Place){
  if(source(id))return resourceGoal(m,id,"objective",0,1).destination;
- if(id==="hall")return{x:POINTS.hall.x,y:POINTS.hall.y+34};
- if(id==="stove")return{x:POINTS.stove.x-8,y:POINTS.stove.y+24};
+ if(id==="hall"||id==="stove")return{...SERVICE_APPROACHES[id]};
  const p=m.visible().find(s=>s.id===id);return p?{x:p.x,y:p.y}:undefined;
 }

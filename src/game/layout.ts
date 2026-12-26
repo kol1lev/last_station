@@ -21,6 +21,18 @@ export const v4Points = Object.fromEntries(Object.entries(v3Points).map(([k,p])=
 export const ARCHER_TOWER={x:1135,y:609} as const;
 export const MINE = {x:1850,y:640,portalY:565} as const;
 export const POINTS = {...v4Points,stove:{x:1367,y:795},workshop:{x:1005,y:1049},wood:{x:1260,y:1095},coal:{x:860,y:815},scrap:{x:MINE.x,y:MINE.y}};
+/** Baked stone top faces. The terrain generator and live highlights share
+ * these exact projected diamonds; approach points are intentionally separate. */
+export const GROUND_FOUNDATIONS=[
+  ["stove",-14,70,30],["hall",-17,107,40],["workshop",-15,76,30],
+  ["store",-15,82,35],["canteen",-21,80,30],
+] as const;
+export type ServiceSite="hall"|"stove";
+export const SERVICE_APPROACHES={
+  hall:{x:POINTS.hall.x,y:POINTS.hall.y+34},
+  stove:{x:POINTS.stove.x-8,y:POINTS.stove.y+24},
+} as const;
+
 /** Physical pedestrian route from the receiving apron up the east flank
  * to the elevated railway platform. Keep aligned with the baked road. */
 /** New guests appear at the west gate, take the open road into the yard,

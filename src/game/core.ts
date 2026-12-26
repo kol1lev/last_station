@@ -142,6 +142,7 @@ export class CoreShift {
       ready: reason === "ready",
       reason,
       queue: this.queue,
+      waiting: readyPassengers,
       current: Math.floor(this.heat), minimum, cost,
       slots:
         reason === "ready"

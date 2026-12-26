@@ -1,6 +1,6 @@
 import type { AlphaShift } from "./alpha.ts";
 import { B } from "./balance.ts";
-import { POINTS } from "./layout.ts";
+import { POINTS,SERVICE_APPROACHES } from "./layout.ts";
 import { harvestRadius, type HarvestResource } from "./harvest.ts";
 import type { Place } from "./core.ts";
 import { roles } from "./crew.ts";
@@ -10,8 +10,8 @@ export type TutorialGoal={stage:TutorialStage;site:Place;point:TutorialPoint;des
 const UPGRADE_SECONDS=60;
 const clamp01=(n:number)=>Math.max(0,Math.min(1,n));
 const distance=(m:TutorialPoint,p:TutorialPoint)=>Math.hypot(m.x-p.x,m.y-p.y);
-const HALL_APPROACH={x:POINTS.hall.x,y:POINTS.hall.y+34};
-const STOVE_APPROACH={x:POINTS.stove.x-8,y:POINTS.stove.y+24};
+const HALL_APPROACH=SERVICE_APPROACHES.hall;
+const STOVE_APPROACH=SERVICE_APPROACHES.stove;
 export function aimNear(m:TutorialPoint,p:TutorialPoint,reach:number):TutorialPoint{
   const d=distance(m,p);if(d<reach-8)return{x:m.x,y:m.y};
   const stand=Math.min(32,reach*.65,d);
