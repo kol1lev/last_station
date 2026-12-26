@@ -10,7 +10,7 @@
     <title>Последний вокзал</title>
   </head>
   <body>
-    <main id="app">
+    <main id="app" data-entry="loading">
       <section id="field" aria-label="Игровой двор">
         <div id="game"></div>
         <div id="enemyArrows" aria-hidden="true"></div>
@@ -152,6 +152,17 @@
           ><i class="gesture-hand"></i
         ></span>
       </div>
+      <section id="intro" role="dialog" aria-modal="true" aria-labelledby="introTitle" aria-describedby="introStory" hidden>
+        <img id="introArt" class="intro-art" alt="" aria-hidden="true">
+        <div class="intro-snow" aria-hidden="true"></div>
+        <div class="intro-layout">
+          <h1 id="introTitle">Последний вокзал</h1>
+          <div class="intro-bottom">
+            <p id="introStory">Наступила вечная зима.<br>Согрей рабочих и отправь их на юг.<br>Не дай пламени погаснуть.</p>
+            <button id="introStart" type="button">Начать</button>
+          </div>
+        </div>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -13,7 +13,7 @@ with sync_playwright() as p:
   def route(r):
    key=urlsplit(r.request.url).path.lstrip('/') or 'index.html';f=D/key
    r.fulfill(status=200 if f.is_file() else 404,body=f.read_bytes() if f.is_file() else b'',content_type=mimetypes.guess_type(str(f))[0] or 'application/octet-stream')
-  pg.route('http://station.local/**',route);pg.goto('http://station.local/');pg.locator('canvas').wait_for();pg.wait_for_timeout(350)
+  pg.route('http://station.local/**',route);pg.goto('http://station.local/');(pg.locator('#introStart').tap if touch else pg.locator('#introStart').click)();pg.locator('canvas').wait_for();pg.wait_for_timeout(350)
   size=pg.locator('canvas').bounding_box();assert size['x']==0 and size['y']==0 and size['width']==width and size['height']==height,size
   assert pg.evaluate('document.documentElement.scrollWidth')==width
   return pg,errs,ctx

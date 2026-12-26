@@ -17,7 +17,9 @@ def init(b,w,h,touch=False,fixture=None):
  if fixture:
   fx=Path(fixture).read_text()
   pg.add_init_script(f'if(!localStorage.getItem({json.dumps(key)}))localStorage.setItem({json.dumps(key)},{json.dumps(fx)})')
- pg.goto('http://qa-'+(Path(fixture).stem if fixture else 'clean')+'.station.local/');pg.wait_for_selector('canvas');pg.wait_for_selector('#nextStep');pg.wait_for_timeout(800);return pg
+ pg.goto('http://qa-'+(Path(fixture).stem if fixture else 'clean')+'.station.local/');pg.wait_for_function("()=>document.querySelector('#app').dataset.entry!=='loading'");
+ if pg.locator('#introStart').is_visible():(pg.locator('#introStart').tap if touch else pg.locator('#introStart').click)()
+ pg.wait_for_selector('canvas');pg.wait_for_selector('#nextStep');pg.wait_for_timeout(800);return pg
 def dims(pg,w,h):
  g=pg.evaluate("""()=>({w:innerWidth,h:innerHeight,sw:document.documentElement.scrollWidth,sh:document.documentElement.scrollHeight,c:document.querySelector('canvas').getBoundingClientRect().toJSON()})""");note('viewport',g);assert g['w']==g['sw']==g['c']['width']==w and g['h']==g['sh']==g['c']['height']==h
 def pic(pg,name):pg.screenshot(path=str(out/(name+'.png')))
@@ -74,7 +76,7 @@ with sync_playwright()as p:
   route(pg,'печь');pg.wait_for_function("()=>document.querySelector('#nextStep').dataset.target==='hall'",timeout=18000)
   u=state_when(pg,'s.fuelled');assert u['fuelled'];snap('fuelled',u);pic(pg,'desktop-fuelled');
   route(pg,'вокзал');pg.wait_for_function("()=>Number(document.querySelector('#guestCount span').textContent)>=1",timeout=18000);u=state_when(pg,'s.coins>0 && s.served>=1');assert u['coins']>0 and u['served']>=1;pic(pg,'desktop-first-passenger');snap('first passenger reward',u)
-  pg.keyboard.press('Escape');pg.wait_for_selector('#modal');pg.locator('#again').click();pg.wait_for_function("()=>document.querySelector('#wood').textContent==='0'");s=nextsave(pg);assert s['phase']==1 and not s['fixed'] and s['served']==0;pic(pg,'desktop-restart')
+  pg.keyboard.press('Escape');pg.wait_for_selector('#modal');pg.locator('#again').click();pg.locator('#introStart').click();pg.wait_for_function("()=>document.querySelector('#wood').textContent==='0'");s=nextsave(pg);assert s['phase']==1 and not s['fixed'] and s['served']==0;pic(pg,'desktop-restart')
   note('Desktop actual guided early loop, save/resume, reward and restart PASS')
  elif mode=='mobile':
   pg=init(b,390,844,True);dims(pg,390,844);assert not pg.locator('#siteInfo').is_visible();pic(pg,'portrait-start');readstep(pg);s=nextsave(pg);snap('mobile initial',s)

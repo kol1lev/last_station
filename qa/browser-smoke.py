@@ -10,9 +10,9 @@ with sync_playwright() as p:
   key=urlsplit(route.request.url).path.lstrip('/') or 'index.html'; src=BASE/key
   if not src.is_file():return route.fulfill(status=404)
   route.fulfill(body=src.read_bytes(),content_type=mimetypes.guess_type(str(src))[0] or 'application/octet-stream')
- pg.route('http://station.local/**',serve);pg.goto('http://station.local/');pg.wait_for_selector('canvas');pg.wait_for_timeout(300)
+ pg.route('http://station.local/**',serve);pg.goto('http://station.local/');pg.locator('#introStart').click();pg.wait_for_selector('canvas');pg.wait_for_timeout(300)
  assert 'Почини печь' in pg.locator('#goal').inner_text()
- pg.locator('details summary').click();pg.locator('button[data-place=wood]').click();pg.wait_for_timeout(3400)
+ pg.locator('details summary').click();pg.locator('button[data-place=wood]').click();pg.wait_for_function("()=>document.querySelector('#hint').textContent.includes('заготовка')",timeout=14000)
  print('Entry + navigation:',pg.locator('#readout').inner_text(),pg.locator('#hint').inner_text(),errors)
  assert 'заготовка' in pg.locator('#hint').inner_text() and not errors
  for i in range(5):

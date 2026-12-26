@@ -186,6 +186,7 @@ export class Diorama {
   private readonly floor: Phaser.GameObjects.Graphics;
   private readonly detail: Phaser.GameObjects.Graphics;
   private readonly weather: Phaser.GameObjects.Graphics;
+  private readonly labelMeasure=document.createElement("canvas").getContext("2d");
   private readonly hallGlow:Phaser.GameObjects.Image;
   private lastRenderedCue?:PhaseCueFrame["kind"];
   private readonly reducedMotion=typeof matchMedia!=="undefined"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -326,7 +327,7 @@ export class Diorama {
     this.rewardCoin=this.image("resource-coin",0,0,.62).setOrigin(.5).setDepth(1791).setVisible(false);
     this.reward = scene.add
       .text(0, 0, "", {
-        fontFamily: "system-ui, sans-serif",
+        fontFamily: "Nunito, system-ui, sans-serif",
         fontSize: "18px",
         fontStyle: "bold",
         color: "#ffda82",
@@ -341,7 +342,7 @@ export class Diorama {
     this.goalArrow = scene.add.graphics().setDepth(1760);
     this.goalTag = scene.add
       .text(0, 0, "", {
-        fontFamily: "system-ui, sans-serif",
+        fontFamily: "Nunito, system-ui, sans-serif",
         fontSize: "11px",
         fontStyle: "bold",
         color: "#fff4d5",
@@ -352,7 +353,7 @@ export class Diorama {
       .setDepth(1762);
     this.orderTag = scene.add
       .text(0, 0, "", {
-        fontFamily: "system-ui, sans-serif",
+        fontFamily: "Nunito, system-ui, sans-serif",
         fontSize: "11px",
         fontStyle: "bold",
         color: "#fffde7",
@@ -811,6 +812,10 @@ export class Diorama {
       }
     }
   }
+  private labelWidth(text:string,size:number){
+    const c=this.labelMeasure;if(!c)return text.length*size*.66;
+    c.font=`700 ${size}px Nunito,system-ui,sans-serif`;return c.measureText(text).width;
+  }
   private figure(
     key: string,
     x: number,
@@ -823,7 +828,7 @@ export class Diorama {
     if (!text) {
       text = this.scene.add
         .text(x, y, content, {
-          fontFamily: "system-ui,sans-serif",
+          fontFamily: "Nunito, system-ui, sans-serif",
           fontStyle: "bold",
           fontSize: size + "px",
           color,
@@ -882,8 +887,9 @@ export class Diorama {
       if(pile!==cache.pile){this.paintPile(cache.texture,d.resource,pile,d.id);cache.pile=pile;}
       cache.image.setVisible(true).setPosition(d.x,d.y);
       if(d.count>=8&&Math.hypot(d.x-m.x,d.y-m.y)<126){
-        this.labels.fillStyle(0x243f45,.9).fillRoundedRect(d.x+7,d.y-14,18,13,4);
-        this.figure("drop."+d.id,d.x+16,d.y-7,String(d.count),"#f6f5d6",10);
+        const caption=String(d.count),width=Math.max(18,Math.ceil(this.labelWidth(caption,10))+7);
+        this.labels.fillStyle(0x243f45,.9).fillRoundedRect(d.x+16-width*.5,d.y-14,width,13,4);
+        this.figure("drop."+d.id,d.x+16,d.y-7,caption,"#f6f5d6",10);
       }
     }
     for(const [id,cache] of this.dropViews)if(!alive.has(id)){
@@ -1017,7 +1023,7 @@ export class Diorama {
     if(fortById(site.id)||damaged)anchorY=Math.min(anchorY,m.y-86);
     if(damaged)anchorY=Math.min(anchorY,site.y-61);
     const widths = list.map((e) =>
-      Math.max(34, 25 + String(e.current + "/" + e.needed).length * 6.2),
+      Math.max(38, 29 + Math.ceil(this.labelWidth(e.current + "/" + e.needed,11))),
     );
     const width =
       widths.reduce((a, b) => a + b, 0) + 10 + (repair || locked ? 18 : 0);
@@ -1092,7 +1098,7 @@ export class Diorama {
         caption = e.current + "/" + e.needed;
       this.figure(
         "recipe." + site.id + "." + i,
-        x + 21 + (w - 25) * 0.5,
+        x + 24 + (w - 29) * 0.5,
         anchorY,
         caption,
         e.current >= e.needed ? "#1d8050" : "#214b56",
@@ -1456,7 +1462,7 @@ export class Diorama {
         );
       let tag=this.padLabels.get(identity);
       if(!tag){
-        tag=this.scene.add.text(0,0,"",{fontFamily:"system-ui,sans-serif",fontSize:"11px",fontStyle:"bold",color:"#fff7d1",backgroundColor:"#285849",padding:{x:4,y:2}}).setOrigin(.5).setDepth(1643).setResolution(2);
+        tag=this.scene.add.text(0,0,"",{fontFamily:"Nunito, system-ui, sans-serif",fontSize:"11px",fontStyle:"bold",color:"#fff7d1",backgroundColor:"#285849",padding:{x:4,y:2}}).setOrigin(.5).setDepth(1643).setResolution(2);
         this.padLabels.set(identity,tag);
       }
       const hasRecipe=(m as Shift & Extract).recipeAt?.(p.site)?.length??0;

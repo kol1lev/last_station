@@ -1,3 +1,5 @@
+@font-face{font-family:Nunito;src:url('/fonts/Nunito-Regular.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:Nunito;src:url('/fonts/Nunito-Bold.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap}
 * {
   box-sizing: border-box;
 }
@@ -11,7 +13,7 @@ body {
   background: #a1c8d0;
   color: #effaff;
   font:
-    600 14px/1.35 system-ui,
+    600 14px/1.35 Nunito, system-ui,
     -apple-system,
     Arial,
     sans-serif;
@@ -1181,7 +1183,7 @@ body:has(#modal:not([hidden])) #plan {
 #admitBadge {
   position:absolute; left:0; top:0; z-index:2; width:102px; height:42px;
   display:grid; place-items:center; padding:0; background:none; color:#193d4b;
-  --gate:#925620; --gate-tint:#fff2cd; font:800 14px/1 system-ui,sans-serif;
+  --gate:#925620; --gate-tint:#fff2cd; font:800 14px/1 Nunito,system-ui,sans-serif;
   font-variant-numeric:tabular-nums; white-space:nowrap;
 }
 #admitBadge[data-reason="ready"] { --gate:#226849; --gate-tint:#e8f8d9 }
@@ -1624,3 +1626,22 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 .audio-settings input{min-width:40px;flex:1;accent-color:#397960;cursor:pointer;touch-action:pan-x}
 .audio-settings output{font-variant-numeric:tabular-nums;min-width:36px;text-align:right}
 @media(max-height:490px) and (orientation:landscape){.audio-settings{margin:5px 0 8px}}
+
+/* Quiet narrative welcome: a real modal, never a second simulation or menu. */
+#app[data-entry="loading"],#app[data-entry="intro"]{background:#142e43}
+#app[data-entry="loading"]>*:not(#intro),#app[data-entry="intro"]>*:not(#intro){visibility:hidden;pointer-events:none}
+#intro{position:absolute;inset:0;z-index:30;display:grid;place-items:center;overflow:hidden;background:#142e43;color:#fff7e5;isolation:isolate}
+#intro .intro-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;z-index:-3;pointer-events:none}
+#intro::before{content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;background:linear-gradient(180deg,#102437d9 0%,#19394e55 20%,transparent 35%,transparent 48%,#1224389c 73%,#0d1e30f5 100%)}
+#intro .intro-snow{position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.28;background-image:radial-gradient(circle at 15px 25px,#fff9e8 1px,transparent 1.6px),radial-gradient(circle at 70px 62px,#e8f5ff 1.5px,transparent 2px);background-size:101px 83px,141px 111px;animation:introDrift 18s linear infinite}
+@keyframes introDrift{from{background-position:0 0,0 0}to{background-position:101px 83px,-141px 111px}}
+.intro-layout{width:min(100%,920px);height:100%;height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;padding:max(26px,calc(env(safe-area-inset-top) + 14px)) max(17px,env(safe-area-inset-right)) max(34px,calc(env(safe-area-inset-bottom) + 23px)) max(17px,env(safe-area-inset-left));gap:12px}
+#introTitle{max-width:min(90vw,850px);margin:0;color:#f8f4e9;font-size:clamp(36px,6vw,70px);font-weight:700;line-height:1.26;letter-spacing:-.045em;text-wrap:balance;text-shadow:0 3px 0 #122a3b,0 8px 22px #0a1928aa}
+.intro-bottom{display:grid;justify-items:center;width:min(100%,600px);gap:18px}
+#introStory{font-size:clamp(15px,2.15vw,21px);font-weight:700;line-height:1.36;margin:0;max-width:100%;text-wrap:pretty;color:#f4f8f5;text-shadow:0 2px 6px #0c2035}
+#introStart{display:grid;place-items:center;min-width:min(208px,72vw);min-height:54px;padding:12px 32px;font-size:clamp(19px,2.5vw,23px);font-weight:700;border-radius:13px;color:#263642;background:linear-gradient(#ffe5a9,#efb765);box-shadow:0 4px 0 #a8783d,0 7px 25px #091a2c96;border:1px solid #fff3c9;touch-action:manipulation}
+#introStart:active{transform:translateY(2px);box-shadow:0 2px 0 #a8783d,0 5px 15px #091a2c96}
+#introStart:focus-visible{outline:3px solid #fff2bd;outline-offset:4px}
+@media(max-width:430px){.intro-layout{padding-top:max(24px,calc(env(safe-area-inset-top) + 8px));padding-bottom:max(31px,calc(env(safe-area-inset-bottom) + 14px))}.intro-bottom{gap:16px}#introStory{font-size:clamp(14px,4.2vw,18px)}}
+@media(max-height:490px) and (orientation:landscape){.intro-layout{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(15px,env(safe-area-inset-bottom));gap:5px}#introTitle{font-size:clamp(29px,5vw,43px)}.intro-bottom{gap:9px}#introStory{font-size:clamp(14px,2.1vw,18px);line-height:1.23}#introStart{font-size:19px;min-height:44px;padding:8px 30px}}
+@media(prefers-reduced-motion:reduce){#intro .intro-snow{animation:none}}

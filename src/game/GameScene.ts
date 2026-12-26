@@ -34,6 +34,7 @@ export class GameScene extends Phaser.Scene {
   private lastNotice = -1;
   private lastUI = "";
   private halted = false;
+  private introOpen=false;
   private nextSave = 5;
   private finishedSaved = false;
   private noticeSince = 0;
@@ -43,13 +44,44 @@ export class GameScene extends Phaser.Scene {
   private focusUntil = 0;
   private infoSignature = "";
   private feedbackUntil = 0;
-  private audioActive(){return !this.halted&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
+  private audioActive(){return !this.introOpen&&!this.halted&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
   private soundControls(){
     const button=$("soundToggle"),slider=$<HTMLInputElement>("soundVolume"),volume=Math.round(this.stationAudio.volume*100);
     button.dataset.muted=String(this.stationAudio.muted);
     const label=this.stationAudio.muted?"Включить звук":"Выключить звук";
     button.title=label;button.setAttribute("aria-label",label);button.setAttribute("aria-pressed",String(this.stationAudio.muted));
     slider.value=String(volume);$("soundVolumeValue").textContent=volume+"%";
+  }
+  private setEntry(intro:boolean){
+    this.introOpen=intro;
+    const app=$("app"),overlay=$("intro"),button=$("introStart");
+    app.dataset.entry=intro?"intro":"game";
+    overlay.hidden=!intro;
+    for(const child of Array.from(app.children))if(child instanceof HTMLElement&&child!==overlay)child.inert=intro;
+    this.dest=undefined;this.input.keyboard?.resetKeys();this.stick?.reset();
+    if(intro){
+      // The underlying world remains at its fresh age; no hidden timer,
+      // queued interaction, new save or audio can start before the CTA.
+      this.input.keyboard?.disableGlobalCapture();this.stationAudio.setActive(false);
+      const art=$<HTMLImageElement>("introArt");
+      if(!art.getAttribute("src")){
+        const embedded=(globalThis as typeof globalThis&{__STATION_ART__?:Record<string,string>}).__STATION_ART__;
+        art.src=embedded?.["intro-screen"]??import.meta.env.BASE_URL+"art/intro-screen.svg";
+      }
+      button.focus({preventScroll:true});
+    }else{
+      button.blur();this.input.keyboard?.enableGlobalCapture();
+    }
+    this.lastUI="";
+  }
+  private startShift(){
+    if(!this.introOpen)return;
+    this.halted=false;this.setEntry(false);this.metrics.begin(this.shift,false);
+    // Mark the user's actual start immediately, even before the first normal
+    // autosave, so reload never repeats the welcome for this active run.
+    persist(this.shift);
+    this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.stationAudio.unlock();
+    this.renderUI();
   }
   private showInfo(choice: InfoChoice) {
     this.focusInfo = choice;
@@ -63,7 +95,7 @@ export class GameScene extends Phaser.Scene {
     if ($("nextStep").textContent !== step.text)
       $("nextStep").textContent = step.text;
     $("nextStep").dataset.target = step.target;
-    if (this.halted || m.lost || m.done) {
+    if (this.introOpen||this.halted || m.lost || m.done) {
       card.hidden = true;
       $("feedback").hidden = true;
       return;
@@ -130,6 +162,7 @@ export class GameScene extends Phaser.Scene {
   create() {
     const resumed = readShift();
     this.shift = resumed ?? this.shift;
+    this.introOpen=!resumed;
     this.phaseCue.reset(this.shift.phase);
     this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.soundControls();
     const unlockSound=()=>{if(this.audioActive())this.stationAudio.unlock();};
@@ -142,9 +175,9 @@ export class GameScene extends Phaser.Scene {
       if(!this.stationAudio.muted&&this.audioActive())this.stationAudio.unlock();
     };
     $<HTMLInputElement>("soundVolume").oninput=(e)=>{this.stationAudio.setVolume(Number((e.target as HTMLInputElement).value)/100);this.soundControls();};
-    this.metrics.begin(this.shift, !!resumed);
+    if(resumed)this.metrics.begin(this.shift,true);
     this.nextSave = this.shift.age + 5;
-    window.addEventListener("pagehide", () => {persist(this.shift);this.stationAudio.setActive(false);});
+    window.addEventListener("pagehide", () => {if(!this.introOpen)persist(this.shift);this.stationAudio.setActive(false);});
     const kb = this.input.keyboard;
     if (kb)
       this.keys = kb.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT") as typeof this.keys;
@@ -159,7 +192,7 @@ export class GameScene extends Phaser.Scene {
     volume.addEventListener("focus",()=>{kb?.resetKeys();kb?.disableGlobalCapture();});
     volume.addEventListener("blur",()=>{kb?.resetKeys();kb?.enableGlobalCapture();});
     this.diorama = new Diorama(this);
-    const ready = () => !this.halted && !this.shift.done && !this.shift.lost;
+    const ready = () => !this.introOpen&&!this.halted && !this.shift.done && !this.shift.lost;
     $("admitBadge").onclick = () => { if (ready()) this.showInfo({ site: "hall" }); };
     this.stick = new FloatingStick(
       this.game.canvas,
@@ -224,6 +257,12 @@ export class GameScene extends Phaser.Scene {
       this.shift.resetUpgradeHold();
       this.stick.reset();
     });
+    $("introStart").onclick=(e)=>{e.stopPropagation();this.startShift();};
+    $("intro").addEventListener("keydown",e=>{
+      if(e.key==="Tab"){e.preventDefault();$("introStart").focus({preventScroll:true});}
+      e.stopPropagation(); // native Enter/Space button activation still works.
+    });
+    $("intro").addEventListener("keyup",e=>e.stopPropagation());
     $("again").onclick = () => {
       volume.blur();
       this.metrics.finish(this.shift, "restart");
@@ -231,14 +270,14 @@ export class GameScene extends Phaser.Scene {
       this.finishedSaved = false;
       this.nextSave = 5;
       this.shift = new Shift();
+      this.introOpen=true;this.stationAudio.setActive(false);
       this.phaseCue.reset(this.shift.phase);
       delete $("app").dataset.phaseCue;
       $("app").style.removeProperty("--phase-cue-strength");
-      this.metrics.begin(this.shift, false);
       this.dest = undefined;
       this.stick.reset();
       this.halted = false;
-      this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.stationAudio.unlock();
+      this.stationAudio.reset(this.shift);
       this.lastUI = "";
       this.lastNotice = -1;
       this.focusInfo = undefined;
@@ -246,6 +285,7 @@ export class GameScene extends Phaser.Scene {
       this.focusUntil = 0;
       this.feedbackUntil = 0;
       $("feedback").hidden = true;
+      this.setEntry(true);
       this.renderUI();
       this.renderInfo();
     };
@@ -256,7 +296,7 @@ export class GameScene extends Phaser.Scene {
       this.renderUI();
     };
     const toggle = () => {
-      if (this.shift.done || this.shift.lost) return;
+      if (this.introOpen||this.shift.done || this.shift.lost) return;
       this.halted = !this.halted;
       if(!this.halted)volume.blur();
       this.stationAudio.setActive(this.audioActive());if(this.audioActive())this.stationAudio.unlock();
@@ -278,7 +318,7 @@ export class GameScene extends Phaser.Scene {
       if(document.hidden)this.stationAudio.setActive(false);
       if (
         document.hidden &&
-        !this.halted &&
+        !this.introOpen && !this.halted &&
         !this.shift.done &&
         !this.shift.lost
       )
@@ -286,6 +326,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.resize();
     this.scale.on("resize", () => this.resize());
+    this.setEntry(this.introOpen);
     this.renderUI();
   }
   private resize() {
@@ -414,7 +455,7 @@ export class GameScene extends Phaser.Scene {
       m.battle?.forts && Object.entries(m.battle.forts).map(([id,f])=>id+":"+Math.ceil(f?.hp??0)+":"+f?.maxHp+":"+f?.guard),
       m.done,
       m.lost,
-      this.halted,
+      this.halted,this.introOpen,
       purchaseSite?.id,
       availableActions.map((a)=>a.label),
     ].join("/");
@@ -499,7 +540,7 @@ export class GameScene extends Phaser.Scene {
         b.dataset.place = place.id;
         b.textContent = place.name;
         b.onclick = () => {
-          if (this.halted || this.shift.lost || this.shift.done) return;
+          if (this.introOpen||this.halted || this.shift.lost || this.shift.done) return;
           this.focusInfo = undefined;
           this.renderInfo();
           this.dest = { x: place.x, y: place.y };
@@ -546,7 +587,7 @@ export class GameScene extends Phaser.Scene {
               : "дежурная точка")
       : "";
     let actions = $("actions");
-    const choices = this.halted || m.lost || m.done ? [] : availableActions;
+    const choices = this.introOpen||this.halted || m.lost || m.done ? [] : availableActions;
     const display = choices.map((a) => {
       const c = purchaseSite ? m.orderAt(purchaseSite.id, a.key) : undefined;
       return {
@@ -571,14 +612,14 @@ export class GameScene extends Phaser.Scene {
         b.setAttribute("aria-label", a.text);
         b.title = a.text;
         b.onclick = () => {
-          if (this.halted || this.shift.lost || this.shift.done) return;
+          if (this.introOpen||this.halted || this.shift.lost || this.shift.done) return;
           this.shift.purchase(a.key);
           this.renderUI();
         };
       }
       actions.scrollLeft = scroll;
     }
-    $("modal").hidden = !m.done && !m.lost && !this.halted;
+    $("modal").hidden = this.introOpen||!m.done && !m.lost && !this.halted;
     if (!$("modal").hidden) {
       $("modal").querySelector("h2")!.textContent = this.halted
         ? "Пауза"
@@ -593,7 +634,7 @@ export class GameScene extends Phaser.Scene {
     const m = this.shift;
     let dx = 0,
       dy = 0;
-    if (!this.halted && !m.lost && !m.done) {
+    if (!this.introOpen&&!this.halted && !m.lost && !m.done) {
       let k = this.keys;
       if (k) {
         dx = +(k.D.isDown || k.RIGHT.isDown) - +(k.A.isDown || k.LEFT.isDown);
@@ -643,16 +684,16 @@ export class GameScene extends Phaser.Scene {
       );
     }
     this.stationAudio.observe(m,this.audioActive());
-    this.metrics.observe(m);
-    if (m.age >= this.nextSave) {
+    if(!this.introOpen)this.metrics.observe(m);
+    if (!this.introOpen&&m.age >= this.nextSave) {
       persist(m);
       this.nextSave = m.age + 5;
     }
-    if ((m.done || m.lost) && !this.finishedSaved) {
+    if (!this.introOpen&&(m.done || m.lost) && !this.finishedSaved) {
       persist(m);
       this.finishedSaved = true;
     }
-    const cue=this.phaseCue.update(m.phase,m.age,this.halted||m.done||m.lost);
+    const cue=this.phaseCue.update(m.phase,m.age,this.introOpen||this.halted||m.done||m.lost);
     const app=$("app");
     if(cue.kind){if(app.dataset.phaseCue!==cue.kind)app.dataset.phaseCue=cue.kind;}
     else if(app.dataset.phaseCue)delete app.dataset.phaseCue;
@@ -661,7 +702,7 @@ export class GameScene extends Phaser.Scene {
     this.diorama.render(
       m,
       !!(dx || dy),
-      this.halted || m.done || m.lost,
+      this.introOpen||this.halted || m.done || m.lost,
       this.dest,cue,
     );
     if (m.noticeId !== this.lastNotice) {

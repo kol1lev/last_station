@@ -10,7 +10,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('STATION_CHROMIUM'),args=['--no-sandbox','--disable-gpu','--single-process','--no-zygote'])
     page=browser.new_page(viewport={'width':1180,'height':820}); errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
-    page.goto(FILE);page.locator('canvas').wait_for();page.locator('#pause').click()
+    page.goto(FILE);page.locator('#introStart').click();page.locator('canvas').wait_for();page.locator('#pause').click()
     slider=page.locator('#soundVolume');slider.wait_for(state='visible');before=state(page)
     slider.focus()
     for key,expected in [('Home','0'),('ArrowRight','5'),('ArrowUp','10'),('End','100'),('ArrowLeft','95'),('ArrowDown','90')]:

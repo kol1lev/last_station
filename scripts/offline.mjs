@@ -16,8 +16,15 @@ const style = html.match(
 );
 if (!script || !style)
   throw Error("Vite output does not contain its expected JS and CSS inputs.");
-const js = await readFile(join(dir, script[1]), "utf8"),
-  css = await readFile(join(dir, style[1]), "utf8");
+const js = await readFile(join(dir, script[1]), "utf8");
+let css = await readFile(join(dir, style[1]), "utf8");
+for(const name of ["Nunito-Regular.woff2","Nunito-Bold.woff2"]){
+  const encoded="data:font/woff2;base64,"+(await readFile(join(dir,"fonts",name))).toString("base64");
+  const absolute="/fonts/"+name,relative=".."+absolute;
+  const literal=css.includes(relative)?relative:absolute;
+  if(!css.includes(literal))throw Error("Missing local font URL: "+literal);
+  css=css.replaceAll(literal,encoded);
+}
 html = html
   .replace(style[0], () => "<style>" + css + "</style>")
   .replace(
@@ -29,7 +36,7 @@ html = html
       Buffer.from(js, "utf8").toString("base64") +
       '"></script>',
   );
-const license = await readFile(join(dir, "THIRD_PARTY.txt"), "utf8");
+const license = await readFile(join(dir, "THIRD_PARTY.txt"), "utf8")+"\n\n"+await readFile(join(dir,"fonts","OFL.txt"),"utf8");
 html = html.replace(
   "</body>",
   () =>

@@ -10,7 +10,7 @@ with sync_playwright() as p:
  page.on('console',lambda x:warnings.append(x.text[:160]) if x.type in ['error','warning'] else None)
  page.goto((Path(__file__).resolve().parents[1]/'local-play'/'Последний вокзал.html').as_uri());page.wait_for_timeout(500)
  if errors:raise RuntimeError(str(errors))
- page.locator('canvas').wait_for();page.locator('#route').click();page.wait_for_function("()=>Number(document.querySelector('#wood').textContent)>0",timeout=14000);hint=page.locator('#hint').inner_text()
+ page.locator('#introStart').wait_for(state='visible');page.locator('#introStart').click();page.locator('canvas').wait_for();page.locator('#route').click();page.wait_for_function("()=>Number(document.querySelector('#wood').textContent)>0",timeout=14000);hint=page.locator('#hint').inner_text()
  print('offline file:',hint,page.locator('#readout').inner_text(),errors,net,warnings)
  assert 'заготовка' in hint and not errors and not net and not warnings
  if os.environ.get('STATION_SCREEN'):page.screenshot(path=os.environ['STATION_SCREEN'])
