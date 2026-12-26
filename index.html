@@ -1,28 +1,6 @@
-<!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#111827" />
-    <title>Game Dev Starter</title>
-    <!-- Yandex.Metrika counter -->
-    <script type="text/javascript">
-      (function(m,e,t,r,i,k,a){
-          m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
-          m[i].l=1*new Date();
-          for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
-          k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
-      })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=114657868', 'ym');
-
-      ym(114657868, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
-    </script>
-    <!-- /Yandex.Metrika counter -->
-  </head>
-  <body>
-    <noscript><div><img src="https://mc.yandex.ru/watch/114657868" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
-    <main id="app">
-      <div id="game"></div>
-    </main>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
-</html>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#12292e"><title>Последний вокзал • Северная линия</title></head><body><main id="app">
+<header><div><small>СЕВЕРНАЯ ЖЕЛЕЗНАЯ ДОРОГА &nbsp; / &nbsp; ЛИНИЯ 09</small><h1>Последний вокзал</h1></div><button id="pause" aria-label="Пауза">Ⅱ</button></header>
+<section class="console"><div><small id="chapter">01 / ПЕРВЫЙ ОГОНЬ</small><strong id="goal"></strong></div><div id="readout"></div></section>
+<section id="field" aria-label="Игровой двор"><div id="game"></div><div id="toast" role="status"></div><div id="modal" hidden><div><small>СЕВЕРНАЯ ЛИНИЯ · ДЕПЕША</small><h2></h2><p></p><button id="resume">Продолжить</button><button id="again">Новая смена</button></div></div></section>
+<details id="plan"><summary>Схема двора · выбрать, куда идти</summary><nav id="stops" aria-label="Маршрут по станции"></nav></details><footer><div id="hint"></div><div id="actions"></div><p>WASD / стрелки или касание земли для движения. У объекта работа идёт автоматически.</p></footer>
+</main><script type="module" src="/src/main.ts"></script></body></html>
