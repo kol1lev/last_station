@@ -1,5 +1,5 @@
 import { FORT_SITES, type FortId } from "./perimeter.ts";
-import { WORLD, SPAWN, POINTS, PASSENGER_EXIT } from "./layout.ts";
+import { WORLD, SPAWN, POINTS, PASSENGER_EXIT, PASSENGER_ARRIVAL } from "./layout.ts";
 import {
   createNodes,
   harvestRadius,
@@ -225,13 +225,14 @@ export class CoreShift {
   transfer?: Transfer;
   transfers: Transfer[] = [];
   private transferId = 0;
-  // Two stranded people are already at the station when a fresh shift begins.
-  // Everyone arriving later still walks in physically from the railway.
+  // The two initial people already have reservations, but are visibly
+  // approaching from the western gate rather than appearing in the queue.
   passengers: Passenger[] = [
-    { id: 1, x: POINTS.hall.x + 32, y: POINTS.hall.y + 27, state: "wait" },
-    { id: 2, x: POINTS.hall.x + 57, y: POINTS.hall.y + 27, state: "wait" },
+    {id:1,...PASSENGER_ARRIVAL[0],state:"arrive",arrivalStep:1},
+    {id:2,x:1080,y:778,state:"arrive",arrivalStep:0,arrivalDelay:.6},
   ];
   private nextPassenger = 3;
+  private arrivalSpawnClock=0;
   resetPassengerIds() {
     this.nextPassenger = Math.max(0, ...this.passengers.map((p) => p.id)) + 1;
   }
@@ -261,19 +262,42 @@ export class CoreShift {
       (p) => p.state !== "leave" || (p.leaveStep??0)<PASSENGER_EXIT.length,
     );
     let waiting = this.passengers.filter((p) => p.state !== "leave");
-    while (waiting.length < this.queue && this.passengers.length < 25) {
+    this.arrivalSpawnClock=Math.max(0,this.arrivalSpawnClock-dt);
+    // Normal reservations appear at the established phase interval. If a
+    // very old save has only queue counts, reconstruct its visitors gradually.
+    if (waiting.length < this.queue && this.passengers.length < 25 && this.arrivalSpawnClock<=0) {
       const p: Passenger = {
-        id: this.nextPassenger++,
-        x: POINTS.hall.x + 90 + (waiting.length % 2) * 17,
-        y: POINTS.hall.y - 125,
-        state: "arrive",
+        id: this.nextPassenger++, ...PASSENGER_ARRIVAL[0],
+        state: "arrive",arrivalStep:1,
       };
-      this.passengers.push(p);
-      waiting.push(p);
+      this.passengers.push(p);waiting.push(p);this.arrivalSpawnClock=.5;
     }
     for (let [i, p] of waiting.entries()) {
+      if(p.state==="arrive"&&(p.arrivalDelay??0)>0){p.arrivalDelay=Math.max(0,p.arrivalDelay!-dt);continue;}
+      const waypoint=p.state==="arrive"?PASSENGER_ARRIVAL[p.arrivalStep??PASSENGER_ARRIVAL.length]:undefined;
+      if(waypoint){
+        if(walkPassenger(p,waypoint.x,waypoint.y,dt)){
+          p.arrivalStep=(p.arrivalStep??0)+1;
+          if(p.arrivalStep===PASSENGER_ARRIVAL.length){p.approachStep=0;p.approachSlot=i;}
+        }
+        continue;
+      }
       const x = POINTS.hall.x + 32 + (i % 2) * 25,
         y = POINTS.hall.y + 27 + Math.floor(i / 2) * 23;
+      p.arrivalStep=PASSENGER_ARRIVAL.length;
+      if(p.state==="arrive"&&p.approachStep!==undefined){
+        // Approach a free queue slot from its exposed edge. The far column
+        // comes around the bottom of the occupied row rather than walking
+        // through the passenger already waiting in the near column.
+        if(p.approachSlot!==i){p.approachStep=0;p.approachSlot=i;}
+        const left=POINTS.hall.x+10,right=POINTS.hall.x+83;
+        const route=i%2?[{x:left,y:y+25},{x:right,y:y+25},{x:right,y},{x,y}]:[{x:left,y},{x,y}];
+        const next=route[p.approachStep];
+        if(next&&walkPassenger(p,next.x,next.y,dt))p.approachStep++;
+        if(p.approachStep<route.length)continue;
+        delete p.approachStep;delete p.approachSlot;
+        p.state="wait";continue;
+      }
       if (walkPassenger(p, x, y, dt)) p.state = "wait";
       else if (p.state === "wait") p.state = "arrive";
     }
@@ -434,7 +458,7 @@ export class CoreShift {
   serve() {
     if (!this.done && !this.lost && this.admission.ready) {
       const p = this.passengers.find((p) => p.state === "wait")!;
-      p.state = "leave";p.leaveStep=0;
+      p.state = "leave";p.leaveStep=0;delete p.arrivalStep;delete p.arrivalDelay;delete p.approachStep;delete p.approachSlot;
       this.fly("coin", p.x, p.y - 24, this.x, this.y - 32);
       this.queue--;
       this.heat -= B.passengerHeat;

@@ -397,7 +397,9 @@ export class GameScene extends Phaser.Scene {
       "style",
       "width:" + m.heat + "%",
     );
-    $("tokens").textContent = String(m.coins);
+    $("tokens").textContent = m.coins>=1e6?new Intl.NumberFormat("ru",{notation:"compact",maximumFractionDigits:1}).format(m.coins):String(m.coins);
+    $("tokens").title=String(m.coins);
+    $("tokens").parentElement?.setAttribute("aria-label","Монеты: "+m.coins);
     $("bagInfinity").hidden=!m.bottomless;
     for (let k of ["wood", "scrap", "coal"] as const)
       $(k).textContent = m.bag[k] < 10000000 ? String(m.bag[k]) :
@@ -481,11 +483,14 @@ export class GameScene extends Phaser.Scene {
     $("dispatch").textContent = m.battle
       ? m.battle.clear
         ? "✓"
-        : m.battle.between
+        : m.battle.wave===6&&m.battle.between&&!m.battle.boarding
+          ? "⏸"
+          : m.battle.between
           ? Math.max(0, Math.ceil(m.battle.rest)) + "с"
           : "!"
       : "";
     $("dispatch").title = m.battleHUD;
+    $("dispatch").setAttribute("aria-label",m.battleHUD);
     $("hint").textContent = site
       ? site.name +
         " · " +

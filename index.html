@@ -45,9 +45,10 @@
           <h1 id="goal" class="sr-only">Почини печь</h1>
           <div id="taskDisplay" aria-hidden="true"></div>
           <div id="nextStep" aria-live="polite"></div>
-          <button id="route" title="Необязательная помощь с маршрутом">
-            Цель
-          </button>
+          <div class="mission-tools">
+            <button id="route" title="Необязательная помощь с маршрутом">Цель</button>
+            <div id="dispatch" role="status" aria-label="Время до следующей волны" hidden></div>
+          </div>
         </div>
         <div class="meters" aria-label="Ресурсы">
           <div class="primary">
@@ -113,7 +114,6 @@
           <small id="stock" hidden></small>
         </div>
         <output id="readout" class="sr-only"></output>
-        <div id="dispatch" hidden></div>
       </section>
       <details id="plan">
         <summary aria-label="Карта двора">

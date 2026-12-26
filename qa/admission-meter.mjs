@@ -15,7 +15,10 @@ for (const phase of [1, 2, 3]) {
   m.fixed = true;
   assert.equal(m.admission.reason, "fuel");
   assert.equal(m.serve(), false);
-  m.fuelled = true;
+  m.fuelled = true;m.heat=100;
+  assert.equal(m.admission.slots,0);assert(!m.serve(),"arrival not yet at queue");
+  for(let i=0;i<180&&m.passengers.filter(p=>p.state==="wait").length<2;i++)m.tick(.05,0,0);
+  assert.equal(m.passengers.filter(p=>p.state==="wait").length,2);
   for (const [delta, slots] of [[-0.01, 0], [0, 1], [cost-0.01,1], [cost, 2], [50,2]]) {
     m.heat = min + delta;
     const a = m.admission;

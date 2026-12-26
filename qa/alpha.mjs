@@ -104,7 +104,14 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
   if (b.wave >= 2 && b.monsters.length >= 3) capture("defense");
   if (b.boarding && b.monsters.length) capture("boarding");
   if (b.departure >= 0) {wait(1);continue;}
-  if(m.heat<43&&(!b.monsters.length||m.heat<26)){refuel(78);continue;}
+  if(m.heat<55&&(!b.monsters.length||m.heat<35)){refuel(88);continue;}
+  // The larger map and real flowing queue require a sensible fuel reserve.
+  // All three improvements below are paid from actual passenger earnings.
+  if(b.towers>=2&&!b.monsters.length){
+    if(m.pack<2&&m.coins>=m.costFor("pack").coins){purchase("pack");continue;}
+    if(m.toolLevels.coal===0&&m.coins>=m.costFor("pick").coins){purchase("pick");continue;}
+    if(!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){purchase("stokerBoost");continue;}
+  }
   if(!b.monsters.length&&!m.crew.some(w=>w.job==="mechanic")&&m.coins>=18){visit("workshop");purchase("mechanic");}
   // Platform maintenance is exclusively the hired mechanic's physical job.
   if (b.integrity < 45 && !m.crew.some(w=>w.job==="mechanic") && m.coins>=18) {

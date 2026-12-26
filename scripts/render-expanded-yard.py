@@ -167,6 +167,10 @@ def terrain():
  def safe(x,y):
   # Margin keeps painted background trees, stakes and rocks out of live plots.
   return not any(any(contains(edge,(x+dx,y+dy)) for dx in [-18,0,18] for dy in [-18,0,18]) for _,edge in all_biomes.values())
+ def mine_sign_clear(x,y):
+  # No decorative sign or post in the mine, including its tall projected body.
+  return not any(any(contains(outer,(x+dx,y+dy)) for dx in [-14,0,14] for dy in [-34,-17,0,7])
+                 for (resource,_,_),(_,outer)in all_biomes.items()if resource=='scrap')
  a.append('<defs><linearGradient id="snow" x2=".8" y2="1"><stop stop-color="#b8dbea"/><stop offset=".70" stop-color="#daecdf"/><stop offset="1" stop-color="#c5e2de"/></linearGradient><pattern id="walk" width="42" height="25" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><rect width="42" height="25" fill="#c0cec2"/><path d="M0 0H42M0 12H42M6 0v12m22 0v12" fill="none" stroke="#9fb6ae" stroke-width="1.1"/></pattern></defs>')
  a.append(f'<rect width="{W}" height="{H}" fill="url(#snow)"/>')
  # The expanded basin has its own perimeter: a partially frozen western river,
@@ -408,7 +412,8 @@ def terrain():
   tile(x,y,w,d,5,'#edf4e5','#819fa8');tile(x,y,w-4,d-1,2,'#bbcfc7' if n not in [0,1] else '#cdc6a9','#afc2ba')
   for i in range(1,7):
    t=i/7;line(f'M{x-w+w*t:.1f} {y-d*t:.1f}l{w:.1f} {d:.1f}','#e0eee0',1)
- for x,y in [(610,406),(828,420),(720+70,503),(656,525),(875,485),(612,613),(844,544),(603,315),(874,327),(1122,368),(1037,502),(890,651),(544,727),(397,641),(327,285),(511,267),(825,211)]:sign(x,y)
+ for x,y in [(610,406),(828,420),(720+70,503),(656,525),(875,485),(612,613),(844,544),(603,315),(874,327),(1122,368),(1037,502),(890,651),(544,727),(397,641),(327,285),(511,267),(825,211)]:
+  if mine_sign_clear(x+540,y+370):sign(x,y)
  # Peripheral landscape details will be drawn in world coordinates.
  for x,y in [(187,445),(269,531),(282,638),(376,794),(543,568),(610,477),(827,376),(857,531),(1080,628),(1287,680),(1321,464),(1027,318),(1190,253)]:
   poly([(x-11,y),(x-7,y-8),(x+4,y-10),(x+12,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-9,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
@@ -417,7 +422,8 @@ def terrain():
   if safe(x+340,y+240):tree(x,y,k)
  for x,y in [(279,530),(334,756),(486,931),(554,1011),(680,1056),(826,990),(1009,1085),(1324,1027),(1476,938),(1666,821),(1630,633),(1728,428),(1488,386),(1120,258),(583,367)]:
   poly([(x-13,y),(x-7,y-8),(x+4,y-10),(x+13,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-10,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
- for x,y in [(308,605),(550,902),(803,1017),(1440,947),(1587,831),(1616,595),(1387,386),(541,337)]:sign(x,y)
+ for x,y in [(308,605),(550,902),(803,1017),(1440,947),(1587,831),(1616,595),(1387,386),(541,337)]:
+  if mine_sign_clear(x+340,y+240):sign(x,y)
  a.append('</g>')
  # Mine spur from the portal apron to the extraction area, visible silver rails.
  d='M1850 563 Q1854 600 1859 634 Q1866 655 1908 672'
@@ -449,6 +455,6 @@ def terrain():
    line(f'M{x+9} {y-6}l15 6','#9fc1c8',1.4)
  # Practical wooden waymarks beside the connecting routes.
  for x,y in [(412,649),(494,1105),(626,1287),(1002,1371),(1618,1388),(1965,1162),(2220,1005),(1998,700),(1710,505)]:
-  if safe(x,y):sign(x,y)
+  if safe(x,y) and mine_sign_clear(x,y):sign(x,y)
  (DIR/'yard.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">'+''.join(a)+'</svg>')
 terrain()

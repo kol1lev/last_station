@@ -224,7 +224,6 @@ export class Diorama {
       ["platform-bench", 1188, 920, 0.77],
       ["water-tower", 284, 384, 0.88],
       ["baggage", 434, 776, 0.65],
-      ["platform-bench", 1474, 532, 0.72],
     ] as const)
       this.closeProps.push(this.image(name, x+EXPANSION.x, y+EXPANSION.y, size).setDepth(y+EXPANSION.y-1));
     this.image("yard", 0, 0, 1).setOrigin(0).setDepth(-30);
@@ -1541,7 +1540,7 @@ export class Diorama {
         x = Phaser.Math.Linear(x, depot.x - (i % 2 ? 199 : 381), ease);
         y = Phaser.Math.Linear(y, depot.y - 25 - (i % 2 ? 0 : 5), ease);
       }
-      const walking = evacuating || person?.state !== "wait";
+      const walking = evacuating || person?.state !== "wait" && (person?.arrivalDelay??0)<=0;
       const identity=person?.id??100000+i;
       if(this.guestIds[i]!==identity){this.guestIds[i]=identity;this.directionPos.delete(guest);}
       this.direct(guest,"guest",x,y);

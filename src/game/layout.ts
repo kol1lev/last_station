@@ -22,6 +22,13 @@ export const MINE = {x:1850,y:640,portalY:565} as const;
 export const POINTS = {...v4Points,wood:{x:1260,y:1095},coal:{x:860,y:815},scrap:{x:MINE.x,y:MINE.y}};
 /** Physical pedestrian route from the receiving apron up the east flank
  * to the elevated railway platform. Keep aligned with the baked road. */
+/** New guests appear at the west gate, take the open road into the yard,
+ * turn smoothly at the central intersection and approach the queue. */
+export const PASSENGER_ARRIVAL=[
+ {x:1107,y:784.3},{x:1170,y:799},
+ {x:1233,y:813},{x:1251,y:813},{x:1260,y:804},
+ {x:1260,y:770},{x:1260,y:735},
+] as const;
 export const PASSENGER_EXIT=[
  {x:1354,y:730},{x:1373,y:714},{x:1383,y:688},
  {x:1383,y:632},{x:1383,y:564},{x:1368,y:537},

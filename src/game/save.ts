@@ -1,6 +1,7 @@
 import {
   WORLD,
   PASSENGER_EXIT,
+  PASSENGER_ARRIVAL,
   SPAWN,
   POINTS,
   oldPoints,
@@ -279,7 +280,12 @@ export function restore(text: string): AlphaShift | undefined {
           x: Number(p.x) + (legacy ? POINTS.hall.x - old.hall.x : 0),
           y: Number(p.y) + (legacy ? POINTS.hall.y - old.hall.y : 0),
           state: p.state as "arrive" | "wait" | "leave",
-          ...(p.state==="leave"?{leaveStep:Number.isInteger(p.leaveStep)&&finite(p.leaveStep,0,PASSENGER_EXIT.length)?Number(p.leaveStep):0}:{}),
+          ...(p.state==="leave"?{leaveStep:Number.isInteger(p.leaveStep)&&finite(p.leaveStep,0,PASSENGER_EXIT.length)?Number(p.leaveStep):0}:{
+            arrivalStep:Number.isInteger(p.arrivalStep)&&finite(p.arrivalStep,0,PASSENGER_ARRIVAL.length)?Number(p.arrivalStep):PASSENGER_ARRIVAL.length,
+            ...(finite(p.arrivalDelay,0,2)?{arrivalDelay:Number(p.arrivalDelay)}:{}),
+            ...(p.state==="arrive"&&Number.isInteger(p.approachStep)&&finite(p.approachStep,0,4)&&Number.isInteger(p.approachSlot)&&finite(p.approachSlot,0,B.maxQueue-1)?
+              {approachStep:Number(p.approachStep),approachSlot:Number(p.approachSlot)}:{})
+          }),
         });
       }
       m.resetPassengerIds();

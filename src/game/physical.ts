@@ -28,6 +28,10 @@ export type Passenger = {
   y: number;
   state: "arrive" | "wait" | "leave";
   leaveStep?:number;
+  arrivalStep?:number;
+  arrivalDelay?:number;
+  approachStep?:number;
+  approachSlot?:number;
 };
 export function walkPassenger(p: Passenger, x: number, y: number, dt: number) {
   const dx = x - p.x,
