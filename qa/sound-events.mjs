@@ -78,7 +78,11 @@ class FakeNode {
 class FakeSource extends FakeNode{
   loop=false;buffer=null;onended=null;running=false;
   constructor(owner){super();this.owner=owner;}
-  start(){this.running=true;this.owner.sources.push(this);}
+  start(){
+    this.running=true;this.owner.sources.push(this);
+    // The synchronous one-sample WebKit primer is silent and immediately ends.
+    if(this.buffer?.length===1)queueMicrotask(()=>{this.running=false;this.onended?.();});
+  }
   stop(){this.running=false;}
 }
 class FakeContext{
@@ -89,11 +93,12 @@ class FakeContext{
   createStereoPanner(){return new FakeNode();}
   createBuffer(_channels,length,_rate){
     const signal=new Float32Array(length);
-    return{getChannelData(){return signal;}};
+    return{length,getChannelData(){return signal;}};
   }
   createBufferSource(){return new FakeSource(this);}
-  resume(){this.state="running";return Promise.resolve();}
-  suspend(){this.state="suspended";return Promise.resolve();}
+  resume(){if(this.stalled)return new Promise(()=>{});this.state="running";this.onstatechange?.();return Promise.resolve();}
+  suspend(){this.state="suspended";this.onstatechange?.();return Promise.resolve();}
+  close(){this.state="closed";this.onstatechange?.();return Promise.resolve();}
 }
 const memory=new Map();
 Object.defineProperty(globalThis,"window",{value:{AudioContext:FakeContext},configurable:true});
@@ -122,10 +127,10 @@ sound.unlock();await settle();
 const ctx=FakeContext.instances[0];
 assert(ctx);
 assert.equal(ctx.sources.filter(s=>s.loop&&s.running).length,1);
-assert.equal(ctx.sources.filter(s=>!s.loop).length,0,"no replay when unlocking");
+assert.equal(ctx.sources.filter(s=>!s.loop&&s.buffer?.length>1).length,0,"no replay when unlocking");
 strike();
 assert.equal(ctx.sources.filter(s=>!s.loop&&s.running).length,1);
-const first=ctx.sources.find(s=>!s.loop);
+const first=ctx.sources.find(s=>!s.loop&&s.buffer?.length>1);
 assert(first.buffer.getChannelData(0).some(v=>v!==0));
 sound.observe(sim,true);
 assert.equal(ctx.sources.filter(s=>!s.loop&&s.running).length,1);
@@ -153,9 +158,65 @@ document.hidden=false;listener();await settle();
 assert(ctx.sources.some(s=>s.loop&&s.running));
 sound.reset(sim);
 assert(!ctx.sources.some(s=>!s.loop&&s.running));
-sound.setVolume(0);assert(!ctx.sources.some(s=>s.running));
+assert.equal(sound.needsUnlock,false);
+
+// WebKit media interruption: another gesture must rebuild the broken context.
+ctx.state="interrupted";ctx.onstatechange?.();
+assert(sound.needsUnlock);
+assert(!ctx.sources.some(s=>s.running));
+sound.unlock();await settle();
+const recovered=FakeContext.instances.at(-1);
+assert.notEqual(recovered,ctx);
+assert.equal(ctx.state,"closed");
+assert.equal(recovered.state,"running");
+assert.equal(recovered.sources.filter(s=>s.loop&&s.running).length,1);
+assert.equal(sound.needsUnlock,false);
+
+// Safari may leave resume promises pending indefinitely. A later real tap
+// rebuilds only a stale locked context, never one that is running.
+recovered.state="suspended";recovered.stalled=true;recovered.onstatechange?.();
+sound.unlock();await settle();
+assert(sound.needsUnlock);
+await new Promise(r=>setTimeout(r,1250));
+sound.unlock();await settle();
+const unstalled=FakeContext.instances.at(-1);
+assert.notEqual(unstalled,recovered);
+assert.equal(recovered.state,"closed");
+assert.equal(unstalled.state,"running");
+assert(!sound.needsUnlock);
+assert.equal(unstalled.sources.filter(s=>s.loop&&s.running).length,1);
+
+// A failed constructor is not a permanent mute; retry from the next click.
+let attempts=0;
+class FlakyContext extends FakeContext{
+  constructor(){if(attempts++===0)throw Error("transient iOS context failure");super();}
+}
+Object.defineProperty(globalThis,"window",{value:{webkitAudioContext:FlakyContext},configurable:true});
+const retry=new StationSound();
+retry.reset(sim);retry.setActive(false);
+retry.unlock();assert.equal(attempts,0,"intro-inactive gesture never creates context");
+retry.setActive(true);retry.unlock();assert.equal(attempts,1);assert(retry.needsUnlock);
+retry.unlock();await settle();assert.equal(attempts,2);assert(!retry.needsUnlock);
+retry.setActive(false);
+// A replacement context may report "running" immediately. It must still get
+// its own synchronous silent primer rather than inherit the old unlock flag.
+class RunningReplacement extends FakeContext{
+  constructor(){super();this.state="running";}
+}
+Object.defineProperty(globalThis,"window",{value:{AudioContext:RunningReplacement},configurable:true});
+const replacement=new StationSound();
+replacement.reset(sim);replacement.unlock();await settle();
+const runningFirst=FakeContext.instances.at(-1);
+assert(runningFirst.sources.some(s=>s.buffer?.length===1));
+runningFirst.state="closed";runningFirst.onstatechange?.();
+replacement.unlock();await settle();
+const runningNext=FakeContext.instances.at(-1);
+assert.notEqual(runningNext,runningFirst);
+assert(runningNext.sources.some(s=>s.buffer?.length===1),"replacement already-running context must receive primer");
+replacement.setActive(false);
+sound.setVolume(0);assert(!unstalled.sources.some(s=>s.running));
 const saved=new StationSound();assert.equal(saved.volume,0);
 Object.defineProperty(globalThis,"localStorage",{get(){throw Error("blocked storage");},configurable:true});
 const blocked=new StationSound();assert.equal(blocked.volume,.55);
 blocked.setVolume(.2);assert.equal(blocked.volume,.2);
-console.log("PASS gesture only, real procedural PCM, one loop, 12 concurrent sources, mute/pause/hide/volume and storage failure");
+console.log("PASS gesture only, silent primer, real PCM, one wind loop, 12 concurrent sources, mute/pause/hide/volume, interrupted/stalled Safari recovery, constructor retry and storage failure");

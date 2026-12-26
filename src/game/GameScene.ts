@@ -48,7 +48,9 @@ export class GameScene extends Phaser.Scene {
   private soundControls(){
     const button=$("soundToggle"),slider=$<HTMLInputElement>("soundVolume"),volume=Math.round(this.stationAudio.volume*100);
     button.dataset.muted=String(this.stationAudio.muted);
-    const label=this.stationAudio.muted?"Включить звук":"Выключить звук";
+    const pending=this.stationAudio.needsUnlock;
+    button.dataset.pending=String(pending);
+    const label=this.stationAudio.muted?"Включить звук":pending?"Запустить звук":"Выключить звук";
     button.title=label;button.setAttribute("aria-label",label);button.setAttribute("aria-pressed",String(this.stationAudio.muted));
     slider.value=String(volume);$("soundVolumeValue").textContent=volume+"%";
   }
@@ -74,13 +76,19 @@ export class GameScene extends Phaser.Scene {
     }
     this.lastUI="";
   }
-  private startShift(){
+  private startShift(trusted=false){
     if(!this.introOpen)return;
-    this.halted=false;this.setEntry(false);this.metrics.begin(this.shift,false);
+    this.halted=false;
+    // Keep Safari's transient activation: start/resume WebAudio directly
+    // inside the CTA click, before persistence or rebuilding the UI.
+    this.introOpen=false;
+    this.stationAudio.setActive(this.audioActive());
+    if(trusted)this.stationAudio.unlock(true);
+    this.setEntry(false);this.metrics.begin(this.shift,false);
     // Mark the user's actual start immediately, even before the first normal
     // autosave, so reload never repeats the welcome for this active run.
     persist(this.shift);
-    this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.stationAudio.unlock();
+    this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());
     this.renderUI();
   }
   private showInfo(choice: InfoChoice) {
@@ -165,16 +173,38 @@ export class GameScene extends Phaser.Scene {
     this.introOpen=!resumed;
     this.phaseCue.reset(this.shift.phase);
     this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.soundControls();
-    const unlockSound=()=>{if(this.audioActive())this.stationAudio.unlock();};
-    window.addEventListener("pointerdown",unlockSound,{passive:true});
-    window.addEventListener("pointerup",unlockSound,{passive:true});
-    window.addEventListener("touchend",unlockSound,{passive:true});
-    window.addEventListener("keydown",unlockSound);
-    $("soundToggle").onclick=()=>{
-      this.stationAudio.setMuted(!this.stationAudio.muted);this.soundControls();
-      if(!this.stationAudio.muted&&this.audioActive())this.stationAudio.unlock();
+    const unlockSound=(event:Event)=>{
+      if(!event.isTrusted||!this.audioActive())return;
+      const target=event.target;
+      // Explicit buttons manage their own click gesture. In particular,
+      // soundToggle must see a suspended-but-unmuted context before retrying.
+      if(target instanceof Element&&target.closest("#introStart,#soundToggle,#resume,#pause,#again"))return;
+      // Touch pointerdown alone is not a reliable WebKit activation.
+      if(event.type==="pointerdown"&&(event as PointerEvent).pointerType!=="mouse")return;
+      this.stationAudio.unlock();
     };
-    $<HTMLInputElement>("soundVolume").oninput=(e)=>{this.stationAudio.setVolume(Number((e.target as HTMLInputElement).value)/100);this.soundControls();};
+    const capturePassive={capture:true,passive:true};
+    window.addEventListener("pointerdown",unlockSound,capturePassive);
+    window.addEventListener("pointerup",unlockSound,capturePassive);
+    window.addEventListener("touchend",unlockSound,capturePassive);
+    window.addEventListener("click",unlockSound,capturePassive);
+    window.addEventListener("keydown",unlockSound,{capture:true});
+    $("soundToggle").onclick=(e)=>{
+      if(this.stationAudio.muted){
+        this.stationAudio.setMuted(false);
+        if(e.isTrusted&&this.audioActive())this.stationAudio.unlock(true);
+      }else if(this.stationAudio.needsUnlock){
+        // A user who never heard audio can tap the icon to retry WebKit
+        // authorization without accidentally muting the already-enabled setting.
+        if(e.isTrusted&&this.audioActive())this.stationAudio.unlock(true);
+      }else this.stationAudio.setMuted(true);
+      this.soundControls();
+    };
+    $<HTMLInputElement>("soundVolume").oninput=(e)=>{
+      this.stationAudio.setVolume(Number((e.target as HTMLInputElement).value)/100);
+      if(e.isTrusted&&this.audioActive()&&!this.stationAudio.muted&&this.stationAudio.needsUnlock)this.stationAudio.unlock();
+      this.soundControls();
+    };
     if(resumed)this.metrics.begin(this.shift,true);
     this.nextSave = this.shift.age + 5;
     window.addEventListener("pagehide", () => {if(!this.introOpen)persist(this.shift);this.stationAudio.setActive(false);});
@@ -257,7 +287,7 @@ export class GameScene extends Phaser.Scene {
       this.shift.resetUpgradeHold();
       this.stick.reset();
     });
-    $("introStart").onclick=(e)=>{e.stopPropagation();this.startShift();};
+    $("introStart").onclick=(e)=>{e.stopPropagation();this.startShift(e.isTrusted);};
     $("intro").addEventListener("keydown",e=>{
       if(e.key==="Tab"){e.preventDefault();$("introStart").focus({preventScroll:true});}
       e.stopPropagation(); // native Enter/Space button activation still works.
@@ -290,17 +320,17 @@ export class GameScene extends Phaser.Scene {
       this.renderUI();
       this.renderInfo();
     };
-    $("resume").onclick = () => {
-      volume.blur();
+    $("resume").onclick = (e) => {
       this.halted = false;
-      this.stationAudio.setActive(this.audioActive());this.stationAudio.unlock();
+      this.stationAudio.setActive(this.audioActive());if(e.isTrusted)this.stationAudio.unlock(true);
+      volume.blur();
       this.renderUI();
     };
-    const toggle = () => {
+    const toggle = (trusted=false) => {
       if (this.introOpen||this.shift.done || this.shift.lost) return;
       this.halted = !this.halted;
+      this.stationAudio.setActive(this.audioActive());if(trusted&&this.audioActive())this.stationAudio.unlock(true);
       if(!this.halted)volume.blur();
-      this.stationAudio.setActive(this.audioActive());if(this.audioActive())this.stationAudio.unlock();
       this.shift.resetUpgradeHold();
       this.dest = undefined;
       this.stick.reset();
@@ -308,11 +338,11 @@ export class GameScene extends Phaser.Scene {
       this.renderUI();
     };
     $("pause").hidden = false;
-    $("pause").onclick = toggle;
+    $("pause").onclick = e=>toggle(e.isTrusted);
     window.addEventListener("keydown", (e: KeyboardEvent) => {
       if ((e.code === "KeyP" || e.code === "Escape") && !e.repeat) {
         e.preventDefault();
-        toggle();
+        toggle(e.isTrusted);
       }
     });
     document.addEventListener("visibilitychange", () => {
@@ -685,6 +715,7 @@ export class GameScene extends Phaser.Scene {
       );
     }
     this.stationAudio.observe(m,this.audioActive());
+    if($("soundToggle").dataset.pending!==String(this.stationAudio.needsUnlock))this.soundControls();
     if(!this.introOpen)this.metrics.observe(m);
     if (!this.introOpen&&m.age >= this.nextSave) {
       persist(m);

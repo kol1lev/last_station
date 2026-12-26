@@ -244,6 +244,11 @@ export class StationSound {
   private prefs=readPrefs();
   get volume():number{return this.prefs.volume;}
   get muted():boolean{return this.prefs.muted;}
+  /** Unmuted intent is separate from the browser granting audio playback. */
+  get needsUnlock():boolean {
+    return !this.unsupported&&this.active&&!this.prefs.muted&&this.prefs.volume>0
+      &&(!this.context||this.context.state!=="running");
+  }
   private context?:AudioContext;
   private master?:GainNode;
   private effectGain=.075;
@@ -257,6 +262,8 @@ export class StationSound {
   private unlocked=false;
   private unsupported=false;
   private transportToken=0;
+  private resumePendingAt=-Infinity;
+  private primeSource?:AudioBufferSourceNode;
   constructor(){
     if(typeof document!=="undefined")
       document.addEventListener("visibilitychange",()=>this.syncTransport());
@@ -264,34 +271,90 @@ export class StationSound {
   private store():void {
     try{globalThis.localStorage?.setItem(PREF_KEY,JSON.stringify(this.prefs));}catch{}
   }
-  /** Call synchronously inside a real pointer/keyboard gesture only. */
-  unlock():void {
-    if(this.unsupported)return;
-    if(!this.context){
-      if(typeof window==="undefined")return;
-      const Ctor=window.AudioContext??(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
-      if(!Ctor){this.unsupported=true;return;}
-      try{
-        const c=new Ctor();
-        this.context=c;
-        this.master=c.createGain();
-        this.master.gain.value=this.prefs.muted?0:this.prefs.volume;
-        // A soft limiter protects against coincident strikes and coin/build
-        // transients. On older implementations with no compressor, the hard
-        // voice cap plus lower per-voice gain supplies guaranteed headroom.
-        if(typeof c.createDynamicsCompressor==="function"){
-          try{
-            const limiter=c.createDynamicsCompressor();
-            limiter.threshold.value=-18;limiter.knee.value=18;
-            limiter.ratio.value=10;limiter.attack.value=.003;limiter.release.value=.14;
-            this.master.connect(limiter);limiter.connect(c.destination);
-            this.effectGain=.69;
-          }catch{this.master.connect(c.destination);}
-        }else this.master.connect(c.destination);
-      }catch{this.unsupported=true;return;}
+  private releaseContext():void {
+    const old=this.context;
+    this.transportToken++;
+    this.stopEffects();this.stopWind();this.stopPrime();
+    try{this.master?.disconnect();}catch{}
+    this.context=undefined;this.master=undefined;this.windBuffer=undefined;this.buffers.clear();this.unlocked=false;
+    this.resumePendingAt=-Infinity;
+    if(old){old.onstatechange=null;try{void old.close().catch(()=>{});}catch{}}
+  }
+  private createContext():boolean {
+    if(typeof window==="undefined")return false;
+    const Ctor=window.AudioContext??(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
+    if(!Ctor){this.unsupported=true;return false;}
+    try{
+      const c=new Ctor();
+      this.context=c;
+      this.effectGain=.075;
+      this.master=c.createGain();
+      this.master.gain.value=0;
+      if(typeof c.createDynamicsCompressor==="function"){
+        try{
+          const limiter=c.createDynamicsCompressor();
+          limiter.threshold.value=-18;limiter.knee.value=18;
+          limiter.ratio.value=10;limiter.attack.value=.003;limiter.release.value=.14;
+          this.master.connect(limiter);limiter.connect(c.destination);
+          this.effectGain=.69;
+        }catch{this.master.connect(c.destination);}
+      }else this.master.connect(c.destination);
+      c.onstatechange=()=>{
+        if(this.context!==c)return;
+        if(c.state==="running"){
+          this.resumePendingAt=-Infinity;
+          if(this.canPlay()){
+            if(this.master)this.master.gain.value=this.prefs.volume;
+            this.startWind();this.updateWind();
+          }else this.syncTransport();
+        }else{
+          // Safari can independently enter its nonstandard "interrupted"
+          // state. Drop obsolete sources; the next real tap repairs transport.
+          this.stopEffects();this.stopWind();
+          if(this.master)this.master.gain.value=0;
+        }
+      };
+      return true;
+    }catch{
+      this.releaseContext();
+      return false; // construction failures can be transient on iOS
     }
+  }
+  private stopPrime():void {
+    const p=this.primeSource;if(!p)return;
+    this.primeSource=undefined;p.onended=null;
+    try{p.stop();}catch{}
+    try{p.disconnect();}catch{}
+  }
+  private prime():void {
+    const c=this.context,master=this.master;
+    if(!c||!master||typeof document==="undefined")return;
+    this.stopPrime();
+    try{
+      // Safari may require source.start() itself inside a trusted gesture.
+      // One zero-filled sample opens the output path with no audible event.
+      const p=c.createBufferSource();
+      p.buffer=c.createBuffer(1,1,c.sampleRate||44100);p.connect(master);
+      this.primeSource=p;
+      p.onended=()=>{if(this.primeSource===p)this.primeSource=undefined;try{p.disconnect();}catch{}};
+      p.start();
+    }catch{this.stopPrime();}
+  }
+  /** Call synchronously inside a trusted click, touchend or key gesture.
+   * Do not await loading or persist operations before this call. */
+  unlock(forcePrimer=false):void {
+    if(this.unsupported||!this.active||typeof document!=="undefined"&&document.hidden)return;
+    const state=String(this.context?.state??"");
+    // WebKit can leave resume() pending indefinitely after interruption.
+    // A *new user gesture* may recreate that broken context synchronously.
+    if(state==="closed"||state==="interrupted"||
+      state!=="running"&&Number.isFinite(this.resumePendingAt)&&performance.now()-this.resumePendingAt>1200)
+      this.releaseContext();
+    if(!this.context&&!this.createContext())return;
+    const first=!this.unlocked;
     this.unlocked=true;
-    this.syncTransport();
+    if(this.canPlay()&&(forcePrimer||first||this.context?.state!=="running"))this.prime();
+    this.syncTransport(true);
   }
   setMuted(v:boolean):void {
     if(this.prefs.muted===v)return;
@@ -335,25 +398,35 @@ export class StationSound {
     if(this.wind)this.stop(this.wind);
     this.wind=undefined;
   }
-  private syncTransport():void {
+  private syncTransport(gesture=false):void {
     const c=this.context,master=this.master;
     if(!c||!master)return;
     const token=++this.transportToken;
     const enable=this.canPlay();
     master.gain.value=enable?this.prefs.volume:0;
     if(!enable){
-      this.stopEffects();this.stopWind();
+      this.stopEffects();this.stopWind();this.stopPrime();
+      this.resumePendingAt=-Infinity;
       if(c.state==="running")void c.suspend().then(()=>{
         if(token!==this.transportToken&&this.canPlay())this.syncTransport();
       }).catch(()=>{});
       return;
     }
     const afterResume=()=>{
-      if(this.transportToken!==token||!this.canPlay()||c.state!=="running")return;
+      if(this.context!==c||!this.canPlay()||c.state!=="running")return;
+      this.resumePendingAt=-Infinity;master.gain.value=this.prefs.volume;
       this.startWind();this.updateWind();
     };
     if(c.state==="running")afterResume();
-    else void c.resume().then(afterResume).catch(()=>{/* Wait for next real gesture. */});
+    else {
+      // Do not enqueue resume() every frame/visibility event. A fresh real
+      // gesture is always allowed to retry a locked or pending context.
+      if(!gesture&&Number.isFinite(this.resumePendingAt))return;
+      this.resumePendingAt=performance.now();
+      try{void c.resume().then(afterResume).catch(()=>{
+        if(this.context===c)this.resumePendingAt=-Infinity;
+      });}catch{this.resumePendingAt=-Infinity;}
+    }
   }
   private windLevel():number{return this.phase===3?.16:this.phase===2?.093:.068;}
   private updateWind():void {

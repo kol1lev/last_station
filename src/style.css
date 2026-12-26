@@ -1632,6 +1632,8 @@ body:has(#modal:not([hidden])) #plan {
 #soundToggle .sound-off,#soundToggle[data-muted="true"] .sound-on{display:none}
 #soundToggle[data-muted="true"] .sound-off{display:inline}
 #soundToggle[data-muted="true"]{color:#bfcad2;background:#405e70e8}
+/* One unobtrusive activation marker, separate from the saved mute preference. */
+#soundToggle[data-pending="true"]:not([data-muted="true"])::after{content:"";position:absolute;right:3px;top:3px;width:7px;height:7px;border-radius:50%;background:#ffd174;box-shadow:0 0 0 1px #264b61;pointer-events:none}
 body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 .audio-settings{display:flex;gap:8px;align-items:center;margin:10px 0 14px;color:#284b57;font-size:12px;font-weight:800;min-width:0}
 .audio-settings input{min-width:40px;flex:1;accent-color:#397960;cursor:pointer;touch-action:pan-x}
