@@ -118,7 +118,16 @@ function payTool(key,resource){
  for(let i=0;i<6&&!have();i++){
    if(m.heat<55)refuel();
    const due=m.orderAt(pad().site,key)?.remaining[resource]??m.costFor(key)[resource];
-   go(resource,m);until(()=>m.bag[resource]>=Math.min(due,m.capacityFor(resource)),m,8);
+   const goal=Math.min(due,m.capacityFor(resource));
+   go(resource,m);
+   for(let j=0;j<10&&m.bag[resource]<goal&&!m.lost;j++){
+     wait(2,m);
+     if(m.bag[resource]>=goal)break;
+     const candidates=[...m.nodes.filter(n=>n.resource===resource&&n.hp>0),...m.drops.filter(d=>d.resource===resource&&d.count>0)];
+     candidates.sort((a,b)=>Math.hypot(a.x-m.x,a.y-m.y)-Math.hypot(b.x-m.x,b.y-m.y));
+     if(candidates.length)go(candidates[0],m);
+   }
+   assert(m.bag[resource]>=goal,`actual harvest goal ${resource}: ${m.bag[resource]}/${goal}`);
    go(pad(),m);wait(2,m);
  }
  assert.equal(have(),1);

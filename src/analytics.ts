@@ -1,10 +1,10 @@
 import type { AlphaShift } from "./game/alpha.ts";
-export const VERSION = "0.7.96-alpha";
+export const VERSION = "0.7.97-alpha";
 export const EVENT_NAMES=["run_start","stove_repaired","first_guest","phase_enter","worker_hired","wave_cleared","train_departed","run_end"] as const;
 export type EventName=typeof EVENT_NAMES[number];
 type EndReason="evacuated"|"station_lost"|"cold"|"restart";
 type EventProperties={
-  run_start:Record<never,never>;stove_repaired:Record<never,never>;first_guest:Record<never,never>;
+  run_start:{start_mode?:"phase_retry";checkpoint?:"entry"|"legacy"};stove_repaired:Record<never,never>;first_guest:Record<never,never>;
   phase_enter:{from:number;to:number};worker_hired:{role:string};wave_cleared:{wave:number};
   train_departed:{waves:number;guests:number};run_end:{reason:EndReason;served:number};
 };
@@ -12,7 +12,7 @@ type CommonParams={run_id:string;game_seconds:number;phase:number};
 export type StationEvent=CommonParams&{event:EventName;version:string;game_version:string;properties:Record<string,string|number>};
 type Sink=(e:StationEvent)=>void;
 type EntryControls={prepare:()=>void;confirm:(trusted:boolean)=>void;begin:(resumed:boolean)=>void};
-const PROPERTY_KEYS:Record<EventName,readonly string[]>={run_start:[],stove_repaired:[],first_guest:[],phase_enter:["from","to"],worker_hired:["role"],wave_cleared:["wave"],train_departed:["waves","guests"],run_end:["reason","served"]};
+const PROPERTY_KEYS:Record<EventName,readonly string[]>={run_start:["start_mode","checkpoint"],stove_repaired:[],first_guest:[],phase_enter:["from","to"],worker_hired:["role"],wave_cleared:["wave"],train_departed:["waves","guests"],run_end:["reason","served"]};
 const ROLES=new Set(["porter","stoker","cook","mechanic","archer","freight"]);
 const REASONS=new Set(["evacuated","station_lost","cold","restart"]);
 function safeProperties(event:EventName,params:Record<string,unknown>){
@@ -20,7 +20,7 @@ function safeProperties(event:EventName,params:Record<string,unknown>){
   for(const key of PROPERTY_KEYS[event]){
     const value=params[key];
     if(typeof value==="number"&&Number.isFinite(value)&&value>=0)result[key]=Math.floor(value);
-    else if(typeof value==="string"&&((key==="role"&&ROLES.has(value))||(key==="reason"&&REASONS.has(value))))result[key]=value;
+    else if(typeof value==="string"&&((key==="role"&&ROLES.has(value))||(key==="reason"&&REASONS.has(value))||(key==="start_mode"&&value==="phase_retry")||(key==="checkpoint"&&(value==="entry"||value==="legacy"))))result[key]=value;
   }
   return result;
 }
@@ -46,14 +46,14 @@ export class StationMetrics {
   prepareEntry(){this.entry?.prepare();}
   confirmEntry(trusted:boolean){this.entry?.confirm(trusted);}
   private emit<K extends EventName>(m:AlphaShift,event:K,properties:EventProperties[K]){
-    track(event,{run_id:m.runId,game_seconds:Math.floor(m.age),phase:m.phase,...properties},this.sink);
+    track(event,{run_id:m.runId,game_seconds:Math.floor(Math.max(0,m.age-m.attemptStartAge)),phase:m.phase,...properties},this.sink);
   }
-  begin(m:AlphaShift,resumed:boolean){
+  begin(m:AlphaShift,resumed:boolean,retry?:"entry"|"legacy"){
     this.endSent=resumed&&(m.done||m.lost);
     if(!this.sink)return;
     this.prev=snap(m);
     try{this.onBegin?.(resumed);}catch{}
-    if(!resumed)this.emit(m,"run_start",{});
+    if(!resumed)this.emit(m,"run_start",retry?{start_mode:"phase_retry",checkpoint:retry}:{});
   }
   observe(m:AlphaShift){
     if(!this.sink||!this.prev)return;

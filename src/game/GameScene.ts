@@ -9,11 +9,11 @@ import {
 } from "./clarity.ts";
 import { threatIndicators } from "./threat-indicators.ts";
 import { B } from "./balance.ts";
-import { WORLD, SPAWN, POINTS } from "./layout.ts";
+import { WORLD, SPAWN, POINTS, ARCHER_TOWER } from "./layout.ts";
 import { taskDisplay, actionDisplay } from "./hud.ts";
 import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
-import { readShift, persist, clearShift } from "./save.ts";
+import { readShiftSession, persist, clearShift, capturePhaseCheckpoint, repeatPhase, type PhaseCheckpoint } from "./save.ts";
 import { targetFor, stopLabel } from "./guidance.ts";
 import {tutorialGoal} from "./tutorial.ts";
 import { Diorama } from "./Diorama";
@@ -21,12 +21,16 @@ import Phaser from "phaser";
 import { AlphaShift as Shift } from "./alpha.ts";
 import { source } from "./core.ts";
 import { PhaseCue } from "./phase-cue.ts";
+import { SiegeTour } from "./siege-tour.ts";
+import { UPGRADE_PADS } from "./upgrades.ts";
 import { StationSound } from "./sound.ts";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 export class GameScene extends Phaser.Scene {
   private shift = new Shift();
+  private phaseCheckpoint?:PhaseCheckpoint;
   private readonly phaseCue=new PhaseCue();
+  private readonly siegeTour=new SiegeTour();
   private readonly stationAudio=new StationSound();
   private metrics = metricsForPage();
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
@@ -46,6 +50,40 @@ export class GameScene extends Phaser.Scene {
   private infoSignature = "";
   private feedbackUntil = 0;
   private audioActive(){return !this.introOpen&&!this.halted&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
+  private playable(){return !this.introOpen&&!this.halted&&!this.siegeTour.active&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
+  private beginSiegeTour(){
+    const m=this.shift,cam=this.cameras.main;
+    if(!m.battle||m.phase!==3||m.done||m.lost||this.siegeTour.active)return;
+    const pad=m.pads.find(p=>p.site==="workshop"&&p.key==="sword")??{x:POINTS.workshop.x+UPGRADE_PADS.sword.dx,y:POINTS.workshop.y+UPGRADE_PADS.sword.dy};
+    const origin={x:cam.worldView.centerX||m.x,y:cam.worldView.centerY||m.y-28};
+    this.siegeTour.start(origin,{x:m.x,y:m.y-28},{x:POINTS.train.x,y:POINTS.train.y-53},{x:pad.x,y:pad.y-22},{x:ARCHER_TOWER.x,y:ARCHER_TOWER.y-48},matchMedia("(prefers-reduced-motion: reduce)").matches);
+    cam.stopFollow();this.dest=undefined;this.stick.reset();this.input.keyboard?.resetKeys();m.resetUpgradeHold();
+    this.focusInfo=undefined;this.feedbackUntil=0;$( "feedback").hidden=true;
+    ($("plan") as HTMLDetailsElement).open=false;
+    // Record the live phase boundary immediately; closing during the overview
+    // resumes the real countdown on reload, without replaying a saved tour.
+    persist(m,this.phaseCheckpoint);this.nextSave=m.age+5;
+    this.phaseCue.reset(2);this.lastUI="";
+  }
+  private endSiegeTour(){
+    this.siegeTour.cancel();delete $("app").dataset.siegeTour;delete $("app").dataset.siegeFocus;
+    $("siegeTour").hidden=true;this.dest=undefined;this.stick.reset();this.input.keyboard?.resetKeys();
+    this.resize();this.cameras.main.centerOn(this.shift.x,this.shift.y-28);this.lastUI="";
+  }
+  private paintSiegeTour(seconds:number){
+    const frame=this.siegeTour.advance(seconds,this.halted||document.hidden);
+    if(!frame){this.endSiegeTour();return;}
+    const app=$("app"),panel=$("siegeTour");
+    app.dataset.siegeTour=frame.kind;app.dataset.siegeFocus=String(frame.arrived&&frame.kind!=="return");
+    panel.hidden=this.halted||document.hidden;
+    const cam=this.cameras.main,{width:w,height:h}=this.scale;
+    const normal=Math.max(w/(w<h?385:700),h/(w<h?450:460),.65);
+    // Entire locomotive and tower remain legible even on narrow phones. The
+    // same fit is recomputed after a resize without restarting the overview.
+    const fit=Math.max(.55,Math.min(normal,w/300,h/230));
+    const zoom=normal+(fit-normal)*frame.zoom;
+    cam.setZoom(zoom);cam.centerOn(frame.center.x,frame.center.y);
+  }
   private soundControls(){
     const button=$("soundToggle"),slider=$<HTMLInputElement>("soundVolume"),volume=Math.round(this.stationAudio.volume*100);
     button.dataset.muted=String(this.stationAudio.muted);
@@ -92,8 +130,20 @@ export class GameScene extends Phaser.Scene {
     this.setEntry(false);this.metrics.confirmEntry(trusted);this.metrics.begin(this.shift,false);
     // Mark the user's actual start immediately, even before the first normal
     // autosave, so reload never repeats the welcome for this active run.
-    persist(this.shift);
+    this.phaseCheckpoint=capturePhaseCheckpoint(this.shift);
+    persist(this.shift,this.phaseCheckpoint);
     this.renderUI();
+  }
+  /** This runs after a completed simulation tick or purchase. It sees the
+   * actual new phase, including its real resources and initialized battle,
+   * without serializing a cook/porter in the middle of a transaction. */
+  private rememberPhaseEntry(){
+    if(this.introOpen||this.shift.done||this.shift.lost)return;
+    const prior=this.phaseCheckpoint,next=capturePhaseCheckpoint(this.shift,prior);
+    if(next!==prior){
+      this.phaseCheckpoint=next;
+      persist(this.shift,next);
+    }
   }
   private showInfo(choice: InfoChoice) {
     this.focusInfo = choice;
@@ -107,7 +157,7 @@ export class GameScene extends Phaser.Scene {
     if ($("nextStep").textContent !== step.text)
       $("nextStep").textContent = step.text;
     $("nextStep").dataset.target = step.target;
-    if (this.introOpen||this.halted || m.lost || m.done) {
+    if (this.introOpen||this.halted||this.siegeTour.active || m.lost || m.done) {
       card.hidden = true;
       $("feedback").hidden = true;
       return;
@@ -172,8 +222,9 @@ export class GameScene extends Phaser.Scene {
     Diorama.preload(this);
   }
   create() {
-    const resumed = readShift();
-    this.shift = resumed ?? this.shift;
+    const resumed = readShiftSession();
+    this.shift = resumed?.shift ?? this.shift;
+    this.phaseCheckpoint=resumed?.checkpoint;
     this.introOpen=!resumed;
     this.phaseCue.reset(this.shift.phase);
     this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.soundControls();
@@ -182,7 +233,7 @@ export class GameScene extends Phaser.Scene {
       const target=event.target;
       // Explicit buttons manage their own click gesture. In particular,
       // soundToggle must see a suspended-but-unmuted context before retrying.
-      if(target instanceof Element&&target.closest("#introStart,#soundToggle,#resume,#pause,#again"))return;
+      if(target instanceof Element&&target.closest("#introStart,#soundToggle,#resume,#pause,#retryPhase,#again"))return;
       // Touch pointerdown alone is not a reliable WebKit activation.
       if(event.type==="pointerdown"&&(event as PointerEvent).pointerType!=="mouse")return;
       this.stationAudio.unlock();
@@ -209,9 +260,14 @@ export class GameScene extends Phaser.Scene {
       if(e.isTrusted&&this.audioActive()&&!this.stationAudio.muted&&this.stationAudio.needsUnlock)this.stationAudio.unlock();
       this.soundControls();
     };
-    if(resumed)this.metrics.begin(this.shift,true);
+    if(resumed){
+      this.metrics.begin(this.shift,true);
+      // In particular, a legacy save's conservative checkpoint is now
+      // durable; another reload must not replace it with a later state.
+      persist(this.shift,this.phaseCheckpoint);
+    }
     this.nextSave = this.shift.age + 5;
-    window.addEventListener("pagehide", () => {if(!this.introOpen)persist(this.shift);this.stationAudio.setActive(false);});
+    window.addEventListener("pagehide", () => {if(!this.introOpen){this.rememberPhaseEntry();persist(this.shift,this.phaseCheckpoint);}this.stationAudio.setActive(false);});
     const kb = this.input.keyboard;
     if (kb)
       this.keys = kb.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT") as typeof this.keys;
@@ -226,7 +282,8 @@ export class GameScene extends Phaser.Scene {
     volume.addEventListener("focus",()=>{kb?.resetKeys();kb?.disableGlobalCapture();});
     volume.addEventListener("blur",()=>{kb?.resetKeys();kb?.enableGlobalCapture();});
     this.diorama = new Diorama(this);
-    const ready = () => !this.introOpen&&!this.halted && !this.shift.done && !this.shift.lost;
+    const ready = () => this.playable();
+    $("skipSiegeTour").onclick=()=>{if(this.siegeTour.active&&!this.halted){this.endSiegeTour();this.renderUI();}};
     $("admitBadge").onclick = () => { if (ready()) this.showInfo({ site: "hall" }); };
     this.stick = new FloatingStick(
       this.game.canvas,
@@ -305,9 +362,11 @@ export class GameScene extends Phaser.Scene {
       volume.blur();
       this.metrics.finish(this.shift, "restart");
       clearShift();
+      this.phaseCheckpoint=undefined;
       this.finishedSaved = false;
       this.nextSave = 5;
       this.shift = new Shift();
+      this.endSiegeTour();
       this.introOpen=true;this.stationAudio.setActive(false);
       this.phaseCue.reset(this.shift.phase);
       delete $("app").dataset.phaseCue;
@@ -327,6 +386,45 @@ export class GameScene extends Phaser.Scene {
       this.setEntry(true);
       this.renderUI();
       this.renderInfo();
+    };
+    $("retryPhase").onclick = (e) => {
+      if(this.introOpen||!this.shift.lost)return;
+      const session=repeatPhase(this.shift,this.phaseCheckpoint);
+      if(!session){
+        this.phaseCheckpoint=undefined;this.lastUI="";this.renderUI();return;
+      }
+      // observe() already ends the failed attempt; finish is idempotent and
+      // covers a defeat restored from a save without relabeling it restart.
+      this.metrics.finish(this.shift,this.shift.battle?.failed?"station_lost":"cold");
+      volume.blur();
+      this.shift=session.shift;
+      this.phaseCheckpoint=session.checkpoint;
+      this.finishedSaved=false;
+      this.nextSave=this.shift.age+5;
+      this.halted=false;
+      this.setEntry(false);
+      this.phaseCue.reset(this.shift.phase);
+      delete $("app").dataset.phaseCue;
+      $("phaseBanner").hidden=true;
+      $("app").style.removeProperty("--phase-cue-strength");
+      this.stationAudio.reset(this.shift);
+      this.stationAudio.setActive(this.audioActive());
+      if(e.isTrusted)this.stationAudio.unlock(true);
+      this.dest=undefined;
+      this.input.keyboard?.resetKeys();
+      this.stick.reset();
+      this.lastUI="";this.actionSignature="";this.lastNotice=-1;
+      this.focusInfo=undefined;this.infoSignature="";this.focusUntil=0;
+      this.feedbackUntil=0;this.noticeSince=this.shift.age;
+      $("feedback").hidden=true;$("toast").textContent="";
+      this.diorama.actor.setPosition(this.shift.x,this.shift.y);
+      this.cameras.main.centerOn(this.shift.x,this.shift.y);
+      this.metrics.begin(this.shift,false,this.phaseCheckpoint?.kind);
+      persist(this.shift,this.phaseCheckpoint);
+      // Only an actual phase-entry checkpoint replays the opening briefing.
+      // A legacy mid-phase recovery resumes its existing battle immediately.
+      if(this.shift.phase===3&&this.phaseCheckpoint?.kind==="entry")this.beginSiegeTour();
+      this.renderUI();this.renderInfo();
     };
     $("resume").onclick = (e) => {
       this.halted = false;
@@ -375,6 +473,7 @@ export class GameScene extends Phaser.Scene {
       w < h &&
       !this.shift.fixed &&
       Math.hypot(this.shift.x - SPAWN.x, this.shift.y - SPAWN.y) < 70;
+    if(this.siegeTour.active){this.cameras.main.setBounds(0,0,WORLD.width,WORLD.height);return;}
     const z = Math.max(
       w / (w < h ? 385 : 700),
       h / (w < h ? (reveal ? 535 : 450) : 460),
@@ -392,7 +491,7 @@ export class GameScene extends Phaser.Scene {
     const highlight=String(lesson&&m.fixed&&m.served===0&&!m.tutorialDone);if(el.dataset.tutorialQueue!==highlight)el.dataset.tutorialQueue=highlight;
     // Anchor near the real entrance, never to a distant offscreen station.
     const doorX=(POINTS.hall.x-view.left)*z,doorY=(POINTS.hall.y-view.top)*z;
-    if(!view.width||doorX<0||doorX>w||doorY<16||doorY>h-12||this.introOpen||this.halted||m.done||m.lost||(m.battle?.departure??-1)>=0){el.hidden=true;return;}
+    if(!view.width||doorX<0||doorX>w||doorY<16||doorY>h-12||this.introOpen||this.halted||this.siegeTour.active||m.done||m.lost||(m.battle?.departure??-1)>=0){el.hidden=true;return;}
     const pad=6,bw=Math.min(158,w-12),bh=lesson?66:52;
     const preferred={x:doorX+22*z-bw/2,y:doorY-60*z-bh/2};
     const obstacles:{left:number;right:number;top:number;bottom:number}[]=[];
@@ -425,7 +524,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const elements=Array.from(box.children) as HTMLElement[];
-    if(!b||b.between||this.halted||m.lost||m.done||b.departure>=0){for(const el of elements)el.hidden=true;return;}
+    if(!b||b.between||this.siegeTour.active||this.halted||m.lost||m.done||b.departure>=0){for(const el of elements)el.hidden=true;return;}
     const cam=this.cameras.main,w=cam.width,h=cam.height;
     // The full top strip (meters, mission and route) and bottom controls
     // remain uncluttered at both mobile rotations and at desktop sizes.
@@ -501,7 +600,7 @@ export class GameScene extends Phaser.Scene {
       m.battle?.forts && Object.entries(m.battle.forts).map(([id,f])=>id+":"+Math.ceil(f?.hp??0)+":"+f?.maxHp+":"+f?.guard),
       m.done,
       m.lost,
-      this.halted,this.introOpen,
+      this.halted,this.introOpen,this.siegeTour.active,
       purchaseSite?.id,
       availableActions.map((a)=>a.label),
     ].join("/");
@@ -567,9 +666,9 @@ export class GameScene extends Phaser.Scene {
     $("route").title = "Маршрут: " + (guide?guide.title+" · "+guide.hint:stopLabel(tgt));
     $("route").setAttribute("aria-label", $("route").title);
     ($("route") as HTMLButtonElement).disabled =
-      this.halted || m.done || m.lost;
+      this.halted || this.siegeTour.active || m.done || m.lost;
     $("route").onclick = () => {
-      if (this.halted || m.lost || m.done) return;
+      if (!this.playable()) return;
       this.focusInfo = undefined;
       this.renderInfo();
       const lesson=tutorialGoal(m);
@@ -590,7 +689,7 @@ export class GameScene extends Phaser.Scene {
         b.dataset.place = place.id;
         b.textContent = place.name;
         b.onclick = () => {
-          if (this.introOpen||this.halted || this.shift.lost || this.shift.done) return;
+          if (!this.playable()) return;
           this.focusInfo = undefined;
           this.renderInfo();
           this.dest = { x: place.x, y: place.y };
@@ -616,7 +715,7 @@ export class GameScene extends Phaser.Scene {
       (m.phase > 1
         ? " · Склад: " + m.stock.wood + " дос. / " + m.stock.scrap + " мет."
         : "");
-    $("dispatch").hidden = !m.battle;
+    $("dispatch").hidden = !m.battle||this.siegeTour.active;
     const battle=m.battle;
     const shownWave=battle?(battle.departure>=0?Math.max(1,battle.wave):battle.between?battle.wave+1:Math.max(1,battle.wave)):0;
     $("waveNumber").textContent=battle?"Волна "+shownWave:"";
@@ -637,7 +736,7 @@ export class GameScene extends Phaser.Scene {
               : "дежурная точка")
       : "";
     let actions = $("actions");
-    const choices = this.introOpen||this.halted || m.lost || m.done ? [] : availableActions;
+    const choices = !this.playable() ? [] : availableActions;
     const display = choices.map((a) => {
       const c = purchaseSite ? m.orderAt(purchaseSite.id, a.key) : undefined;
       return {
@@ -662,13 +761,17 @@ export class GameScene extends Phaser.Scene {
         b.setAttribute("aria-label", a.text);
         b.title = a.text;
         b.onclick = () => {
-          if (this.introOpen||this.halted || this.shift.lost || this.shift.done) return;
+          if (!this.playable()) return;
+          const previousPhase=this.shift.phase;
           this.shift.purchase(a.key);
+          this.rememberPhaseEntry();
+          if(previousPhase<3&&this.shift.phase===3)this.beginSiegeTour();
           this.renderUI();
         };
       }
       actions.scrollLeft = scroll;
     }
+    $("siegeTour").hidden=!this.siegeTour.active||this.halted||document.hidden;
     $("modal").hidden = this.introOpen||!m.done && !m.lost && !this.halted;
     if (!$("modal").hidden) {
       $("modal").querySelector("h2")!.textContent = this.halted
@@ -678,13 +781,24 @@ export class GameScene extends Phaser.Scene {
         ? "Смена остановлена."
         : m.ending;
       $("resume").hidden = !this.halted;
+      const retry=!!(m.lost&&!this.halted&&this.phaseCheckpoint?.phase===m.phase&&this.phaseCheckpoint.runId===m.runId);
+      $("retryPhase").hidden=!retry;
+      $("retryHint").hidden=!retry;
+      if(retry){
+        const fallback=this.phaseCheckpoint?.kind==="legacy";
+        $("retryPhase").textContent=fallback?"Повторить с сохранения":"Повторить фазу";
+        $("retryHint").textContent=fallback
+          ?"Начало фазы не сохранено. Возврат к первой загруженной точке этой фазы."
+          :"Вернёшься к началу текущей фазы с теми же ресурсами и улучшениями, что были при входе.";
+      }
     }
   }
   update(_t: number, ms: number) {
     const m = this.shift;
     let dx = 0,
       dy = 0;
-    if (!this.introOpen&&!this.halted && !m.lost && !m.done) {
+    if (this.playable()) {
+      const previousPhase=m.phase;
       let k = this.keys;
       if (k) {
         dx = +(k.D.isDown || k.RIGHT.isDown) - +(k.A.isDown || k.LEFT.isDown);
@@ -717,10 +831,14 @@ export class GameScene extends Phaser.Scene {
         }
       }
       m.tick(ms / 1000, dx, dy);
+      // Capture the completed phase entry before pausing simulation for its camera overview.
+      this.rememberPhaseEntry();
+      if(previousPhase<3&&m.phase===3){this.beginSiegeTour();dx=dy=0;}
     }
     const cam = this.cameras.main;
     const portrait = this.scale.width < this.scale.height;
-    if (portrait) {
+    if (this.siegeTour.active)this.paintSiegeTour(ms/1000);
+    else if (portrait) {
       const reveal = !m.fixed && Math.hypot(m.x - SPAWN.x, m.y - SPAWN.y) < 70;
       const desired = Math.max(
         this.scale.width / 385,
@@ -737,14 +855,14 @@ export class GameScene extends Phaser.Scene {
     if($("soundToggle").dataset.pending!==String(this.stationAudio.needsUnlock))this.soundControls();
     if(!this.introOpen)this.metrics.observe(m);
     if (!this.introOpen&&m.age >= this.nextSave) {
-      persist(m);
+      persist(m,this.phaseCheckpoint);
       this.nextSave = m.age + 5;
     }
     if (!this.introOpen&&(m.done || m.lost) && !this.finishedSaved) {
-      persist(m);
+      persist(m,this.phaseCheckpoint);
       this.finishedSaved = true;
     }
-    const cue=this.phaseCue.update(m.phase,m.age,this.introOpen||this.halted||m.done||m.lost);
+    const cue=this.siegeTour.active?{elapsed:0,strength:0,reveal:1}:this.phaseCue.update(m.phase,m.age,this.introOpen||this.halted||m.done||m.lost);
     const app=$("app");
     if(cue.kind){if(app.dataset.phaseCue!==cue.kind)app.dataset.phaseCue=cue.kind;}
     else if(app.dataset.phaseCue)delete app.dataset.phaseCue;
@@ -756,7 +874,7 @@ export class GameScene extends Phaser.Scene {
     this.diorama.render(
       m,
       !!(dx || dy),
-      this.introOpen||this.halted || m.done || m.lost,
+      !this.siegeTour.active&&(this.introOpen||this.halted || m.done || m.lost),
       this.dest,cue,
     );
     if (m.noticeId !== this.lastNotice) {

@@ -20,6 +20,16 @@ import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
 const KEY = "sever.station.shift.v1";
+const MAX_SNAPSHOT=400000, MAX_SESSION=MAX_SNAPSHOT*2+4096;
+export type PhaseCheckpointKind="entry"|"legacy";
+export type PhaseCheckpoint=Readonly<{
+  phase:1|2|3;
+  kind:PhaseCheckpointKind;
+  /** The current attempt owns this immutable phase-entry snapshot. */
+  runId:string;
+  snapshot:string;
+}>;
+export type ShiftSession={shift:AlphaShift; checkpoint?:PhaseCheckpoint};
 const finite = (v: unknown, a = 0, b = 1e7) =>
   typeof v === "number" && Number.isFinite(v) && v >= a && v <= b;
 const obj = (x: unknown): x is Record<string, unknown> =>
@@ -44,10 +54,12 @@ function copy<T extends object>(
     else throw Error("numeric/boolean field");
   }
 }
-export function serialize(m: AlphaShift) {
-  return JSON.stringify({ v: 1, state: m });
+export function serialize(m: AlphaShift, checkpoint?:PhaseCheckpoint) {
+  return JSON.stringify({ v: 1, state: m, ...(checkpointBelongs(m,checkpoint)?{checkpoint}:{}) });
 }
-export function restore(text: string): AlphaShift | undefined {
+/** The legacy public parser still rejects a completed/lost shift by default.
+ * A saved defeat is only opened by the session reader, for its retry dialog. */
+export function restore(text: string, allowDefeat=false): AlphaShift | undefined {
   try {
     const env: unknown = JSON.parse(text);
     if (!obj(env) || env.v !== 1 || !obj(env.state)) return;
@@ -77,7 +89,7 @@ export function restore(text: string): AlphaShift | undefined {
       !finite(v.heat, 0, 100) ||
       ![1, 2, 3].includes(Number(v.phase)) ||
       v.done ||
-      v.lost
+      (v.lost && (!allowDefeat || v.lost!==true))
     )
       return;
     copy(m, v, [
@@ -311,6 +323,7 @@ export function restore(text: string): AlphaShift | undefined {
         const hp=r.structures[id];if(finite(hp,0,STRUCTURES[id].maxHp))b.structures[id]=Number(hp);
       }
       b.meleeClock=finite(r.meleeClock,0,1)?Number(r.meleeClock):0;
+      b.failed=allowDefeat&&v.lost===true&&r.failed===true;
       m.battle = b;
     }
     // Legacy saves had an all-or-nothing stove repair.
@@ -578,7 +591,9 @@ export function restore(text: string): AlphaShift | undefined {
     m.tutorialSwordDone=v.tutorialSwordDone===true||m.sword>0||(typeof v.tutorialSwordDone!=="boolean"&&m.phase===3&&((m.battle?.wave??0)>0||(m.battle?.repair??0)>0||m.served>B.unlockTrainGuests));
     if (typeof v.runId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(v.runId))
       m.runId = v.runId;
-    m.say(
+    m.attemptStartAge=finite(v.attemptStartAge,0,m.age)?Number(v.attemptStartAge):0;
+    m.lost=allowDefeat&&v.lost===true;
+    if(!m.lost)m.say(
       legacy
         ? "Двор расширен. Прогресс сохранён."
         : "Продолжаем сохранённую смену.",
@@ -588,16 +603,69 @@ export function restore(text: string): AlphaShift | undefined {
     return;
   }
 }
-export function readShift() {
-  try {
-    const t = localStorage.getItem(KEY);
-    if (t && t.length < 400000) return restore(t);
-  } catch {}
+function checkpointBelongs(m:AlphaShift, c?:PhaseCheckpoint):c is PhaseCheckpoint {
+  return !!c&&c.phase===m.phase&&c.runId===m.runId&&
+    (c.kind==="entry"||c.kind==="legacy")&&typeof c.snapshot==="string"&&
+    c.snapshot.length>0&&c.snapshot.length<MAX_SNAPSHOT;
 }
-export function persist(m: AlphaShift) {
+/** Capture only a completed action/tick at the first stable frame of a phase.
+ * Calling this later in the same phase never replaces the original checkpoint. */
+export function capturePhaseCheckpoint(m:AlphaShift, previous?:PhaseCheckpoint, kind:PhaseCheckpointKind="entry"):PhaseCheckpoint|undefined {
+  if(checkpointBelongs(m,previous))return previous;
+  if(m.lost||m.done||![1,2,3].includes(m.phase))return;
+  const snapshot=serialize(m);
+  if(snapshot.length>=MAX_SNAPSHOT)return;
+  return Object.freeze({phase:m.phase as 1|2|3,kind,runId:m.runId,snapshot});
+}
+function validateCheckpoint(m:AlphaShift,raw:unknown):PhaseCheckpoint|undefined {
+  if(!obj(raw)||!checkpointBelongs(m,raw as unknown as PhaseCheckpoint))return;
+  const c=raw as unknown as PhaseCheckpoint,entry=restore(c.snapshot);
+  if(!entry||entry.phase!==m.phase||entry.age>m.age)return;
+  return Object.freeze({phase:c.phase,kind:c.kind,runId:c.runId,snapshot:c.snapshot});
+}
+/** A replay never adds stock, heals, skips waves, or copies gear from the
+ * failed attempt. Only its independent ID/analytics origin changes. */
+export function repeatPhase(m:AlphaShift, checkpoint?:PhaseCheckpoint):ShiftSession|undefined {
+  if(!m.lost||m.done)return;
+  const c=validateCheckpoint(m,checkpoint);
+  if(!c)return;
+  const shift=restore(c.snapshot);
+  if(!shift)return;
+  shift.runId=new AlphaShift().runId;
+  shift.attemptStartAge=shift.age;
+  shift.say("Повтор фазы "+shift.phase+" · контрольная точка восстановлена.");
+  return {shift,checkpoint:Object.freeze({...c,runId:shift.runId})};
+}
+/** Checkpoint and active/failed game are in one envelope: no split-key race.
+ * A pre-checkpoint active save gets a conservative baseline at the exact
+ * restored state, not a manufactured phase opening or refunded upgrades. */
+export function restoreSession(text:string):ShiftSession|undefined {
+  if(!text||text.length>=MAX_SESSION)return;
   try {
-    if (m.done || m.lost) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, serialize(m));
+    const raw:unknown=JSON.parse(text);
+    if(!obj(raw))return;
+    const shift=restore(text,true);
+    if(!shift)return;
+    const checkpoint=validateCheckpoint(shift,raw.checkpoint)??
+      (!shift.lost?capturePhaseCheckpoint(shift,undefined,shift.phase===1&&shift.age===0?"entry":"legacy"):undefined);
+    return {shift,checkpoint};
+  }catch{return;}
+}
+export function readShiftSession():ShiftSession|undefined {
+  try {
+    const text=localStorage.getItem(KEY);
+    return text?restoreSession(text):undefined;
+  }catch{return;}
+}
+export function readShift() {
+  return readShiftSession()?.shift;
+}
+export function persist(m:AlphaShift,checkpoint?:PhaseCheckpoint) {
+  try {
+    // Victory closes the campaign; a defeat deliberately survives reload so
+    // the player may choose replay or the course's full restart.
+    if(m.done)localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY,serialize(m,checkpoint));
   } catch {
     /* Private mode / storage quota: game remains playable. */
   }

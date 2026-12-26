@@ -31,6 +31,9 @@ export class AlphaShift extends Shift {
     globalThis.crypto?.randomUUID?.() ??
     Math.random().toString(36).slice(2) + "-" + Date.now().toString(36);
   battle: Battle | undefined;
+  // A phase replay has a new analytics attempt, but restores the world clock
+  // used by arrival, heat and wave timing.
+  attemptStartAge = 0;
   tutorialDone=false;
   tutorialUpgradeAt=-1;
   tutorialUpgradeBaseline=-1;
@@ -435,10 +438,14 @@ export class AlphaShift extends Shift {
       if (this.battle.won) this.done = true;
       return;
     }
+    const previousBattle=this.battle;
     super.tick(dt, dx, dy);
     advanceTutorial(this);
     let b = this.battle;
     if (this.done || this.lost || !b) return;
+    // Capture the stable phase entry with the entire opening alarm intact,
+    // before the separate camera tour starts.
+    if(!previousBattle)return;
     this.stepFreight(dt);
     b.melee(dt,this.x,this.y,this.sword);
     b.tick(
