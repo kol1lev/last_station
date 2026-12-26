@@ -485,14 +485,19 @@ export class GameScene extends Phaser.Scene {
   }
   private placeAdmissionBadge() {
     const el=$("admitBadge"),m=this.shift,cam=this.cameras.main,view=cam.worldView,z=cam.zoom,w=cam.width,h=cam.height;
-    const lesson=m.phase===1;
+    // Explain the transaction in words during the first real rescue step or
+    // when approaching the repaired station; the normal meter stays compact.
+    const lesson=m.phase===1&&m.fixed&&(
+      Math.hypot(m.x-POINTS.hall.x,m.y-POINTS.hall.y)<155||
+      (!m.tutorialDone&&m.served===0&&m.fuelled&&m.heat>=34)
+    );
     if(el.dataset.lesson!==String(lesson))el.dataset.lesson=String(lesson);
     if($("admitLesson").hidden===lesson)$("admitLesson").hidden=!lesson;
     const highlight=String(lesson&&m.fixed&&m.served===0&&!m.tutorialDone);if(el.dataset.tutorialQueue!==highlight)el.dataset.tutorialQueue=highlight;
     // Anchor near the real entrance, never to a distant offscreen station.
     const doorX=(POINTS.hall.x-view.left)*z,doorY=(POINTS.hall.y-view.top)*z;
     if(!view.width||doorX<0||doorX>w||doorY<16||doorY>h-12||this.introOpen||this.halted||this.siegeTour.active||m.done||m.lost||(m.battle?.departure??-1)>=0){el.hidden=true;return;}
-    const pad=6,bw=Math.min(158,w-12),bh=lesson?66:52;
+    const pad=6,bw=Math.min(lesson?196:158,w-12),bh=lesson?80:52;
     const preferred={x:doorX+22*z-bw/2,y:doorY-60*z-bh/2};
     const obstacles:{left:number;right:number;top:number;bottom:number}[]=[];
     for(const sel of [".mission",".meters","#context","#siteInfo","#feedback","#plan","#soundToggle","#stick"]){

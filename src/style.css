@@ -1688,17 +1688,18 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 /* Larger world admission plate with real entrance threshold and first-phase
    per-person debit/reward. The JS places it around HUD and avatar bounds. */
 #admitBadge{width:min(158px,calc(100vw - 12px));height:52px;font-size:16px;line-height:1.05}
-#admitBadge[data-lesson="true"]{height:66px}
+#admitBadge[data-lesson="true"]{width:min(196px,calc(100vw - 12px));height:80px}
 .admitPlate{height:34px;display:grid;grid-template-rows:1fr;justify-content:stretch;gap:1px;padding:2px 5px}
-#admitBadge[data-lesson="true"] .admitPlate{height:56px;grid-template-rows:1fr 1fr}
+#admitBadge[data-lesson="true"] .admitPlate{height:70px;grid-template-rows:29px 1fr}
 .admitMain{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0}
 .admitMain .gateStatus{width:20px;height:20px;margin-right:0;padding:2px}
 .admitMain .fire{width:18px;height:19px}
 .admitGuest{gap:3px;margin-left:2px;padding:2px 4px}
 .admitGuest svg{width:13px;height:17px}
-.admitLesson{display:flex;align-items:center;justify-content:space-between;gap:3px;border-top:1px solid #d3b987;padding-top:2px;font-size:12px;font-weight:700;color:#7b4c26;min-width:0}
-.admitLesson small{font-size:10px;line-height:1.1;white-space:nowrap;color:#5e523d}
-.admitLesson>span{display:inline-flex;align-items:center;gap:1px;white-space:nowrap}
+.admitLesson{display:grid;grid-template-rows:1fr 1fr;align-content:center;gap:1px;border-top:1px solid #d3b987;padding-top:2px;font-size:12px;font-weight:700;line-height:1.15;color:#4f422a;min-width:0}
+.admitLessonRow{display:flex;align-items:center;justify-content:space-between;gap:3px;white-space:nowrap;min-width:0}
+.admitLessonRow>span:last-child{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;color:#7b4c26}
+.admitLessonRow:last-child>span:last-child{color:#226849}
 .admitLesson .fire,.admitLesson .coin{width:13px;height:14px;flex:none}
 #admitBadge[data-tutorial-queue="true"] .admitPlate{box-shadow:0 2px 0 #29475555,0 0 0 2px #fff0b7,0 0 10px #ecbd6aa8}
 
