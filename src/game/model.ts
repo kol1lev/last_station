@@ -41,10 +41,9 @@ export class Shift extends CoreShift {
       total: number;
     }[] = [];
     const visible=this.visible();
-    const shop=sites.find(s=>s.id==="store")!;
-    for(const s of visible.includes(shop)?visible:[...visible,shop]){
+    for(const s of visible){
       const active=visible.includes(s);
-      const choices = this.actions(s.id).filter(a=>(active||isUpgrade(a.key))&&(this.price(a.key)||["dispatch","board","depart"].includes(a.key)));
+      const choices = this.actions(s.id).filter(a=>(active||isUpgrade(a.key))&&(this.price(a.key)||["board","depart"].includes(a.key)));
       const local=this.construction.filter(c=>c.site===s.id&&((c.key!=="mechanic"&&c.key!=="mechanic2")||this.phase>=3));
       const add=(key:string,label:string,dx:number,dy:number)=>{
         const pending=this.orderAt(s.id,key),cost=this.price(key);
@@ -100,7 +99,6 @@ export class Shift extends CoreShift {
             current: Math.min(B.unlockTrainGuests, this.served),
             needed: B.unlockTrainGuests,
           },
-          { icon: "crew", current: Math.min(2, this.crew.length), needed: 2 },
         ];
       return [];
     }
@@ -162,9 +160,10 @@ export class Shift extends CoreShift {
     if(this.heldPad!==identity){
       const samePhysical=this.padCompleted&&this.sameHeldTile(p);
       const firstTrainRepair=samePhysical&&this.heldPad==="train:dispatch"&&identity==="train:repair";
+      const firstArcherHire=samePhysical&&this.heldPad==="archerTower:archerTower"&&identity==="archerTower:archer";
       // Keep the actual previous completed identity, not the newly appeared
       // unrelated key. Otherwise the next tick would consider it a repeat!
-      if(samePhysical&&!firstTrainRepair)return;
+      if(samePhysical&&!firstTrainRepair&&!firstArcherHire)return;
       this.rearmPad(p);
     }
     if(manualPadAction(p.key))return;
@@ -195,8 +194,8 @@ export class Shift extends CoreShift {
     if(!(completed===true||legacyCompleted)||!(held===identity||sameStoredTile&&sameSite||compatibleOldTile))return;
     let real=held;
     // Old revisions overwrote the completed identity with the next action
-    // even if it had never been acquired. Do not auto-hire the first archer
-    // merely because a pre-81 save was paused after building its tower.
+    // even if it had never been acquired. Recover the real completed tower
+    // action; the first archer now gets its own automatic fresh dwell.
     if(version!==2&&held===identity&&p.key==="archer"&&!this.actionPreviouslyCompleted("archer"))real="archerTower:archerTower";
     if(version!==2&&held===identity&&p.key==="repair"&&!this.actionPreviouslyCompleted("repair"))real="train:dispatch";
     this.heldPad=real;this.heldPadX=p.x;this.heldPadY=p.y;this.heldPadRadius=p.radius;
@@ -217,6 +216,7 @@ export class Shift extends CoreShift {
     if(key==="cookCart"&&this.phase===3&&!this.cookCart&&this.crew.some(w=>w.job==="cook"))return bill(B.cookCartPrice);
     if (key === "sword" && this.sword < 3) return bill([24,45,80][this.sword]);
     if(key==="mechanic2"&&this.phase===3&&this.crew.filter(w=>w.job==="mechanic").length===1)return bill(B.secondMechanicPrice);
+    if(key==="porter2"&&this.phase>=2&&this.crew.filter(w=>w.job==="porter").length===1)return bill(B.secondPorterPrice);
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
   }
   protected pullResource(
@@ -316,16 +316,14 @@ export class Shift extends CoreShift {
     if (this.phase === 1) return super.goal;
     if (this.crew.length === 0)
       return "Вокзал ожил! Найми кочегара у печи, чтобы не гас огонь.";
-    if (this.crew.length < 2)
-      return this.crew.some((w) => w.job === "stoker")
-        ? "Найми носильщика на складе для поставок припасов."
-        : "Найми кочегара у печи для автоматической подачи угля.";
+    if (!this.crew.some(w=>w.job==="stoker"))return "Найми кочегара у печи для автоматической подачи угля.";
+    if (!this.crew.some(w=>w.job==="porter"))return "Найми носильщика на складе для поставок припасов.";
     return (
-      "К отправлению: согрей " +
+      "До начала обороны: согрей " +
       this.served +
       " / " +
       B.unlockTrainGuests +
-      " и иди в депо."
+      " пассажиров."
     );
   }
   override visible() {
@@ -360,9 +358,9 @@ export class Shift extends CoreShift {
           " жет.",
       });
 
-    if (id === "store" && this.pack < 2 && !this.bottomless)
+    if (id === "hall" && this.pack < 2 && !this.bottomless)
       a.push({ key: "pack", label: "Рюкзак +2 · "+B.packPrice+" жет." });
-    if (id === "store" && this.pack >= 2 && !this.bottomless)
+    if (id === "hall" && this.pack >= 2 && !this.bottomless)
       a.push({ key: "bottomless", label: "Бездонный рюкзак · "+B.bottomlessPrice+" жет." });
     if(this.phase===3&&id==="stove"&&!this.stokerBoost&&this.crew.some(w=>w.job==="stoker"))
       a.push({key:"stokerBoost",label:"Ускорение кочегара · "+B.stokerBoostPrice+" жет."});
@@ -378,10 +376,10 @@ export class Shift extends CoreShift {
       }
       if(this.phase===3&&id==="workshop"&&this.crew.filter(w=>w.job==="mechanic").length===1)
         a.push({key:"mechanic2",label:"Второй механик · "+B.secondMechanicPrice+" жет."});
+      if(id==="store"&&this.crew.filter(w=>w.job==="porter").length===1)
+        a.push({key:"porter2",label:"Второй носильщик · "+B.secondPorterPrice+" жет."});
       if (id === "store")
         a.push({ key: "deposit", label: "Сдать груз на склад" });
-      if (id === "train" && this.crew.length >= 2)
-        a.push({ key: "dispatch", label: "Подготовить линию" });
     }
     return a;
   }
@@ -473,6 +471,11 @@ export class Shift extends CoreShift {
       this.completeDispatch();
       return;
     }
+    if(key==="porter2"){
+      if(this.phase<2||this.crew.filter(w=>w.job==="porter").length!==1)return;
+      const w=hire("porter");w.x+=26;w.y+=12;this.crew.push(w);
+      this.say("Второй носильщик выходит на смену!");return;
+    }
     if(key==="mechanic2"){
       if(this.phase!==3||this.crew.filter(w=>w.job==="mechanic").length!==1)return;
       const w=hire("mechanic");w.x+=26;w.y+=12;this.crew.push(w);
@@ -517,6 +520,7 @@ export class Shift extends CoreShift {
         "Глава II · поезд привёз брикеты (+"+B.phase2Heat+" тепла). Открыты вакансии!",
       );
     }
+    if(this.phase===2&&this.served>=B.unlockTrainGuests)this.completeDispatch();
   }
   override get ending() {
     return this.lost
@@ -587,6 +591,9 @@ export class Shift extends CoreShift {
   protected stepMechanic(_w:Worker,_dt:number){}
   protected automatedWorkFactor(_w:Worker){return 1;}
   override tick(dt: number, dx: number, dy: number) {
+    // Existing phase-II saves which already crossed the new threshold enter
+    // the next phase once, on resuming simulation, without an old train tile.
+    if(!this.done&&!this.lost&&this.phase===2&&this.served>=B.unlockTrainGuests)this.completeDispatch();
     const x0=this.x,y0=this.y;
     if(this.near()?.id!=="store")this.unloadBatch=undefined;
     super.tick(dt, dx, dy);
@@ -599,6 +606,13 @@ export class Shift extends CoreShift {
       if(w.job==="mechanic"){this.stepMechanic(w,dt);continue;}
       if(w.job==="stoker"){this.stepStoker(w,dt*this.automatedWorkFactor(w));continue;}
       if(w.job==="cook"&&this.phase===3&&this.cookCart){this.stepCartCook(w,dt*this.automatedWorkFactor(w));continue;}
+      const porterSlot=w.job==="porter"?this.crew.filter(u=>u.job==="porter").indexOf(w):0;
+      if(w.job==="porter"&&!w.returning&&!w.porterTarget){
+        const destinations=["wood","scrap","coal"] as const;
+        const reserved=new Set(this.crew.filter(u=>u!==w&&u.job==="porter"&&!u.returning).map(u=>u.porterTarget));
+        const preferred=(w.trips+porterSlot)%destinations.length;
+        w.porterTarget=[0,1,2].map(i=>destinations[(preferred+i)%destinations.length]).find(k=>!reserved.has(k))??destinations[preferred];
+      }
       stepWorker(
         w,
         dt*this.automatedWorkFactor(w),
@@ -611,7 +625,7 @@ export class Shift extends CoreShift {
         (u) => {
           // Porters gather actual wood, coal or silver ore from the same nodes as the hero.
           return this.gatherAt(u.x,u.y,u.cargo,2,65,false);
-        },
+        },porterSlot,
       );
     }
   }

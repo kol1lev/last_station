@@ -24,6 +24,8 @@ export type Worker = {
   cargo: Source;
   load: number;
   mechanicTask?: MechanicTask;
+  /** Reserved resource for this outbound porter trip, stable across saves. */
+  porterTarget?:Source;
   fuelSource?:"store"|"coal";
   fuelFromStock?:boolean;
   /** Count of prepared meals physically transported on the paid trolley. */
@@ -49,6 +51,7 @@ export function stepWorker(
   dt: number,
   deliver: (w: Worker) => void | boolean,
   collect?: (w: Worker) => number,
+  porterSlot=0,
 ) {
   // Mechanics no longer collect raw resources. AlphaShift assigns real repair work.
   if(w.job==="mechanic")return;
@@ -59,15 +62,15 @@ export function stepWorker(
   const home = roles[w.job].home;
   const away: Place =
     w.job === "porter"
-      ? (["wood", "scrap", "coal"] as const)[w.trips % 3]
+      ? w.porterTarget??(["wood", "scrap", "coal"] as const)[(w.trips+porterSlot) % 3]
       : w.job === "stoker"
         ? "coal"
         : w.job === "cook"
           ? "hall"
           : "hall";
   const target = at(w.returning ? home : away);
-  let tx = target.x + 10,
-    ty = target.y + (w.job==="cook"&&!w.returning?26:10),
+  let tx = target.x + 10 + (w.job==="porter"&&w.returning?porterSlot*24:0),
+    ty = target.y + (w.job==="cook"&&!w.returning?26:10) + (w.job==="porter"&&w.returning?porterSlot*12:0),
     dx = tx - w.x,
     dy = ty - w.y,
     l = Math.hypot(dx, dy),
@@ -89,6 +92,7 @@ export function stepWorker(
     else {
       w.cargo = away as Source;
       w.load = collect?.(w) ?? 2;
+      if(w.job==="porter"&&w.load===0){w.wait=.45;return;}
     }
   } else {
     if (w.job !== "cook") {
@@ -96,6 +100,7 @@ export function stepWorker(
       w.load = 0;
     }
     w.trips++;
+    if(w.job==="porter")delete w.porterTarget;
   }
   w.returning = !w.returning;
 }

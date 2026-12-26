@@ -34,6 +34,7 @@ export class AlphaShift extends Shift {
     return this.phase < 3 ? super.title : "03 / ПОСЛЕДНИЙ РЕЙС";
   }
   protected override completeDispatch() {
+    if(this.phase!==2||this.battle)return;
     this.phase = 3;
     this.battle = new Battle();
     this.stock.wood += 6;

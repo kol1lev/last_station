@@ -31,9 +31,8 @@ function go(id) {
 }
 function act(id, key) {
   go(id);
-  const p=(isUpgrade(key)||key==='dispatch'||key==='repair')&&m.pads.find(p=>p.key===key);if(p){go(p);wait(.95);}
+  const p=(isUpgrade(key)||key==='repair')&&m.pads.find(p=>p.key===key);if(p){go(p);wait(.95);}
   m.purchase(key);
-  if(key==='dispatch' && m.phase<3)wait(1);
   for (
     let i = 0;
     i < 300 && m.construction.some((c) => c.key === key) && !m.done && !m.lost;
@@ -102,8 +101,9 @@ admitUntil(()=>m.coins>=14);
 act("canteen", "cook");
 admitUntil(()=>m.coins>=18);
 
-admitUntil(()=>m.served>=14);
-act("train", "dispatch");
+admitUntil(()=>m.coins>=20);
+act("store","porter2");
+admitUntil(()=>m.phase===3,400);assert.equal(m.phase,3);
 snap("phase3");
 const phase3time=Math.round(m.age);
 const undefended = restore(serialize(m));
@@ -164,16 +164,16 @@ while (!m.done && !m.lost && m.age < 2400) {
   // capacity improvements and a pick before adopting the three-meal cart;
   // this is a normal paid progression route, not an injected economy state.
   if(process.env.STATION_COOK_CART==="1"&&b.archers.length>=2&&!b.monsters.length){
-    if(m.pack<2&&m.coins>=m.costFor("pack").coins){act("store","pack");continue;}
+    if(m.pack<2&&m.coins>=m.costFor("pack").coins){act("hall","pack");continue;}
     if(m.toolLevels.coal===0&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
     if(process.env.STATION_STOKER_BOOST==="1"&&!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){act("stove","stokerBoost");snap("stokerBoost");continue;}
     if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
   if(!b.monsters.length&&b.archers.length>=2&&b.repair<5){
-    if(m.pack<2&&m.coins>=4){act("store","pack");continue;}
+    if(m.pack<2&&m.coins>=4){act("hall","pack");continue;}
     if(m.toolLevels.coal<2&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
     if(m.toolLevels.wood<1&&m.coins>=m.costFor("axe").coins){act("wood","axe");continue;}
-    if(!m.bottomless&&m.coins>=50){act("store","bottomless");continue;}
+    if(!m.bottomless&&m.coins>=50){act("hall","bottomless");continue;}
   }
   if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
   if (!b.archerTower && !b.monsters.length && m.canAfford(blueprints.archerTower)) {act("archerTower","archerTower");continue;}
@@ -221,6 +221,7 @@ if(process.env.STATION_COOK_CART==="1")assert(m.cookCart&&m.crew.find(w=>w.job==
 if(process.env.STATION_STOKER_BOOST==="1")assert(m.stokerBoost,"route never purchased stoker boost");
 
 assert.equal(m.crew.filter(w=>w.job==="mechanic").length,2,"second mechanic never acquired");
+assert.equal(m.crew.filter(w=>w.job==="porter").length,2,"second porter never acquired");
 assert(m.battle.archerTower&&m.battle.archers.length===3,"independent route failed to actually buy all3 archers");
 console.log("PASS complete new natural route with max3 archer hires and repaired five train parts");
 

@@ -35,7 +35,7 @@ for(const phase of [1,2])for(const paid of [0,17,50,51,80,120,149]){
  const a=new AlphaShift();a.phase=phase;a.pack=2;a.coins=10;a.heat=95;
  const save=JSON.parse(serialize(a));save.state.layoutVersion=4;
  save.state.construction=[{site:"store",key:"bottomless",label:"Рюкзак",progress:paid,total:150,remaining:{wood:0,scrap:0,coins:150-paid}}];
- let b=restore(JSON.stringify(save));assert(b);const order=b.orderAt("store","bottomless");
+ let b=restore(JSON.stringify(save));assert(b);const order=b.orderAt("hall","bottomless");
  assert.deepEqual([b.coins,order.progress,order.total,order.remaining.coins,b.bottomless],[10+Math.max(0,paid-50),Math.min(50,paid),50,50-Math.min(50,paid),false]);
  const money=b.coins;b=restore(serialize(b));assert.equal(b.coins,money);
  if(paid>=50){

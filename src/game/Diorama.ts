@@ -299,7 +299,7 @@ export class Diorama {
       this.guests.push(guest);
     }
     for(let i=0;i<12;i++)this.boarders.push(this.image("guest",0,0,.75).setVisible(false));
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const helper = this.image("helper", 0, 0, 0.87).setVisible(false);
       this.helpers.push(helper);
       this.workerTools.push(this.image("wrench",0,0,.44).setOrigin(.5).setDepth(1656).setVisible(false));

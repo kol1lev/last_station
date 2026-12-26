@@ -15,9 +15,13 @@ for(const side of ["north","east","south","west"]){
 for(const s of FORT_SITES){const m=fresh();assert.deepEqual(m.actions(s.id).map(a=>a.key),[s.kind]);m.battle.build(s.kind,s.id);assert.equal(m.battle.getFort(s.id).maxHp,s.kind==="wall"?190:75);assert(!m.actions(s.id).some(a=>["tower","guard"].includes(a.key)));m.battle.build("tower",s.id);assert(!m.battle.getFort(s.id).tower);}
 for(const phase of [1,2]){const m=fresh(phase);assert(!m.visible().some(s=>s.id==="archerTower"));assert(!m.pads.some(p=>p.site==="archerTower"));}
 let m=fresh(),p=m.pads.find(p=>p.key==="archerTower");at(m,p);m.purchase("archerTower");tick(m,.55);assert.equal(m.coins,1000);assert(!m.orderAt("archerTower","archerTower"));
-tick(m,3);assert(m.battle.archerTower);assert.equal(m.stock.wood,96);assert.equal(m.stock.scrap,96);assert.equal(m.coins,988);assert.equal(m.battle.archers.length,0);tick(m,2);assert.equal(m.battle.archers.length,0);
-m=restore(serialize(m));tick(m,2);assert.equal(m.battle.archers.length,0);assert.equal(m.coins,988);
-for(let i=0;i<ARCHER_CAP;i++){at(m,ARCHER_TOWER);tick(m,.1);at(m,p);tick(m,2);assert.equal(m.battle.archers.length,i+1);}
+for(let i=0;i<100&&!m.battle.archerTower;i++)tick(m,.05);
+assert(m.battle.archerTower);assert.equal(m.stock.wood,96);assert.equal(m.stock.scrap,96);assert.equal(m.coins,988);assert.equal(m.battle.archers.length,0);
+tick(m,.6);assert.equal(m.battle.archers.length,0);m=restore(serialize(m));tick(m,.6);assert.equal(m.coins,988);
+for(let i=0;i<ARCHER_CAP;i++){
+  for(let j=0;j<120&&m.battle.archers.length===i;j++)tick(m,.05);assert.equal(m.battle.archers.length,i+1);
+  if(i<ARCHER_CAP-1){const money=m.coins;tick(m,.6);assert.equal(m.coins,money);}
+}
 assert.equal(m.coins,952);assert(!m.actions("archerTower").some(a=>a.key==="archer"));
 at(m,{x:2100,y:1400});tick(m,5);const pos=m.battle.archers.map(a=>[a.x,a.y]);assert.equal(new Set(pos.map(v=>v.join(","))).size,3);
 assert.deepEqual(restore(serialize(m)).battle.archers,m.battle.archers);

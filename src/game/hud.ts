@@ -1,4 +1,5 @@
 import { isUpgrade,isArchery } from "./upgrades.ts";
+import { B } from "./balance.ts";
 import type { AlphaShift } from "./alpha.ts";
 const badge = (icon: string, value: string | number, title: string) =>
   '<span class="hud-chip" title="' +
@@ -34,13 +35,13 @@ export function taskDisplay(m: AlphaShift): string {
     "</span>" +
     badge(
       "guest",
-      Math.min(m.served, m.phase === 1 ? 5 : 14) +
+      Math.min(m.served, m.phase === 1 ? B.firstGuests : B.unlockTrainGuests) +
         "/" +
-        (m.phase === 1 ? 5 : 14),
+        (m.phase === 1 ? B.firstGuests : B.unlockTrainGuests),
       "Согрето пассажиров",
     ) +
     (m.phase === 2
-      ? badge("crew", Math.min(m.crew.length, 2) + "/2", "Помощники")
+      ? badge("crew", m.crew.length, "Нанятые рабочие")
       : "")
   );
 }
@@ -51,6 +52,7 @@ const actionIcons: Record<string, string> = {
   bottomless: "pack",
   sword: "sword",
   porter: "crew",
+  porter2:"crew",
   stoker: "fire",
   stokerBoost: "coal",
   cook: "meal",
@@ -79,6 +81,7 @@ const actionWords: Record<string, string> = {
   bottomless: "Рюкзак ∞",
   sword: "Меч",
   porter: "Носильщик",
+  porter2:"Носильщик 2",
   stoker: "Кочегар",
   stokerBoost: "Ускорение кочегара",
   cook: "Повар",

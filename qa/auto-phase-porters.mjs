@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import {AlphaShift} from "../src/game/alpha.ts";
+import {POINTS,SPAWN} from "../src/game/layout.ts";
+import {B} from "../src/game/balance.ts";
+import {restore,serialize} from "../src/game/save.ts";
+import {taskDisplay} from "../src/game/hud.ts";
+import {StationMetrics} from "../src/analytics.ts";
+const fresh=()=>Object.assign(new AlphaShift(),{phase:2,fixed:true,fuelled:true,heat:100,coins:100,served:5,queue:0,passengers:[],stoveBuild:{wood:2,scrap:1}});
+const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y}),tick=(m,t)=>{for(let i=0;i<Math.round(t/.05);i++)m.tick(.05,0,0)};
+let m=fresh();m.served=22;m.queue=2;m.passengers=[{id:1,x:1292,y:719,state:"wait"},{id:2,x:1317,y:719,state:"wait"}];
+assert.equal(B.unlockTrainGuests,24);assert.match(taskDisplay(m),/22\/24/);assert(!m.pads.some(p=>p.site==="train"));assert(!m.actions("train").some(a=>a.key==="dispatch"));
+assert(m.serve());assert.equal(m.served,23);assert.equal(m.phase,2);assert(!m.battle);
+assert(m.serve());assert.equal(m.served,24);assert.equal(m.phase,3);assert(m.battle);assert.equal(m.crew.length,0);assert.deepEqual(m.stock,{wood:6,scrap:5,coal:0});assert.equal(m.coins,124);assert.equal(m.heat,84);
+const b=m.battle;tick(m,.2);assert.equal(m.battle,b);assert.equal(m.coins,124);assert.equal(m.pads.find(p=>p.site==="train").key,"repair");
+for(const guests of [23,24,39]){
+ let a=fresh();a.served=guests;a.stock={wood:10,scrap:20,coal:30};at(a,{x:1590,y:548});let s=restore(serialize(a));assert(s&&s.phase===2);tick(s,.05);
+ assert.equal(s.phase,guests>=24?3:2);assert.equal(s.coins,guests>=24?112:100);assert.deepEqual(s.stock,guests>=24?{wood:16,scrap:25,coal:30}:{wood:10,scrap:20,coal:30});
+ const same=restore(serialize(s));tick(same,.05);assert.equal(same.coins,s.coins);assert.deepEqual(same.stock,s.stock);
+}
+console.log("PASS phase III automatically begins at actual 24th admission, no crew/dispatch requirement, old ≥24 save exactly once");
+for(const pack of [0,2])for(let a=0;a<24;a++){
+ const q=fresh();q.pack=pack;at(q,{x:POINTS.hall.x+44*Math.cos(a*Math.PI/12),y:POINTS.hall.y+44*Math.sin(a*Math.PI/12)});tick(q,2);assert.equal(q.pack,pack);assert.equal(q.coins,100);assert(!q.bottomless);assert(!q.orderAt("hall",pack===2?"bottomless":"pack"));
+}
+m=fresh();let p=m.pads.find(p=>p.key==="pack");assert.equal(p.site,"hall");assert.deepEqual([p.x,p.y],[1192,756]);assert(Math.hypot(p.x-POINTS.hall.x,p.y-POINTS.hall.y)>B.reach+p.radius);
+at(m,p);tick(m,4);assert.equal(m.pack,2);assert.equal(m.coins,92);tick(m,3);assert(!m.bottomless);assert.equal(m.coins,92);m.purchase("bottomless");tick(m,.6);assert.equal(m.coins,92);tick(m,4);assert(m.bottomless);assert.equal(m.coins,42);
+m=fresh();let raw=JSON.parse(serialize(m));Object.assign(raw.state,{x:POINTS.store.x+56,y:POINTS.store.y-80,construction:[{site:"store",key:"pack",label:"Рюкзак",progress:2,total:4,remaining:{coins:2,wood:0,scrap:0},playerApproved:true}]});m=restore(JSON.stringify(raw));assert.equal(m.orderAt("hall","pack").progress,2);tick(m,2);assert.equal(m.coins,100);assert.equal(m.orderAt("hall","pack").progress,2);at(m,m.pads.find(p=>p.key==="pack"));tick(m,.6);assert.equal(m.coins,100);tick(m,.7);assert.equal(m.pack,1);assert.equal(m.coins,98);
+console.log("PASS hall backpack separate footprint, 4+4 then deliberate 50, old paid order moves without old-square debit");
+m=fresh();const events=[],meter=new StationMetrics(e=>events.push(e));meter.begin(m,false);p=m.pads.find(p=>p.key==="porter");at(m,p);for(let i=0;i<100&&m.crew.length===0;i++){tick(m,.05);meter.observe(m);}assert.equal(m.coins,90);assert.equal(m.crew.length,1);tick(m,2);assert.equal(m.crew.length,1);assert.equal(m.coins,90);assert.equal(m.costFor("porter2").coins,20);m.purchase("porter2");
+for(let i=0;i<100&&m.crew.length===1;i++){tick(m,.05);meter.observe(m);}assert.equal(m.crew.length,2);assert.equal(m.coins,70);assert.equal(events.filter(e=>e.event==="worker_hired"&&e.properties.role==="porter").length,2);assert(!m.actions("store").some(a=>["porter","porter2"].includes(a.key)));
+at(m,SPAWN);const sum=(q,k)=>q.stock[k]+q.crew.filter(w=>w.cargo===k).reduce((n,w)=>n+w.load,0);const harvested={wood:sum(m,"wood"),scrap:sum(m,"scrap"),coal:sum(m,"coal")};let orig=m.gatherAt.bind(m);
+m.gatherAt=(x,y,k,count,range,toGround)=>{let got=orig(x,y,k,count,range,toGround);if(!toGround)harvested[k]+=got;return got;};
+let bothMoving=false;
+for(let i=0;i<1400;i++){
+ tick(m,.05);const active=m.crew.filter(w=>!w.returning&&w.porterTarget);assert.equal(new Set(active.map(w=>w.porterTarget)).size,active.length);
+ if(active.length===2)bothMoving=true;
+ for(const k of ["wood","coal","scrap"])assert.equal(sum(m,k),harvested[k]);
+}
+assert(bothMoving&&!m.lost);assert(m.crew.every(w=>w.trips>=2));assert(m.stock.wood>0&&m.stock.coal>0&&m.stock.scrap>0);
+const saved=restore(serialize(m));assert(saved);assert.deepEqual(saved.crew,m.crew);assert.deepEqual(saved.stock,m.stock);console.log("PASS actual two porters separate reserved trips and conserved node harvest, physical stock deliveries",m.crew.map(w=>w.trips),m.stock);

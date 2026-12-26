@@ -25,7 +25,7 @@ class TemporarilyUnavailable extends AlphaShift{
  actionsForPlayer(){return this.disabled?[]:super.actionsForPlayer();}
 }
 m=Object.assign(new TemporarilyUnavailable(),{phase:2,fixed:true,fuelled:true,heat:100,coins:100,served:5,queue:0,passengers:[],stoveBuild:{wood:2,scrap:1}});
-p=m.pads.find(q=>q.key==="pack");at(m,p);tick(m,1.2);assert(!m.orderAt("store","pack")&&!m.pack&&m.coins===100);
+p=m.pads.find(q=>q.key==="pack");at(m,p);tick(m,1.2);assert(!m.orderAt("hall","pack")&&!m.pack&&m.coins===100);
 m.disabled=false;
 for(let i=0;i<80&&m.pack===0;i++)tick(m,.05);
 assert.equal(m.pack,1);assert.equal(m.coins,96);
@@ -39,21 +39,22 @@ console.log("PASS exact normal tile beyond service radius, incoming coins comple
 // A first-ever or one-time upgrade cannot legitimately be completed while its
 // purchase option is still present. Recover stale legacy latches safely.
 let bad=fresh(2),px=bad.pads.find(p=>p.key==="pack");at(bad,px);
-let raw=JSON.parse(serialize(bad));raw.state.heldPad="store:pack";raw.state.padLatched=true;delete raw.state.padCompleted;
+let raw=JSON.parse(serialize(bad));raw.state.heldPad="hall:pack";raw.state.padLatched=true;delete raw.state.padCompleted;
 bad=restore(JSON.stringify(raw));tick(bad,2);assert.equal(bad.pack,1);assert.equal(bad.coins,96);
 console.log("PASS legacy first-ever upgrade stranded latch recovery");
 
-// Tower build and hires share one tile, but the first hire is a different
-// action. Once deliberately selected, subsequent hires repeat after fresh hold.
-let chain=fresh(3);chain.stock={wood:30,scrap:30,coal:0};let ft=chain.pads.find(p=>p.key==="archerTower");at(chain,ft);tick(chain,4);
+// The tower and all three paid archer hires share the same square; every
+// purchase starts a new full .9-second hold, without stepping away.
+let chain=fresh(3);chain.stock={wood:30,scrap:30,coal:0};let ft=chain.pads.find(p=>p.key==="archerTower");at(chain,ft);
+for(let i=0;i<100&&!chain.battle.archerTower;i++)tick(chain,.05);
 assert(chain.battle.archerTower&&!chain.battle.archers.length);const cash=chain.coins;
-tick(chain,3);assert.equal(chain.coins,cash);chain=restore(serialize(chain));tick(chain,3);assert.equal(chain.coins,cash);assert.equal(chain.battle.archers.length,0);
-chain.purchase("archer");for(let i=0;i<100&&chain.battle.archers.length===0;i++)tick(chain,.05);
+tick(chain,.6);assert.equal(chain.coins,cash);chain=restore(serialize(chain));tick(chain,.6);assert.equal(chain.coins,cash);assert.equal(chain.battle.archers.length,0);
+for(let i=0;i<100&&chain.battle.archers.length===0;i++)tick(chain,.05);
 assert.equal(chain.battle.archers.length,1);assert.equal(chain.coins,cash-12);
 tick(chain,.6);assert.equal(chain.coins,cash-12);tick(chain,5);assert.equal(chain.battle.archers.length,3);assert.equal(chain.coins,cash-36);
-console.log("PASS no unrelated auto-chain on archery tile, deliberate first hire followed by three timed purchases");
+console.log("PASS continuous tower-to-first archer and all three timed purchases, no duplicate payment");
 
-for(const [key,site,max,initial] of [["axe","wood",2,200],["pick","coal",2,200],["sword","workshop",3,250],["pack","store",2,200]]){
+for(const [key,site,max,initial] of [["axe","wood",2,200],["pick","coal",2,200],["sword","workshop",3,250],["pack","hall",2,200]]){
  const a=fresh(2);a.coins=initial;const p=a.pads.find(p=>p.key===key);at(a,p);
  const level=()=>key==="axe"?a.toolLevels.wood:key==="pick"?a.toolLevels.coal:key==="pack"?a.pack:a.sword;
  tick(a,.75);assert.equal(level(),0);assert.equal(a.coins,initial);
@@ -64,16 +65,15 @@ for(const [key,site,max,initial] of [["axe","wood",2,200],["pick","coal",2,200],
 }
 let low=fresh(2);low.coins=9;let a=low.pads.find(p=>p.key==="axe");at(low,a);tick(low,2.8);assert.equal(low.toolLevels.wood,1);assert(low.orderAt("wood","axe"));assert.equal(low.coins,0);
 low.coins=24;tick(low,3);assert.equal(low.toolLevels.wood,2);assert.equal(low.coins,0);
-// Actual phase II dispatch and every phase III repair use one single pad.
+// No manual dispatch or pre-phase-3 train square. The 24th real admission
+// enables the one relocated train construction square immediately.
 let train=fresh(2);train.crew=[hire("porter"),hire("stoker")];train.stock={wood:300,scrap:300,coal:300};train.coins=500;
-let tp=train.pads.find(p=>p.key==="dispatch");
-assert.deepEqual([tp.x,tp.y,tp.radius],[POINTS.train.x,POINTS.train.y+1,19]);
 const oldTrainTile={x:POINTS.train.x-30,y:POINTS.train.y+18};
-at(train,oldTrainTile);tick(train,2);assert.equal(train.phase,2);assert.equal(train.purchasePadAt(),undefined);
-at(train,{x:tp.x+17,y:tp.y});
+at(train,oldTrainTile);tick(train,2);assert.equal(train.phase,2);assert.equal(train.purchasePadAt(),undefined);assert(!train.pads.some(p=>p.site==="train"));
+train.served=23;train.queue=1;train.passengers=[{id:1,x:1292,y:719,state:"wait"}];assert(train.serve());assert.equal(train.phase,3);train.battle.rest=1000;
+let tp=train.pads.find(p=>p.key==="repair");assert.deepEqual([tp.x,tp.y,tp.radius],[POINTS.train.x,POINTS.train.y+1,19]);
 assert.equal(train.pads.filter(p=>p.site==="train").length,1);
-tick(train,.75);assert.equal(train.phase,2);tick(train,.2);assert.equal(train.phase,3);train.battle.rest=1000;
-assert.equal(train.pads.filter(p=>p.site==="train").length,1);assert.deepEqual([train.pads.find(p=>p.site==="train").x,train.pads.find(p=>p.site==="train").y],[tp.x,tp.y]);
+at(train,{x:tp.x+17,y:tp.y});
 const initialCash=train.coins;tick(train,.7);assert(!train.orderAt("train","repair"));assert.equal(train.battle.repair,0);tick(train,.45);assert(train.orderAt("train","repair"));
 const prepaid=train.orderAt("train","repair").progress;at(train,oldTrainTile);tick(train,1);assert.equal(train.orderAt("train","repair").progress,prepaid);
 // A saved paid order at the former plus marker retains every resource, but
@@ -90,4 +90,4 @@ tick(train,3);assert.equal(train.battle.departure,-1);train.purchase("depart");a
 let oldTrain=fresh(3);oldTrain.stock={wood:300,scrap:300,coal:300};oldTrain.coins=500;tp=oldTrain.pads.find(p=>p.key==="repair");at(oldTrain,tp);
 raw=JSON.parse(serialize(oldTrain));delete raw.state.padStateVersion;raw.state.heldPad="train:repair";raw.state.padLatched=raw.state.padCompleted=true;
 oldTrain=restore(JSON.stringify(raw));tick(oldTrain,.75);assert.equal(oldTrain.battle.repair,0);tick(oldTrain,110);assert.equal(oldTrain.battle.repair,5);
-console.log("PASS timed same-key levels, later funds, first dispatch-to-repair, five parts on same exact edge, leaving stops auto payment, save recovery, manual-only boarding and departure");
+console.log("PASS timed same-key levels, later funds, phase-3 first train assembly, five parts on same exact edge, leaving stops auto payment, save recovery, manual-only boarding and departure");

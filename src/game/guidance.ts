@@ -20,9 +20,7 @@ export function targetFor(m: Shift): Place {
     return "hall";
   }
   if (!m.crew.some((w) => w.job === "stoker") && m.coins >= 15) return "stove";
-  if (m.crew.length === 0) return m.coins >= 10 ? "store" : "hall";
-  if (m.crew.length < 2) return m.coins >= 10 ? "store" : "hall";
-  if (m.served >= 14) return "train";
+  if (!m.crew.some(w=>w.job==="porter")&&m.coins>=10)return "store";
   return "hall";
 }
 export function stopLabel(place: Place) {

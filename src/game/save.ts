@@ -110,7 +110,7 @@ export function restore(text: string): AlphaShift | undefined {
     m.sword=Number.isInteger(v.sword)&&finite(v.sword,0,3)?Number(v.sword):0;
     m.bag = cargo(v.bag);
     m.stock = cargo(v.stock);
-    if (!Array.isArray(v.crew) || v.crew.length > 5) throw Error("crew");
+    if (!Array.isArray(v.crew) || v.crew.length > 6) throw Error("crew");
     m.stokerBoost=v.stokerBoost===true&&m.phase===3&&v.crew.some(w=>obj(w)&&w.job==="stoker");
     m.crew = v.crew.map((w) => {
       if (!obj(w) || !Object.hasOwn(roles, String(w.job))) throw Error("crew");
@@ -121,6 +121,7 @@ export function restore(text: string): AlphaShift | undefined {
       if (!["coal", "scrap", "wood"].includes(String(w.cargo)))
         throw Error("cargo");
       worker.cargo = w.cargo as typeof worker.cargo;
+      if(worker.job==="porter"&&(w.porterTarget==="wood"||w.porterTarget==="scrap"||w.porterTarget==="coal"))worker.porterTarget=w.porterTarget;
       worker.load = finite(w.load, 0, worker.job==="stoker"?(m.stokerBoost?B.stokerBoostCarry:B.stokerCarry):2)
         ? Number(w.load)
         : worker.returning && worker.job !== "cook"
@@ -148,7 +149,7 @@ export function restore(text: string): AlphaShift | undefined {
       }
       return worker;
     });
-    for(const job of Object.keys(roles))if(m.crew.filter(w=>w.job===job).length>(job==="mechanic"?2:1))throw Error("crew duplicate");
+    for(const job of Object.keys(roles))if(m.crew.filter(w=>w.job===job).length>(job==="mechanic"||job==="porter"?2:1))throw Error("crew duplicate");
     m.cookCart=v.cookCart===true&&m.phase===3&&m.crew.some(w=>w.job==="cook");
     const cook=m.crew.find(w=>w.job==="cook");
     if(cook){
@@ -442,7 +443,7 @@ export function restore(text: string): AlphaShift | undefined {
           }
           continue;
         }
-        if(obj(c)&&c.site==="hall"&&(c.key==="pack"||c.key==="bottomless"))c.site="store";
+        if(obj(c)&&(c.site==="store"||c.site==="hall")&&(c.key==="pack"||c.key==="bottomless"))c.site="hall";
         if(obj(c)){
           if((c.key==="axe"&&c.site==="wood"||c.key==="pick"&&c.site==="coal")&&c.total===54){
             refundOrder(c,{wood:0,scrap:0,coins:54});continue;
@@ -469,7 +470,7 @@ export function restore(text: string): AlphaShift | undefined {
           typeof c.key !== "string" ||
           typeof c.label !== "string" ||
           c.label.length > 100 ||
-          !(m.visible().some((s) => s.id === c.site)||(c.site==="store"&&(c.key==="pack"||c.key==="bottomless"))||(m.phase===3&&c.site==="defense"&&c.key==="patch")) ||
+          !(m.visible().some((s) => s.id === c.site)||(c.site==="hall"&&(c.key==="pack"||c.key==="bottomless"))||(m.phase===3&&c.site==="defense"&&c.key==="patch")) ||
           !obj(c.remaining) ||
           !finite(c.progress, 0, 1000) ||
           !finite(c.total, 1, 1000)
