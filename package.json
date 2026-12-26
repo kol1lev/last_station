@@ -1,7 +1,7 @@
 {
   "name": "last-station",
   "private": true,
-  "version": "0.7.84-alpha",
+  "version": "0.7.85-alpha",
   "type": "module",
   "engines": {
     "node": ">=20.19.0"

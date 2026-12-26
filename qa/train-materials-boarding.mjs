@@ -1,24 +1,24 @@
 import assert from "node:assert/strict";
 import {AlphaShift} from "../src/game/alpha.ts";
-import {Battle,partCost,legacyPartCost,trainParts,waveEnemyCount} from "../src/game/battle.ts";
+import {Battle,partCost,legacyPartCost,previousPartCost,trainParts,waveEnemyCount} from "../src/game/battle.ts";
 import {B} from "../src/game/balance.ts";
 import {serialize,restore} from "../src/game/save.ts";
 import {actionDisplay} from "../src/game/hud.ts";
 import {units} from "../src/game/physical.ts";
 import {POINTS} from "../src/game/layout.ts";
-const fresh=()=>{const m=Object.assign(new AlphaShift(),{phase:3,fixed:true,fuelled:true,heat:100,coins:111,served:14,queue:0,passengers:[],stock:{wood:100,scrap:100,coal:65+B.trainCoalReserve},stoveBuild:{wood:2,scrap:1}});m.battle=new Battle();m.battle.rest=1000;return m;};
+const fresh=()=>{const m=Object.assign(new AlphaShift(),{phase:3,fixed:true,fuelled:true,heat:100,coins:111,served:14,queue:0,passengers:[],stock:{wood:300,scrap:300,coal:195+B.trainCoalReserve},stoveBuild:{wood:2,scrap:1}});m.battle=new Battle();m.battle.rest=1000;return m;};
 const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y});
 const tick=(m,t)=>{for(let i=0;i<Math.round(t/.05);i++)m.tick(.05,0,0)};
 const sum=(k)=>trainParts.reduce((n,_,i)=>n+(partCost(i)[k]??0),0);
-assert.deepEqual(["wood","scrap","coal","coins"].map(sum),[60,60,65,0]);
+assert.deepEqual(["wood","scrap","coal","coins"].map(sum),[180,180,195,0]);
 let m=fresh(),p=m.pads.find(p=>p.key==="repair");at(m,p);
 assert.deepEqual(m.recipeAt("train").map(r=>r.icon),["wood","scrap","coal"]);
 assert.match(actionDisplay(m,"repair","",""),/icon coal/);assert.doesNotMatch(actionDisplay(m,"repair","",""),/icon coin/);
-tick(m,40);assert.equal(m.battle.repair,5);assert.equal(m.coins,111);assert.deepEqual(m.stock,{wood:40,scrap:40,coal:B.trainCoalReserve});
-tick(m,4);assert(!m.battle.boarding);m.purchase("board");assert(m.battle.boarding);assert.equal(m.battle.wave,0);assert(m.battle.rest>900);assert(!m.battle.embarkable);
+for(let i=0;i<1900&&m.battle.repair<5;i++)tick(m,.05);assert.equal(m.battle.repair,5);assert(!m.lost);assert.equal(m.coins,111);assert.deepEqual(m.stock,{wood:120,scrap:120,coal:B.trainCoalReserve});
+tick(m,.2);assert(!m.battle.boarding);m.purchase("board");assert(m.battle.boarding);assert.equal(m.battle.wave,0);assert(m.battle.rest>900);assert(!m.battle.embarkable);
 m.purchase("depart");assert.equal(m.battle.departure,-1);m=restore(serialize(m));assert(m.battle.boarding);assert(m.battle.boardingAt>=0);tick(m,7.5);assert(!m.battle.embarkable);tick(m,.6);assert(m.battle.embarkable);assert.equal(m.battle.departure,-1);m.purchase("depart");assert.equal(m.battle.departure,0);
-let bag=fresh();bag.stock.coal=B.trainCoalReserve;bag.bag.coal=8;at(bag,bag.pads.find(p=>p.key==="repair"));
-for(let i=0;i<300&&bag.battle.repair===0;i++)tick(bag,.05);
+let bag=fresh();bag.stock.coal=B.trainCoalReserve;bag.bag.coal=partCost(0).coal;at(bag,bag.pads.find(p=>p.key==="repair"));
+for(let i=0;i<500&&bag.battle.repair===0;i++)tick(bag,.05);
 assert.equal(bag.battle.repair,1);assert.equal(bag.bag.coal,0);assert.equal(bag.stock.coal,B.trainCoalReserve);assert.equal(bag.coins,111);
 // Preserve every paid type of an old pending train order. Completed earlier
 // parts remain repaired, and legacy coin payment is returned only once.
@@ -29,6 +29,18 @@ for(let i=0;i<5;i++)for(let pw=0;pw<=legacyPartCost(i).wood;pw++)for(let ps=0;ps
  const order=r.orderAt("train","repair");assert.equal(order.total,units(cost));assert.equal(order.progress,pw+ps);
  assert.deepEqual(order.remaining,{wood:cost.wood-pw,scrap:cost.scrap-ps,coal:cost.coal,coins:0});assert(order.padOnly);
  const again=restore(serialize(r));assert.equal(again.coins,111+pc);assert.deepEqual(again.orderAt("train","repair"),order);
+}
+// Credit v83/84 exact paid wood, metal and coal (no coin refund).
+for(let i=0;i<5;i++){
+ const old=previousPartCost(i),cost=partCost(i),choices=n=>[...new Set([0,1,Math.floor(n/2),n])];
+ for(const pw of choices(old.wood))for(const ps of choices(old.scrap))for(const pc of choices(old.coal)){
+  const a=fresh();a.battle.repair=i;
+  a.construction=[{site:"train",key:"repair",label:old.name,total:units(old),progress:pw+ps+pc,remaining:{wood:old.wood-pw,scrap:old.scrap-ps,coal:old.coal-pc,coins:0},playerApproved:true,padOnly:true}];
+  const r=restore(serialize(a));assert(r);assert.equal(r.battle.repair,i);assert.equal(r.coins,111);
+  const order=r.orderAt("train","repair");assert.equal(order.total,units(cost));assert.equal(order.progress,pw+ps+pc);
+  assert.deepEqual(order.remaining,{wood:cost.wood-pw,scrap:cost.scrap-ps,coal:cost.coal-pc,coins:0});assert(order.padOnly);
+  const again=restore(serialize(r));assert.equal(again.coins,111);assert.deepEqual(again.orderAt("train","repair"),order);
+ }
 }
 let early=fresh();early.battle.repair=5;Object.assign(early.battle,{wave:3,engaged:true,pending:4,spawnDelay:1.2,rest:51});
 early.battle.monsters=[{id:8,x:1240,y:620,hp:18,maxHp:28,speed:0,fort:"fort-0",passed:true}];
@@ -47,4 +59,4 @@ at(late,POINTS.train);late.purchase("board");const previous=late.battle.rest;
 tick(late,8.1);assert(late.battle.embarkable);assert(late.battle.between);assert(late.battle.rest<previous&&late.battle.rest>0);
 late.purchase("depart");assert.equal(late.battle.departure,0);
 let later=new Battle();later.repair=5;Object.assign(later,{wave:6,engaged:true,pending:0,monsters:[]});later.beginBoarding();later.tick(.05,()=>{},()=>{});assert.equal(later.rest,B.waveRestSec);later.rest=0;later.tick(.05,()=>{},()=>{});assert.equal(later.wave,7);assert.equal(later.pending+1,waveEnemyCount(7));
-console.log("PASS exact 60 wood/60 metal/65 coal no coins, reserve and bag, every legacy partial/refund, immediate boarding, eight seconds to manual departure even mid-wave, endless cadence untouched");
+console.log("PASS exact 180 wood/180 metal/195 coal no coins, reserve and bag, every legacy partial/refund, immediate boarding, eight seconds to manual departure even mid-wave, endless cadence untouched");

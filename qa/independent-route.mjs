@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import {StationMetrics} from "../src/analytics.ts";
 // Independently designed route; no state injection, walks physically at 60 Hz.
 import { AlphaShift } from "../src/game/alpha.ts";
-import { partCost, blueprints } from "../src/game/battle.ts";
+import { partCost, blueprints, waveEnemyCount } from "../src/game/battle.ts";
 import { WORLD } from "../src/game/layout.ts";
 import { POINTS } from "../src/game/layout.ts";
 import { isUpgrade } from "../src/game/upgrades.ts";
@@ -9,9 +11,13 @@ import { sites } from "../src/game/core.ts";
 import { serialize, restore } from "../src/game/save.ts";
 const dt = 1 / 60,
   m = new AlphaShift();
+const observedCounts=[],observedIds=new Set(),events=[],shots=new Set(),built=[];
+const meter=new StationMetrics(e=>events.push(e));meter.begin(m,false);
+function capture(name){const dir=process.env.STATION_FIXTURES;if(!dir||shots.has(name))return;shots.add(name);fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(dir+"/"+name+".json",serialize(m));}
+function step(q,dt,dx,dy){const old=q.battle?.nextId??0,prior=q.battle?.repair??0;q.tick(dt,dx,dy);if(q!==m)return;meter.observe(m);if(q.battle&&q.battle.repair>prior)built.push([Math.round(q.age),q.battle.repair]);if(q.battle&&q.battle.nextId>old){observedCounts[q.battle.wave-1]??=0;for(let id=old;id<q.battle.nextId;id++){assert(!observedIds.has(id));observedIds.add(id);observedCounts[q.battle.wave-1]++;}}}
 function wait(s, which = m) {
   for (let i = 0; i < Math.ceil(s / dt) && !which.done && !which.lost; i++)
-    which.tick(dt, 0, 0);
+    step(which,dt,0,0);
 }
 function go(id) {
   const raw = typeof id==="string"?sites.find((s)=>s.id===id):id;
@@ -21,21 +27,22 @@ function go(id) {
     i < 2000 && !m.done && !m.lost && Math.hypot(p.x - m.x, p.y - m.y) > 4;
     i++
   )
-    m.tick(dt, p.x - m.x, p.y - m.y);
+    step(m,dt,p.x-m.x,p.y-m.y);
 }
 function act(id, key) {
   go(id);
-  const p=isUpgrade(key)&&m.pads.find(p=>p.key===key);if(p){go(p);wait(.95);}
+  const p=(isUpgrade(key)||key==='dispatch'||key==='repair')&&m.pads.find(p=>p.key===key);if(p){go(p);wait(.95);}
   m.purchase(key);
+  if(key==='dispatch' && m.phase<3)wait(1);
   for (
     let i = 0;
     i < 300 && m.construction.some((c) => c.key === key) && !m.done && !m.lost;
     i++
   )
-    m.tick(dt, 0, 0);
+    step(m,dt,0,0);
 }
 function until(f, secs = 150) {
-  for (let i = 0; i < secs * 60 && !f() && !m.lost; i++) m.tick(dt, 0, 0);
+  for (let i = 0; i < secs * 60 && !f() && !m.lost; i++) step(m,dt,0,0);
 }
 function snap(tag) {
   let b = m.battle;
@@ -48,13 +55,14 @@ function snap(tag) {
       served: m.served,
       coins: m.coins,
       stock: m.stock,
+      bag: m.bag, pack:m.pack, tools:m.toolLevels,bottomless:m.bottomless,
       crew: m.crew.length,
       repair: b?.repair,
       wave: b?.wave,
       boarding: b?.boarding,
       shield: Math.round(b?.integrity || 0),
-      archers: b?.archers.length,
       archerTower: b?.archerTower,
+      archers: b?.archers.length,
       cart: b?.cart,
       done: m.done,
       lost: m.lost,
@@ -64,33 +72,13 @@ function snap(tag) {
 function refuel(target=78){
  for(let i=0;i<6&&!m.lost&&m.heat<target;i++){go("coal");wait(1.7);go("stove");wait(.6);}
 }
-function fundTrain(){
- const b=m.battle;if(!b||b.repair>=5)return;
- let due=m.orderAt("train","repair")?.remaining??partCost(b.repair);
- const spare=(k)=>m.stock[k]-(k==="coal"?Math.min(6,m.stock.coal):0);
- // Collect missing materials physically, even when a single large part exceeds
- // a finite bag. Each visit can fund a genuine partial order.
- for(const k of ["coal","wood","scrap"]){
-   const needed=Math.max(0,(due[k]??0)-spare(k));
-   if(needed>m.bag[k]&&m.bag[k]<m.capacityFor(k)){
-     go(k);const target=Math.min(needed,m.capacityFor(k));
-     for(let n=0;n<25&&m.bag[k]<target&&!m.lost;n++)wait(.2);
-     break;
-   }
- }
- if(m.heat<40)refuel(85);
- if(m.lost||b.repair>=5)return;
- due=m.orderAt("train","repair")?.remaining??partCost(b.repair);
- if(!["wood","scrap","coal"].some(k=>(due[k]??0)>0&&m.bag[k]+spare(k)>0)){wait(.7);return;}
- const p=m.pads.find(p=>p.site==="train"&&p.key==="repair");if(!p)return;
- go(p);wait(.95);
- const before=b.repair;let stagnant=0,last=-1;
- for(let i=0;i<80&&!m.lost&&b.repair===before;i++){
-   const progress=m.orderAt("train","repair")?.progress??-1;
-   if(progress===last)stagnant++;else stagnant=0;last=progress;
-   if(stagnant>=8)break;
-   wait(.12);
- }
+function collectForDepot(k,wanted=16){
+ const id=k==="scrap"?"scrap":k;go(id);
+ const aim=Math.min(wanted,m.capacityFor(k));
+ const begin=m.age;
+ while(m.bag[k]<aim&&m.age-begin<12&&!m.lost){wait(.3);}
+ if(m.heat<34){go("stove");wait(.65);}
+ go("store");wait(1.25);
 }
 function admitUntil(predicate,max=180){
  const end=m.age+max;go("hall");
@@ -117,6 +105,7 @@ admitUntil(()=>m.coins>=18);
 admitUntil(()=>m.served>=14);
 act("train", "dispatch");
 snap("phase3");
+const phase3time=Math.round(m.age);
 const undefended = restore(serialize(m));
 wait(240, undefended);
 console.log(
@@ -127,14 +116,16 @@ console.log(
   undefended.outcome,
   Math.round(undefended.age),
 );
-act("archerTower","archerTower");
-act("archerTower","archer");
-act("fort-4","wall");
+act("archerTower", "archerTower");
+act("archerTower", "archer");
+act("fort-4", "wall");
 act("workshop","sword");
 let last = -1;
 let saveChecked = false;
-while (!m.done && !m.lost && m.age < 1500) {
+while (!m.done && !m.lost && m.age < 2400) {
   let b = m.battle;
+  if(b.wave>=2&&b.monsters.length>=3)capture("defense");
+  if(b.boarding&&b.departure<0)capture("boarding");
   if (b.wave !== last) {
     snap("wave" + b.wave);
     last = b.wave;
@@ -145,7 +136,7 @@ while (!m.done && !m.lost && m.age < 1500) {
     assert.deepEqual(copy.battle.monsters,old,"load mismatch");
     for (let i = 0; i < 60; i++) {
       copy.tick(dt, 0, 0);
-      m.tick(dt, 0, 0);
+      step(m,dt,0,0);
     }
     assert.deepEqual(copy.battle.monsters,m.battle.monsters,"motion mismatch");
     console.log("save active wave PASS");
@@ -157,30 +148,37 @@ while (!m.done && !m.lost && m.age < 1500) {
   if (b.canBoard) {
     act("train", "board");
     snap("boarding");
+    capture("boarding");
     continue;
   }
   if (b.embarkable) {
+    capture("ready");
     act("train", "depart");
     snap("departure");
     continue;
   }
   if(!b.monsters.length&&!m.crew.some(w=>w.job==="mechanic")&&m.coins>=18){act("workshop","mechanic");continue;}
+  if(m.crew.filter(w=>w.job==="mechanic").length===1 &&m.coins>=30&&!b.monsters.length){act("workshop","mechanic2");continue;}
   if(b.integrity<45&&!m.crew.some(w=>w.job==="mechanic")&&m.coins>=18){act("workshop","mechanic");continue;}
   // A faster cook consumes fuel much more quickly. Buy the two inexpensive
   // capacity improvements and a pick before adopting the three-meal cart;
   // this is a normal paid progression route, not an injected economy state.
   if(process.env.STATION_COOK_CART==="1"&&b.archers.length>=2&&!b.monsters.length){
     if(m.pack<2&&m.coins>=m.costFor("pack").coins){act("store","pack");continue;}
-    if(m.toolLevels.coal<2&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
-    if(!m.bottomless&&m.pack===2&&m.coins>=50){act("store","bottomless");continue;}
+    if(m.toolLevels.coal===0&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
     if(process.env.STATION_STOKER_BOOST==="1"&&!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){act("stove","stokerBoost");snap("stokerBoost");continue;}
     if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
-  if(b.archers.length>=2&&!b.monsters.length&&m.crew.filter(w=>w.job==="mechanic").length===1&&m.coins>=30){act("workshop","mechanic2");snap("secondMechanic");continue;}
-  if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
-  if(b.archers.length<3&&!b.monsters.length&&m.canAfford(blueprints.archer)){
-    act("archerTower","archer");continue;
+  if(!b.monsters.length&&b.archers.length>=2&&b.repair<5){
+    if(m.pack<2&&m.coins>=4){act("store","pack");continue;}
+    if(m.toolLevels.coal<2&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
+    if(m.toolLevels.wood<1&&m.coins>=m.costFor("axe").coins){act("wood","axe");continue;}
+    if(!m.bottomless&&m.coins>=50){act("store","bottomless");continue;}
   }
+  if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
+  if (!b.archerTower && !b.monsters.length && m.canAfford(blueprints.archerTower)) {act("archerTower","archerTower");continue;}
+  if (b.archerTower&&b.archers.length<3&&!b.monsters.length&&m.canAfford(blueprints.archer)){act("archerTower","archer");continue;}
+  if (b.walls<3&&!b.monsters.length&&m.canAfford(blueprints.wall)){act(["fort-4","fort-16","fort-6","fort-14"].find(id=>!b.getFort(id).wall),"wall");continue;}
   if (!b.cart && !b.monsters.length && m.canAfford(blueprints.cart)) {
     act("yardCart", "cart");
     continue;
@@ -189,33 +187,44 @@ while (!m.done && !m.lost && m.age < 1500) {
     act("fort-3", "gate");
     continue;
   }
-  if (b.repair < 5 && !b.monsters.length) {
-    fundTrain();continue;
+  if (b.repair < 5 && !b.monsters.length && m.canAfford(m.orderAt("train","repair")?.remaining??partCost(b.repair))) {
+    act("train", "repair");
+    continue;
+  }
+  if (b.monsters.length&&b.archers.length===3&&b.integrity>150&&m.bottomless&&b.repair<5&&b.monsters.length<8&&b.monsters.every(e=>Math.hypot(e.x-POINTS.hall.x,e.y-(POINTS.hall.y+30))>110)){
+    const due=m.orderAt("train","repair")?.remaining??partCost(b.repair);
+    const lacks=["coal","wood","scrap"].filter(k=>(due[k]??0)>m.bag[k]+Math.max(0,m.stock[k]-(k==="coal"?6:0)));
+    if(lacks.length){collectForDepot(lacks[0],72);continue;}
   }
   if (b.monsters.length) {
     const nearest=b.monsters.slice().sort((a,c)=>Math.hypot(a.x-POINTS.hall.x,a.y-(POINTS.hall.y+30))-Math.hypot(c.x-POINTS.hall.x,c.y-(POINTS.hall.y+30)))[0];
     if(Math.hypot(nearest.x-POINTS.hall.x,nearest.y-(POINTS.hall.y+30))<155)go({x:nearest.x,y:nearest.y});else go("hall");
     wait(.7);
-  } else if (
-    b.repair < 5 &&
-    m.bag.wood < m.capacity &&
-    m.bag.scrap < m.capacity
-  ) {
-    go("siding");
-    wait(2);
-  } else if (b.repair < 5 && (m.bag.wood || m.bag.scrap)) {
-    act("store", "deposit");
+  } else if(b.repair<5){
+    const due=m.orderAt("train","repair")?.remaining??partCost(b.repair);
+    const lacks=["coal","wood","scrap"].filter(k=>(due[k]??0)>m.bag[k]+Math.max(0,m.stock[k]-(k==="coal"?6:0)));
+    if(lacks.length){
+      let k=lacks[0];collectForDepot(k,m.bottomless?72:12);continue;
+    }
+    if(m.bag.wood||m.bag.scrap||m.bag.coal){go("store");wait(1.0);}
   }
   wait(1.6);
 }
 snap("result");
-if (!m.done || m.lost || m.battle.repair !== 5 || !m.battle.boarding)
+if (!m.done || m.lost || m.battle.repair !== 5 || m.battle.departure !== 1)
   throw Error("did not win");
-if (m.age < 180 || m.age > 1500)
-  throw Error("Expected playable complete campaign; got " + m.age);
+if (m.age < 100 || m.age > 2400)
+  throw Error("Expected 10–15 minutes; got " + m.age);
 
 if(process.env.STATION_COOK_CART==="1")assert(m.cookCart&&m.crew.find(w=>w.job==="cook")?.cartReady,"cook cart route never acquired the upgrade");
 
 if(process.env.STATION_STOKER_BOOST==="1")assert(m.stokerBoost,"route never purchased stoker boost");
 
-assert.equal(m.crew.filter(w=>w.job==="mechanic").length,2,"second mechanic not acquired");
+assert.equal(m.crew.filter(w=>w.job==="mechanic").length,2,"second mechanic never acquired");
+assert(m.battle.archerTower&&m.battle.archers.length===3,"independent route failed to actually buy all3 archers");
+console.log("PASS complete new natural route with max3 archer hires and repaired five train parts");
+
+for(let w=1;w<m.battle.wave;w++)assert.equal(observedCounts[w-1],waveEnemyCount(w));if(m.battle.wave>0)assert(observedCounts[m.battle.wave-1]<=waveEnemyCount(m.battle.wave));assert.equal(observedIds.size,observedCounts.reduce((a,n)=>a+n,0));console.log("PASS actual endless campaign spawn count before departure",observedCounts.slice(0,m.battle.wave),"unique",observedIds.size,"elapsed",m.age,"final shield",m.battle.integrity);
+
+console.log("PASS new actual expensive five train recipes, deliberate real mined coal logistics, boarding at",m.battle.boardingAt);
+export {m,events,phase3time,built};

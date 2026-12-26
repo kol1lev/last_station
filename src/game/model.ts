@@ -58,8 +58,11 @@ export class Shift extends CoreShift {
       const pending=local.find(c=>!isUpgrade(c.key));
       const normal=active?(pending ?? choices.find(a=>!isUpgrade(a.key))):undefined;
       if(normal){
-        const dx=fortById(s.id)?0:["hall","defense","train","yardCart"].includes(s.id)?-30:30;
-        add(normal.key,normal.label,dx,fortById(s.id)?0:18);
+        // The train's sole purchase square occupies the former ordinary
+        // work-pad location (the centre in front of its locomotive).
+        // Build, boarding and departure retain exactly the same position.
+        const dx=fortById(s.id)||s.id==="train"?0:["hall","defense","yardCart"].includes(s.id)?-30:30;
+        add(normal.key,normal.label,dx,fortById(s.id)?0:s.id==="train"?1:18);
       }
     }
     return out;

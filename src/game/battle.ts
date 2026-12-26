@@ -49,10 +49,15 @@ export const trainParts = [
 export const legacyPartCost = (i:number):Defence=>({
   name:trainParts[i]??"Рейс готов",wood:2+Math.floor(i/2),scrap:2+i,coins:7+3*i,
 });
-export const TRAIN_RECIPES=[
+/** The immediately previous recipe is used only to credit old paid materials. */
+const PREVIOUS_TRAIN_RECIPES=[
   {wood:8,scrap:7,coal:8},{wood:10,scrap:9,coal:10},{wood:12,scrap:12,coal:12},
   {wood:14,scrap:15,coal:15},{wood:16,scrap:17,coal:20},
 ] as const;
+export const previousPartCost=(i:number):Defence=>({
+  name:trainParts[i]??"Рейс готов",...(PREVIOUS_TRAIN_RECIPES[i]??{wood:0,scrap:0,coal:0}),coins:0,
+});
+export const TRAIN_RECIPES=PREVIOUS_TRAIN_RECIPES.map(({wood,scrap,coal})=>({wood:wood*3,scrap:scrap*3,coal:coal*3}));
 export const partCost=(i:number):Defence=>({
   name:trainParts[i]??"Рейс готов",...(TRAIN_RECIPES[i]??{wood:0,scrap:0,coal:0}),coins:0,
 });

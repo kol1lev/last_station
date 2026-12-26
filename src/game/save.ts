@@ -15,7 +15,7 @@ import { AlphaShift } from "./alpha.ts";
 import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_GROUPS, FORT_REVISION, WALL_HP, GATE_HP, mergedFortId, previousFortById, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
 import { migrateFreight,freightWalkable,freightSegmentClear,hireFreight,type FreightWorker } from "./freight.ts";
 import { units,costAmount,PAYMENT_KEYS } from "./physical.ts";
-import { Battle, ARCHER_CAP,legacyPartCost,trainParts } from "./battle.ts";
+import { Battle, ARCHER_CAP,legacyPartCost,previousPartCost,trainParts } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
@@ -482,19 +482,20 @@ export function restore(text: string): AlphaShift | undefined {
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
           (c.key==="rebuild"&&m.phase===3&&structureId(site.id)) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
-        // Upgraded train recipes require three actual materials, not coins.
-        // Completed earlier parts stay completed; preserve paid wood/metal of
-        // the current old order and refund only the coins already paid once.
+        // Train recipes have grown twice. Identify the actual historical
+        // ledger by its complete recipe total and verified per-material
+        // remainder. Keep older completed stages and every paid material;
+        // only the original coin-based order receives its paid coins back.
         if(valid&&cost&&site.id==="train"&&c.key==="repair"&&m.battle&&!m.orderAt("train","repair")){
-          const old=legacyPartCost(m.battle.repair),r=c.remaining;
-          if(c.total===units(old)&&cost.coal!==undefined&&typeof r==="object"&&
-             (r.coal===undefined||r.coal===0)&&
-             (["wood","scrap","coins"] as const).every(k=>finite(r[k],0,old[k])&&Number.isInteger(r[k]))&&
-             c.progress===units(old)-Number(r.wood)-Number(r.scrap)-Number(r.coins)){
-            const paidWood=old.wood-Number(r.wood),paidScrap=old.scrap-Number(r.scrap);
-            m.coins+=old.coins-Number(r.coins);
-            m.construction.push({site:"train",key:"repair",label:"Сборка: "+trainParts[m.battle.repair],total:units(cost),progress:paidWood+paidScrap,
-              remaining:{wood:cost.wood-paidWood,scrap:cost.scrap-paidScrap,coal:cost.coal,coins:0},
+          const historical=[legacyPartCost(m.battle.repair),previousPartCost(m.battle.repair)]
+            .find(p=>c.total===units(p));
+          const r=c.remaining;
+          if(historical&&cost.coal!==undefined&&finite(r.wood,0,historical.wood)&&finite(r.scrap,0,historical.scrap)&&finite(r.coins,0,historical.coins)&&(historical.coal===undefined||finite(r.coal,0,historical.coal))&&PAYMENT_KEYS.every(k=>finite(r[k]??0,0,costAmount(historical,k))&&Number.isInteger(r[k]??0))&&
+             c.progress===units(historical)-PAYMENT_KEYS.reduce((n,k)=>n+Number(r[k]??0),0)){
+            const paidWood=historical.wood-Number(r.wood??0),paidScrap=historical.scrap-Number(r.scrap??0),paidCoal=costAmount(historical,"coal")-Number(r.coal??0);
+            m.coins+=historical.coins-Number(r.coins??0);
+            m.construction.push({site:"train",key:"repair",label:"Сборка: "+trainParts[m.battle.repair],total:units(cost),progress:paidWood+paidScrap+paidCoal,
+              remaining:{wood:cost.wood-paidWood,scrap:cost.scrap-paidScrap,coal:cost.coal-paidCoal,coins:0},
               ...(typeof c.playerApproved==="boolean"?{playerApproved:c.playerApproved}:{}),
               ...(c.padOnly===true?{padOnly:true}:{})});
             continue;

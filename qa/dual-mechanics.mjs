@@ -23,7 +23,7 @@ for(const count of [1,2]){
  const a=fresh(),c=partCost(0);a.stock={wood:c.wood,scrap:c.scrap,coal:c.coal+B.trainCoalReserve};
  a.crew=Array.from({length:count},()=>hire("mechanic"));
  let both=false,elapsed=0;
- for(let i=0;i<1100&&a.battle.repair===0;i++){
+ for(let i=0;i<2000&&a.battle.repair===0;i++){
    if(count===2&&a.crew.every(w=>w.mechanicTask?.key==="repair"&&w.mechanicTask.working)){
     both=true;assert(Math.hypot(a.crew[0].x-a.crew[1].x,a.crew[0].y-a.crew[1].y)>20);
    }

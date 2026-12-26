@@ -65,20 +65,29 @@ for(const [key,site,max,initial] of [["axe","wood",2,200],["pick","coal",2,200],
 let low=fresh(2);low.coins=9;let a=low.pads.find(p=>p.key==="axe");at(low,a);tick(low,2.8);assert.equal(low.toolLevels.wood,1);assert(low.orderAt("wood","axe"));assert.equal(low.coins,0);
 low.coins=24;tick(low,3);assert.equal(low.toolLevels.wood,2);assert.equal(low.coins,0);
 // Actual phase II dispatch and every phase III repair use one single pad.
-let train=fresh(2);train.crew=[hire("porter"),hire("stoker")];train.stock={wood:100,scrap:100,coal:100};train.coins=500;
-let tp=train.pads.find(p=>p.key==="dispatch");at(train,{x:tp.x+17,y:tp.y});
+let train=fresh(2);train.crew=[hire("porter"),hire("stoker")];train.stock={wood:300,scrap:300,coal:300};train.coins=500;
+let tp=train.pads.find(p=>p.key==="dispatch");
+assert.deepEqual([tp.x,tp.y,tp.radius],[POINTS.train.x,POINTS.train.y+1,19]);
+const oldTrainTile={x:POINTS.train.x-30,y:POINTS.train.y+18};
+at(train,oldTrainTile);tick(train,2);assert.equal(train.phase,2);assert.equal(train.purchasePadAt(),undefined);
+at(train,{x:tp.x+17,y:tp.y});
 assert.equal(train.pads.filter(p=>p.site==="train").length,1);
 tick(train,.75);assert.equal(train.phase,2);tick(train,.2);assert.equal(train.phase,3);train.battle.rest=1000;
 assert.equal(train.pads.filter(p=>p.site==="train").length,1);assert.deepEqual([train.pads.find(p=>p.site==="train").x,train.pads.find(p=>p.site==="train").y],[tp.x,tp.y]);
 const initialCash=train.coins;tick(train,.7);assert(!train.orderAt("train","repair"));assert.equal(train.battle.repair,0);tick(train,.45);assert(train.orderAt("train","repair"));
-const prepaid=train.orderAt("train","repair").progress;at(train,POINTS.train);tick(train,1);assert.equal(train.orderAt("train","repair").progress,prepaid);
-at(train,tp);tick(train,.6);assert.equal(train.orderAt("train","repair").progress,prepaid);tick(train,40);
-assert.equal(train.battle.repair,5);assert.equal(train.coins,initialCash);assert(!train.battle.boarding);
+const prepaid=train.orderAt("train","repair").progress;at(train,oldTrainTile);tick(train,1);assert.equal(train.orderAt("train","repair").progress,prepaid);
+// A saved paid order at the former plus marker retains every resource, but
+// does not invisibly consume more until the player stands at the new square.
+let movedSave=JSON.parse(serialize(train));movedSave.state.heldPad="train:repair";movedSave.state.padLatched=true;movedSave.state.padCompleted=false;
+Object.assign(movedSave.state,{heldPadX:oldTrainTile.x,heldPadY:oldTrainTile.y,heldPadRadius:19});
+train=restore(JSON.stringify(movedSave));assert(train);tick(train,2);assert.equal(train.purchasePadAt(),undefined);assert.equal(train.orderAt("train","repair").progress,prepaid);
+at(train,tp);tick(train,.6);assert.equal(train.orderAt("train","repair").progress,prepaid);tick(train,110);
+assert.equal(train.battle.repair,5);assert.equal(train.coins,initialCash);assert(!train.battle.boarding);assert.deepEqual(train.pads.filter(p=>p.site==="train").map(p=>[p.key,p.x,p.y]),[["board",tp.x,tp.y]]);
 train.battle.wave=6;train.battle.rest=1000;at(train,{x:tp.x+90,y:tp.y});tick(train,.1);at(train,tp);tick(train,3);assert(!train.battle.boarding);
 train.purchase("board");assert(train.battle.boarding);train.battle.wave=7;train.battle.engaged=false;
 tick(train,3);assert.equal(train.battle.departure,-1);train.purchase("depart");assert.equal(train.battle.departure,-1);tick(train,5.1);train.purchase("depart");assert.equal(train.battle.departure,0);
 // Recover the old overwritten first-repair latch without moving.
-let oldTrain=fresh(3);oldTrain.stock={wood:100,scrap:100,coal:100};oldTrain.coins=500;tp=oldTrain.pads.find(p=>p.key==="repair");at(oldTrain,tp);
+let oldTrain=fresh(3);oldTrain.stock={wood:300,scrap:300,coal:300};oldTrain.coins=500;tp=oldTrain.pads.find(p=>p.key==="repair");at(oldTrain,tp);
 raw=JSON.parse(serialize(oldTrain));delete raw.state.padStateVersion;raw.state.heldPad="train:repair";raw.state.padLatched=raw.state.padCompleted=true;
-oldTrain=restore(JSON.stringify(raw));tick(oldTrain,.75);assert.equal(oldTrain.battle.repair,0);tick(oldTrain,40);assert.equal(oldTrain.battle.repair,5);
+oldTrain=restore(JSON.stringify(raw));tick(oldTrain,.75);assert.equal(oldTrain.battle.repair,0);tick(oldTrain,110);assert.equal(oldTrain.battle.repair,5);
 console.log("PASS timed same-key levels, later funds, first dispatch-to-repair, five parts on same exact edge, leaving stops auto payment, save recovery, manual-only boarding and departure");
