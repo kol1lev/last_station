@@ -1,12 +1,12 @@
 import {B} from './balance.ts';
 export type Source='coal'|'wood'|'scrap';
-export type Place=Source|'stove'|'hall'|'workshop'|'store'|'canteen'|'defense'|'train';
+export type Place=Source|'stove'|'hall'|'workshop'|'store'|'canteen'|'defense'|'train'|'siding'|'yardCart';
 export type Site={id:Place;name:string;x:number;y:number};
 export const sites:Site[]=[
  {id:'coal',name:'Уголь',x:184,y:205},{id:'wood',name:'Доски',x:354,y:456},{id:'scrap',name:'Металл',x:755,y:393},
  {id:'stove',name:'Печь',x:433,y:283},{id:'hall',name:'Вокзал',x:588,y:210},
  {id:'workshop',name:'Мастерская',x:181,y:355},{id:'store',name:'Склад',x:584,y:461},
- {id:'canteen',name:'Столовая',x:776,y:243},{id:'defense',name:'Бастионы',x:877,y:461},{id:'train',name:'Депо',x:801,y:129}];
+ {id:'canteen',name:'Столовая',x:776,y:243},{id:'defense',name:'Бастионы',x:877,y:461},{id:'train',name:'Депо',x:801,y:129},{id:'siding',name:'Разъезд',x:87,y:132},{id:'yardCart',name:'Дрезина',x:320,y:129}];
 export const source=(id:Place):id is Source=>id==='wood'||id==='coal'||id==='scrap';
 export class CoreShift {
  x=350;y=210;age=0;heat=85;coins=0;served=0;queue=2;clock=0;work=0;last='';bag={coal:0,wood:0,scrap:0};fixed=false;fuelled=false;done=false;lost=false;
@@ -33,8 +33,9 @@ export class CoreShift {
   const id=site.id;if(source(id)){if(this.bag[id]<this.capacity){this.bag[id]++;this.say('+1 · '+site.name)}return}
   if(id==='stove'){if(!this.fixed){if(this.bag.wood>=2&&this.bag.scrap>=1){this.bag.wood-=2;this.bag.scrap--;this.fixed=true;this.heat=28;this.say('Печь починена! Теперь ей нужен уголь.')}return}
    if(this.bag.coal&&this.heat<96){this.bag.coal--;this.fuelled=true;this.heat=Math.min(100,this.heat+B.coalHeat);this.say('Огонь разгорелся · +18 тепла')}return}
-  if(id==='hall')this.serve()
+  if(id==='hall')this.serve();else this.extraWork(id)
  }
+ protected extraWork(_id:Place){}
  serve(){if(!this.done&&!this.lost&&this.fixed&&this.fuelled&&this.queue>0&&this.heat>=10){this.queue--;this.heat-=B.passengerHeat;this.served++;this.coins+=B.passengerPay;this.say('Пассажир в тепле · +6 жетонов');this.onService();return true}return false}
  onService(){if(this.served>=B.firstGuests)this.done=true}
 }

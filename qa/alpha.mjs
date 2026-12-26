@@ -1,0 +1,24 @@
+import {writeFileSync,mkdirSync} from 'node:fs';import {serialize} from '../src/game/save.ts';
+import assert from 'node:assert/strict';import {AlphaShift} from '../src/game/alpha.ts';import {sites} from '../src/game/core.ts';import {partCost} from '../src/game/battle.ts';
+const m=new AlphaShift();function wait(n){for(let f=0;f<n*20;f++)m.tick(.05,0,0)}
+function visit(id,sec=0){let t=sites.find(i=>i.id===id);assert(m.visible().includes(t),'visible '+id);for(let k=0;k<300&&Math.hypot(m.x-t.x,m.y-t.y)>4&&!m.done&&!m.lost;k++)m.tick(.05,t.x-m.x,t.y-m.y);wait(sec)}
+visit('wood',3);visit('scrap',1.7);visit('stove',1.7);visit('coal',4.5);visit('stove',4.5);visit('hall',44);assert.equal(m.phase,2);
+visit('store');m.purchase('porter');visit('stove');m.purchase('stoker');visit('hall',31);visit('canteen');m.purchase('cook');
+visit('hall',70);visit('workshop');m.purchase('mechanic');assert.equal(m.crew.length,4);visit('train');m.purchase('dispatch');assert.equal(m.phase,3);
+const shots=new Set();function capture(name){let dir=process.env.STATION_FIXTURES;if(!dir||shots.has(name))return;shots.add(name);mkdirSync(dir,{recursive:true});writeFileSync(dir+'/'+name+'.json',serialize(m))}
+const phase3time=Math.round(m.age);visit('defense');m.purchase('tower');m.purchase('guard');m.purchase('wall');assert(m.battle.towers);
+let built=[];for(let j=0;j<1250&&!m.done&&!m.lost;j++){
+ const b=m.battle;if(b.wave>=2&&b.monsters.length>=3)capture('defense');if(b.boarding&&b.monsters.length)capture('boarding');
+ if(b.departure>=0){wait(1);continue}
+ if(b.integrity<75&&m.stock.wood>=2){visit('defense');m.purchase('patch')}
+ if(b.towers<3&&m.stock.wood>=2&&m.stock.scrap>=3&&m.coins>=12){visit('defense');m.purchase('tower')}
+ if(!b.cart&&m.stock.wood>=3&&m.stock.scrap>=2&&m.coins>=14){visit('yardCart');m.purchase('cart')}
+ if(b.gates<1&&m.stock.wood>=2&&m.coins>=8){visit('defense');m.purchase('gate')}
+ if(b.repair<5&&m.canAfford(partCost(b.repair))){visit('train');m.purchase('repair');built.push([Math.round(m.age),b.repair])}
+ if(b.canBoard){visit('train');m.purchase('board')}
+ if(b.embarkable){visit('train');capture('ready');m.purchase('depart');continue}
+ if(b.monsters.length){visit('defense');m.purchase('beam')}
+ else if(b.repair<5&&m.bag.wood+m.bag.scrap<2*m.capacity){visit('siding',1.5)}
+ else if(b.repair<5){visit('store');m.purchase('deposit')}
+ wait(1)}
+console.log(JSON.stringify({phase3time,elapsed:Math.round(m.age),status:m.outcome,won:m.battle?.won,wave:m.battle?.wave,integrity:Math.ceil(m.battle?.integrity||0),crew:m.crew.length,served:m.served,built,cartTrips:m.battle?.cartTrips}));assert(m.done&&!m.lost&&m.battle.won);assert(m.battle.wave===7&&m.battle.repair===5);assert(m.age>=600&&m.age<=900,'10–15 min alpha: '+m.age);

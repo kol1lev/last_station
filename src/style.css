@@ -3,3 +3,6 @@
 #plan{font-size:12px;color:#bdd5d1}#plan summary{cursor:pointer}#stops{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0}#stops button{background:#31505a;color:#edf5eb;padding:4px 9px}body{display:block}#app{margin:0 auto;min-width:0;width:min(100vw,1024px)}#field,#game,.console,footer{min-width:0}#game{position:absolute;inset:0}#game canvas{max-width:100%;max-height:100%}
 
 #route{font:750 12px system-ui;background:#ffd290;white-space:nowrap;flex-shrink:0}#route:disabled{opacity:.5}.console>div:first-child{flex:1}.console{box-shadow:inset 3px 0 #ed985f}#toast{bottom:auto;top:10px;font-size:12px;box-shadow:0 2px 6px #142c3830}.console #readout{min-width:0}#field{background:#c1d6cf}@media(max-width:570px){.console{display:grid;grid-template-columns:1fr auto}.console #readout{grid-column:1/-1;text-align:left;white-space:normal;font-size:11px}.console>div:first-child{min-width:0}#route{padding:6px 9px;font-size:11px}}@media(max-height:490px) and (orientation:landscape){#route{padding:4px 8px}.console{display:flex}#field{height:calc(100dvh - 106px)}}
+#dispatch{font:750 12px/1.4 ui-monospace,monospace;background:#603d36;color:#fff0cf;border-left:4px solid #ffb16b;padding:5px 10px;border-radius:5px}#dispatch[hidden]{display:none}
+
+#pause{font:750 12px system-ui}#hint{flex:1 1 130px}#actions{max-width:100%}#actions button{min-height:29px}

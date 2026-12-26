@@ -12,6 +12,8 @@ const ART = {
   hall: [164, 128, 0xa8795b], workshop: [164, 128, 0x546d79],
   store: [164, 128, 0x8c7058], canteen: [164, 128, 0xcc8a65],
   defense: [164, 128, 0x9e7650], train: [224, 112, 0x385b68],
+  coach: [180, 94, 0xa97955],
+  siding: [112, 104, 0x9f9f88], yardCart: [112, 104, 0x8e745d],
   keeper: [52, 66, 0xe67941], guest: [52, 66, 0xa86b65],
   helper: [52, 66, 0x6da398], beast: [72, 68, 0x8bc9d2],
 } as const;
@@ -21,6 +23,7 @@ type BattleView = {
   monsters: Array<Point & { id: number; hp: number; maxHp: number }>;
   walls: number; gates: number; towers: number; guards: number;
   wave: number; repair: number; departure: number;
+  cart?: boolean; cartPhase?: number; flash?: number; boarding?: boolean;
 };
 type SiteView = {
   site: Site; image: Phaser.GameObjects.Image;
@@ -43,6 +46,8 @@ export class Diorama {
   private readonly places: SiteView[] = [];
   private readonly guests: Phaser.GameObjects.Image[] = [];
   private readonly helpers: Phaser.GameObjects.Image[] = [];
+  private readonly coaches: Phaser.GameObjects.Image[] = [];
+  private boardingSince = -1;
   private readonly enemies = new Map<number, Phaser.GameObjects.Image>();
   private readonly floor: Phaser.GameObjects.Graphics;
   private readonly detail: Phaser.GameObjects.Graphics;
@@ -66,19 +71,23 @@ export class Diorama {
   }
 
   constructor(private readonly scene: Phaser.Scene) {
+    this.ensureTexture('stove-cold');
     this.image('yard', 0, 0, 1).setOrigin(0).setDepth(-30);
     this.floor = scene.add.graphics().setDepth(-3);
     this.detail = scene.add.graphics().setDepth(650);
     this.weather = scene.add.graphics().setDepth(780);
 
+    for (let i = 0; i < 2; i++) {
+      this.coaches.push(this.image('coach', 0, 0, .78).setRotation(.041).setVisible(false).setDepth(95));
+    }
     for (const site of sites) {
       const scale = site.id === 'train' ? .78 : source(site.id) ? .86 :
         site.id === 'stove' ? .84 : .80;
       const isTrain = site.id === 'train';
-      const image = this.image(site.id, site.x, site.y - (isTrain ? 20 : 9), scale)
+      const image = this.image(site.id==='siding'?'scrap':site.id==='yardCart'?'wood':site.id, site.x, site.y - (isTrain ? 20 : 9), scale)
         .setDepth(site.y - 10).setVisible(false);
       if (isTrain) image.setRotation(.041);
-      const label = scene.add.text(site.x, site.y + 7, site.name.toUpperCase(), {
+      const label = scene.add.text(site.x, site.y + 17, site.name.toUpperCase(), {
         fontFamily: 'system-ui, sans-serif', fontSize: '15px', fontStyle: 'bold',
         color: '#f5f6ec', backgroundColor: '#2e4f5d',
         padding: { x: 7, y: 3 },
@@ -87,7 +96,7 @@ export class Diorama {
     }
 
     for (let i = 0; i < Math.min(20, B.maxQueue); i++) {
-      const guest = this.image('guest', 0, 0, .60).setVisible(false);
+      const guest = this.image('guest', 0, 0, .55).setVisible(false);
       this.guests.push(guest);
     }
     for (let i = 0; i < 4; i++) {
@@ -113,7 +122,7 @@ export class Diorama {
     }).setOrigin(.5).setDepth(640).setVisible(false);
   }
 
-  private image(name: ArtKey, x: number, y: number, scale: number): Phaser.GameObjects.Image {
+  private ensureTexture(name: ArtKey): string {
     const [width, height, color] = ART[name];
     const key = tex(name);
     // A lost file must not make the game unplayable. Local geometry remains
@@ -133,7 +142,12 @@ export class Diorama {
         fallback.refresh();
       }
     }
-    return this.scene.add.image(x, y, key).setOrigin(.5, .91)
+    return key;
+  }
+
+  private image(name: ArtKey, x: number, y: number, scale: number): Phaser.GameObjects.Image {
+    const [width, height] = ART[name];
+    return this.scene.add.image(x, y, this.ensureTexture(name)).setOrigin(.5, .91)
       .setDisplaySize(width * scale, height * scale);
   }
 
@@ -143,25 +157,35 @@ export class Diorama {
     // Update a freshly created shift even when it starts on a pause screen.
     if (frozen && t === this.lastTime && m.noticeId === this.lastNotice) return;
     if (t < this.lastTime || (m.phase < this.lastPhase)) {
-      this.lastNotice = -1; this.rewardStart = -10; this.facingLeft = false;
+      this.lastNotice = -1; this.rewardStart = -10; this.facingLeft = false; this.boardingSince = -1;
     }
     this.lastTime = t; this.lastPhase = m.phase;
     const active = m.near()?.id;
     const available = new Set(m.visible().map(s => s.id));
     this.floor.clear(); this.detail.clear(); this.weather.clear();
 
+    const departing = battle?.departure ?? -1;
+    const trainTravel = departing < 0 ? 0 : clamp((departing - .22) / .78) * 520;
+    for (let i = 0; i < this.coaches.length; i++) {
+      const x = 645 - 135 * i + trainTravel;
+      const y = 109 + (x - 801) * .041;
+      this.coaches[i].setPosition(x, y).setDepth(y - 1)
+        .setVisible(!!battle && (battle.repair > i || !!battle.boarding));
+    }
     for (const view of this.places) {
       const { site, label, image } = view;
       const shown = available.has(site.id);
       // A distant locked depot is visible from the start as inert scenery.
       const lockedDepot = !shown && site.id === 'train';
-      const dormant = !shown && !lockedDepot && site.id !== 'defense';
+      const dormant = !shown && !lockedDepot && !['defense','siding','yardCart'].includes(site.id);
       image.setVisible(shown || lockedDepot || dormant).setAlpha(shown ? 1 : lockedDepot ? .63 : .36);
-      label.setVisible(shown).setBackgroundColor(active === site.id ? '#d07c3f' : '#2e4f5d');
+      label.setVisible(shown);
+      const labelColor = active === site.id ? '#d07c3f' : '#2e4f5d';
+      if (label.style.backgroundColor !== labelColor) label.setBackgroundColor(labelColor);
       const x = site.x, y = site.y;
       if (site.id === 'stove') {
-        image.setTexture(tex(m.fuelled && m.heat > 0 ? 'stove' : 'stove-cold'))
-          .setDisplaySize(112 * .84, 104 * .84);
+        const key = tex(m.fuelled && m.heat > 0 ? 'stove' : 'stove-cold');
+        if (image.texture.key !== key) image.setTexture(key).setDisplaySize(112 * .84, 104 * .84);
         if (m.fuelled && m.heat > 0) {
           const glow = .05 + m.heat / 100 * .13;
           this.floor.fillStyle(0xfcb66e, glow).fillEllipse(x, y - 5, 114, 78);
@@ -170,9 +194,15 @@ export class Diorama {
         }
       } else if (site.id === 'train') {
         const dep = battle?.departure ?? -1;
-        const travel = dep < 0 ? 0 : clamp((dep - .34) / .66) * 340;
+        const travel = trainTravel;
         image.setPosition(x + travel, y - 20 + travel * .041).setDepth(y + travel * .041);
         if (dep >= 0) label.setVisible(dep < .35);
+        else if (battle) {
+          for (let part = 0; part < 5; part++) {
+            const px = x - 18 + part * 9;
+            this.detail.fillStyle(part < battle.repair ? 0xe2a457 : 0x779495).fillRoundedRect(px, y - 8, 6, 5, 2);
+          }
+        }
         if ((battle?.repair ?? 0) > 0 || dep >= 0) {
           this.smoke(image.x + 28, image.y - 73, t, 1.15, 7);
         }
@@ -184,9 +214,9 @@ export class Diorama {
         this.floor.lineStyle(3, 0xd78846, .95).strokeEllipse(x, y, 86, 36);
         const progress = clamp(m.work / B.actionSec);
         // The station pulse is a progress dial independent from the sprite.
-        this.detail.fillStyle(0x304c59, .9).fillRoundedRect(x - 25, y + 34, 50, 6, 3);
-        this.detail.fillStyle(0xf4b56c).fillRoundedRect(x - 23, y + 35, 46 * progress, 4, 2);
-      } else if (site.id === 'stove' && !m.fixed || site.id === 'hall' && m.queue > 0) {
+        this.detail.fillStyle(0x304c59, .9).fillRoundedRect(x - 25, y + 44, 50, 6, 3);
+        if (progress > .02) this.detail.fillStyle(0xf4b56c).fillRoundedRect(x - 23, y + 45, 46 * progress, 4, 2);
+      } else if ((site.id === 'stove' && !m.fixed) || (site.id === 'hall' && m.queue > 0)) {
         this.detail.lineStyle(2, 0xd58b49, .48 + .34 * Math.sin(t * 2.7))
           .strokeEllipse(x, y, 85, 36);
       }
@@ -234,22 +264,26 @@ export class Diorama {
     const hall = sites.find(s => s.id === 'hall')!;
     const depot = sites.find(s => s.id === 'train')!;
     const dep = battle?.departure ?? -1;
-    const evacuating = dep >= 0;
+    const evacuating = dep >= 0 || !!battle?.boarding;
+    if (!evacuating) this.boardingSince = -1;
+    else if (this.boardingSince < 0 || this.boardingSince > m.age) this.boardingSince = m.age;
     const count = evacuating ? Math.min(this.guests.length, 12) : m.queue;
     for (let i = 0; i < this.guests.length; i++) {
       const guest = this.guests[i];
       const row = Math.floor(i / 5), column = i % 5;
-      let x = hall.x - 47 + column * 25, y = hall.y + 66 + row * 23;
-      const progress = evacuating ? clamp((dep - i * .009) / .24) : 0;
+      let x = hall.x - 47 + column * 25, y = hall.y + 100 + row * 19;
+      const progress = evacuating ? (battle?.boarding
+        ? clamp((m.age - this.boardingSince - i * .45) / 7.5)
+        : clamp((dep - i * .009) / .24)) : 0;
       if (evacuating) {
         const ease = progress * progress * (3 - 2 * progress);
-        x = Phaser.Math.Linear(x, depot.x - 55, ease);
-        y = Phaser.Math.Linear(y, depot.y - 12, ease);
+        x = Phaser.Math.Linear(x, depot.x - (i % 2 ? 140 : 270), ease);
+        y = Phaser.Math.Linear(y, depot.y - 25 - (i % 2 ? 0 : 5), ease);
       }
       guest.setVisible(i < count && progress < .985).setPosition(x, y - Math.abs(Math.sin(m.age * (evacuating ? 14 : 2.8) + i)) * 1.75)
         .setDepth(y + 1).setAngle(Math.sin(m.age * 2 + i) * .9);
     }
-    this.queueLabel.setVisible(!evacuating && m.queue > 0).setPosition(hall.x, hall.y + 37);
+    this.queueLabel.setVisible(!evacuating && m.queue > 0).setPosition(hall.x, hall.y + 53);
     const text = 'Очередь: ' + m.queue;
     if (text !== this.queueLabel.text) this.queueLabel.setText(text);
   }
@@ -273,30 +307,47 @@ export class Diorama {
   private renderBattle(battle: BattleView | undefined, t: number) {
     const enemyIds = new Set<number>();
     if (battle) {
-      const bases = [{ x: 870, y: 404 }, { x: 918, y: 350 }, { x: 910, y: 291 },
-        { x: 846, y: 327 }, { x: 893, y: 221 }, { x: 870, y: 159 }];
+      const bases = [{ x: 488, y: 238 }, { x: 690, y: 238 }, { x: 493, y: 267 },
+        { x: 685, y: 267 }, { x: 493, y: 198 }, { x: 686, y: 198 }];
+      // The bastions protect the station, where the enemies actually attack.
       // Small added battlement pieces remain outside interaction circles.
       for (let i = 0; i < Math.min(12, battle.walls); i++) {
-        const pos = bases[i % bases.length], x = pos.x - Math.floor(i / bases.length) * 28, y = pos.y;
+        const pos = bases[i % bases.length], x = pos.x + (pos.x < 590 ? -1 : 1) * Math.floor(i / bases.length) * 28, y = pos.y;
         this.battlement(x, y);
       }
       for (let i = 0; i < Math.min(4, battle.gates); i++) {
-        const x = 880 + (i % 2) * 37, y = 377 - Math.floor(i / 2) * 61;
+        const x = 490 + (i % 2) * 197, y = 302 - Math.floor(i / 2) * 143;
         this.detail.fillStyle(0x536b6a).fillRoundedRect(x - 15, y - 28, 30, 33, 2);
         this.detail.lineStyle(3, 0xc8d8cb).strokeRect(x - 12, y - 25, 24, 30);
         this.detail.lineStyle(2, 0x7b9b97).strokeLineShape(new Phaser.Geom.Line(x, y - 23, x, y + 3));
       }
       for (let i = 0; i < Math.min(4, battle.towers); i++) {
-        const x = 925 - (i % 2) * 56, y = 433 - Math.floor(i / 2) * 117;
+        const x = 478 + (i % 2) * 226, y = 230 - Math.floor(i / 2) * 82;
         this.detail.fillStyle(0x43616a).fillRect(x - 10, y - 24, 20, 25);
         this.detail.fillStyle(0xe4eee5).fillTriangle(x - 15, y - 24, x + 15, y - 24, x, y - 39);
         this.detail.fillStyle(0xfbbf69).fillRect(x - 5, y - 20, 10, 5);
       }
       for (let i = 0; i < Math.min(8, battle.guards); i++) {
-        const x = 870 + i % 3 * 25 - 3 * Math.sin(t * .7 + i), y = 270 + Math.floor(i / 3) * 23;
+        const x = (i % 2 ? 660 : 512) + 8 * Math.sin(t * .7 + i), y = 245 + Math.floor(i / 2) * 22;
         this.detail.fillStyle(0x445f70).fillRoundedRect(x - 5, y - 14, 10, 15, 3);
         this.detail.fillStyle(0xefd79f).fillCircle(x, y - 16, 4);
         this.detail.fillStyle(0xafc9c2).fillTriangle(x + 5, y - 10, x + 14, y - 12, x + 10, y + 2);
+      }
+      if (battle.cart) {
+        const phase = battle.cartPhase ?? 0;
+        const path = [{ x: 578, y: 428 }, { x: 360, y: 395 },
+          { x: 216, y: 210 }, { x: 505, y: 133 }, { x: 578, y: 428 }];
+        const i = Math.min(3, Math.floor(phase * 4)), f = phase * 4 - i;
+        const x = Phaser.Math.Linear(path[i].x, path[i + 1].x, f);
+        const y = Phaser.Math.Linear(path[i].y, path[i + 1].y, f);
+        this.detail.fillStyle(0x364e57).fillCircle(x - 9, y + 2, 4).fillCircle(x + 10, y + 2, 4);
+        this.detail.fillStyle(0xb3946a).fillRoundedRect(x - 15, y - 11, 30, 13, 3);
+        this.detail.fillStyle(0x5a7179).fillRoundedRect(x - 10, y - 15, 20, 7, 2);
+      }
+      if ((battle.flash ?? 0) > 0) {
+        const flash = battle.flash!;
+        this.floor.fillStyle(0xffbc61, flash * .15).fillCircle(590, 240, 245);
+        this.detail.lineStyle(3, 0xffd99c, flash).strokeCircle(590, 240, 35 + (1 - flash) * 250);
       }
       for (const monster of battle.monsters) {
         enemyIds.add(monster.id);
