@@ -278,7 +278,9 @@ export class CoreShift {
     }
     for (const p of this.passengers)
       if (p.state === "leave")
-        walkPassenger(p, POINTS.hall.x - 100, POINTS.hall.y - 60, dt);
+        // Walk across the visible receiving apron and exit via its left side.
+        // The old diagonal crossed into the station wall, hiding accepted people.
+        walkPassenger(p, POINTS.hall.x - 110, POINTS.hall.y + 35, dt);
   }
   fuelled = false;
   done = false;

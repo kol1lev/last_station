@@ -13,6 +13,7 @@ import { AlphaShift } from "./alpha.ts";
 import { FORT_SITES, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
 import { Battle } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
+import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
 const KEY = "sever.station.shift.v1";
 const finite = (v: unknown, a = 0, b = 1e7) =>
@@ -125,9 +126,10 @@ export function restore(text: string): AlphaShift | undefined {
         const t=w.mechanicTask;
         const site=sites.find(s=>s.id===t.site)?.id;
         const valid=site && (t.key==="repair"&&site==="train"&&Number.isInteger(t.part)&&finite(t.part,0,4)
-          || t.key==="patch"&&(site==="defense"||!!fortById(site))&&t.part===-1);
+          || t.key==="patch"&&(site==="defense"||!!fortById(site))&&t.part===-1
+          || t.key==="rebuild"&&structureId(site)&&t.part===-1);
         if(valid&&finite(t.clock,0,1)&&typeof t.working==="boolean")
-          worker.mechanicTask={site:site as Place,key:t.key as "repair"|"patch",part:Number(t.part),clock:Number(t.clock),working:t.working};
+          worker.mechanicTask={site:site as Place,key:t.key as "repair"|"patch"|"rebuild",part:Number(t.part),clock:Number(t.clock),working:t.working};
         if(worker.mechanicTask&&legacy&&from>=3&&worker.mechanicTask.key==="patch"){
           const f=fortById(worker.mechanicTask.site);
           if(f){const old=oldFortCenter(f.id,from)!;if(Math.hypot(Number(w.x)-old.x,Number(w.y)-old.y)<82){
@@ -179,14 +181,21 @@ export function restore(text: string): AlphaShift | undefined {
         const a = { id: 0, x: 0, y: 0, hp: 0, maxHp: 0, speed: 0 };
         copy(a, e, Object.keys(a));
         const site=typeof e.fort==="string"?fortById(e.fort):undefined;
+        // Missing target fields in older saves are intentional: a beast will
+        // select one nearby living structure along its actual next approach.
+        const target = {
+          ...(structureId(e.structureTarget)?{structureTarget:e.structureTarget}:{}),
+          ...(typeof e.approachChecked==="boolean"?{approachChecked:e.approachChecked}:{}),
+          ...(typeof e.structureHandled==="boolean"?{structureHandled:e.structureHandled}:{}),
+        };
         if(legacy && from>=3 && site && e.passed!==true){
           const p=oldFortCenter(site.id,from)!;a.x+=site.x-p.x;a.y+=site.y-p.y;
-          return {...a,fort:site.id,passed:false};
+          return {...a,...target,fort:site.id,passed:false};
         }else if(legacy){a.x+=POINTS.hall.x-old.hall.x;a.y+=POINTS.hall.y-old.hall.y;}
         // Enemies already past the old outer line might still be outside the
         // NEW compact defense. Route them to a real edge, without teleporting.
-        if(legacy&&!insideFort(a.x,a.y))return {...a,fort:nearestFort(a.x,a.y).id,passed:false};
-        return site ? {...a,fort:site.id,passed:e.passed===true} : a;
+        if(legacy&&!insideFort(a.x,a.y))return {...a,...target,fort:nearestFort(a.x,a.y).id,passed:false};
+        return site ? {...a,...target,fort:site.id,passed:e.passed===true} : {...a,...target,...(typeof e.passed==="boolean"?{passed:e.passed}: {})};
       });
       if(obj(r.forts)){
         b.walls=b.gates=b.towers=b.guards=0;
@@ -205,6 +214,9 @@ export function restore(text: string): AlphaShift | undefined {
         for(const [i,k] of (["wall","gate","tower","guard"] as const).entries())
           for(let j=0;j<Math.min(FORT_SITES.length,counts[i]);j++)b.build(k);
         b.integrity=Math.min(b.maxHP,oldIntegrity);
+      }
+      if(obj(r.structures))for(const id of STRUCTURE_IDS){
+        const hp=r.structures[id];if(finite(hp,0,STRUCTURES[id].maxHp))b.structures[id]=Number(hp);
       }
       b.meleeClock=finite(r.meleeClock,0,1)?Number(r.meleeClock):0;
       m.battle = b;
@@ -333,8 +345,9 @@ export function restore(text: string): AlphaShift | undefined {
         const valid =
           m.actions(site.id).some((a) => a.key === c.key) ||
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
+          (c.key==="rebuild"&&m.phase===3&&structureId(site.id)) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
-        const repriced=c.key==="bottomless"&&!m.bottomless&&[80,150].includes(Number(c.total));
+        const repriced=c.key==="bottomless"&&!m.bottomless&&[80,150].includes(Number(c.total)) || c.key==="pack"&&m.pack<2&&!m.bottomless&&Number(c.total)===8;
         if (
           !valid ||
           !cost ||

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 // Independently designed route; no state injection, walks physically at 60 Hz.
 import { AlphaShift } from "../src/game/alpha.ts";
 import { partCost, blueprints } from "../src/game/battle.ts";
@@ -112,17 +113,13 @@ while (!m.done && !m.lost && m.age < 1500) {
   }
   if (!saveChecked && b.monsters.length) {
     let copy = restore(serialize(m));
-    let old = JSON.stringify(b.monsters);
-    if (JSON.stringify(copy.battle.monsters) !== old)
-      throw Error("load mismatch");
+    let old = b.monsters;
+    assert.deepEqual(copy.battle.monsters,old,"load mismatch");
     for (let i = 0; i < 60; i++) {
       copy.tick(dt, 0, 0);
       m.tick(dt, 0, 0);
     }
-    if (
-      JSON.stringify(copy.battle.monsters) !== JSON.stringify(m.battle.monsters)
-    )
-      throw Error("motion mismatch");
+    assert.deepEqual(copy.battle.monsters,m.battle.monsters,"motion mismatch");
     console.log("save active wave PASS");
     saveChecked = true;
   }

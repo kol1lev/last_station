@@ -6,7 +6,8 @@ import type { Resource } from "./physical";
 import type { Job } from "./crew";
 import { B } from "./balance";
 import { FORT_SITES, fortById, guardPosition, nearestFort, type FortId } from "./perimeter.ts";
-import {HALL_ATTACK_POINT,type Battle} from "./battle.ts";
+import type {Battle} from "./battle.ts";
+import {PLATFORM_ATTACK_POINT,structureId,structurePoint,type StructureId} from "./structures.ts";
 import { RESOURCE_FACES } from "./resource-figures.ts";
 import { isUpgrade, UPGRADE_PADS } from "./upgrades.ts";
 import { WORLD, POINTS, SPAWN, EXPANSION, MINE } from "./layout";
@@ -33,6 +34,9 @@ const ART = {
   "stove-base": [132, 126, 0x9c8d78],
   "stove-frame": [132, 126, 0x928273],
   hall: [196, 151, 0xa8795b],
+  "ruined-hall":[196,151,0x91847b],
+  "ruined-stove":[132,126,0x88756a],
+  "ruined-workshop":[164,128,0x8c8078],
   workshop: [164, 128, 0x546d79],
   store: [164, 128, 0x8c7058],
   canteen: [164, 128, 0xcc8a65],
@@ -384,7 +388,7 @@ export class Diorama {
       .setDisplaySize(width * scale, height * scale);
     // Phaser 4.2.1 may corrupt overlapping transparent character quads in a
     // shared WebGL batch. Isolate the few moving characters; keep scenery batched.
-    if(this.scene.sys.game.renderer.type===Phaser.WEBGL&&(["guest","helper","beast","guard"] as ArtKey[]).includes(name)){
+    if(this.scene.sys.game.renderer.type===Phaser.WEBGL&&(["guest","helper","beast","guard","mechanic"] as ArtKey[]).includes(name)){
       const step=image.renderWebGLStep;
       image.renderWebGLStep=function(...args:Parameters<typeof step>){
         const nodes=args[0].renderNodes;
@@ -467,10 +471,14 @@ export class Diorama {
       // It never changes model collision, interaction or unlock state.
       const preview = !shown && ["workshop","store","canteen","train","defense","siding","yardCart"].includes(site.id);
       image.setVisible(shown||preview).setAlpha(shown?1:.29);
-      if (shown && site.id !== "stove" && site.id!=="scrap" && image.texture.key !== tex(site.id as ArtKey)) {
+      const structural=shown&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
+      const ruined=!!structural&&structural.hp<=0;
+      const normal=site.id as ArtKey;
+      const desired:ArtKey=ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):normal;
+      if (shown && site.id !== "stove" && site.id!=="scrap" && image.texture.key !== tex(desired)) {
         image
-          .setTexture(tex(site.id as ArtKey))
-          .setDisplaySize(ART[site.id as ArtKey][0] * 1.05, ART[site.id as ArtKey][1] * 1.05);
+          .setTexture(tex(desired))
+          .setDisplaySize(ART[normal][0] * 1.05, ART[normal][1] * 1.05);
         this.revealTime.set(site.id, t);
       }
       if (shown && !this.previouslyVisible.has(site.id))
@@ -498,7 +506,7 @@ export class Diorama {
       if (site.id === "stove") {
         const parts = m.stoveBuild.wood + m.stoveBuild.scrap;
         const key = tex(
-          !m.fixed
+          ruined ? "ruined-stove" : !m.fixed
             ? parts === 0
               ? "stove-base"
               : "stove-frame"
@@ -512,7 +520,7 @@ export class Diorama {
           const glow = 0.05 + (m.heat / 100) * 0.13;
           this.floor.fillStyle(0xfcb66e, glow).fillEllipse(x, y - 5, 114, 78);
           this.floor.fillStyle(0xffcd7d, glow).fillEllipse(x, y - 5, 78, 52);
-          this.smoke(x+4,y-111,t,.78,6);
+          if(!ruined)this.smoke(x+4,y-111,t,.78,6);
         }
       } else if (site.id === "train") {
         const dep = battle?.departure ?? -1;
@@ -537,6 +545,8 @@ export class Diorama {
           this.recipeMarker(m, extract, view);
         continue;
       }
+      if(structural&&structural.hp<structural.maxHp-.01&&structureId(site.id))
+        this.renderStructureDamage(site.id,image,structural.hp,structural.maxHp,t,m);
       this.recipeMarker(m, extract, view);
       const order = m.construction.find((c) => c.site === site.id && (c.key!=="mechanic"||m.phase>=3));
       const isStove = site.id === "stove" && !m.fixed;
@@ -925,6 +935,8 @@ export class Diorama {
   private recipeMarker(m: Shift, v: Extract, view: SiteView) {
     const site = view.site;
     if (!v.recipeAt) return;
+    const damaged=structureId(site.id)&&m.battle?.structureRepairable(site.id);
+    if(damaged&&Math.hypot(m.x-site.x,m.y-site.y)>65)return;
     const all = v.recipeAt(site.id) ?? [];
     // Keep the station admission semaphore separate from the workshop recipes.
     const entries = all.filter(
@@ -956,7 +968,8 @@ export class Diorama {
       : site.id === "stove"
         ? site.y - stoveHeight
         : view.image.y - view.image.displayHeight * 0.91 - 16;
-    if(fortById(site.id))anchorY=Math.min(anchorY,m.y-86);
+    if(fortById(site.id)||damaged)anchorY=Math.min(anchorY,m.y-86);
+    if(damaged)anchorY=Math.min(anchorY,site.y-61);
     const widths = list.map((e) =>
       Math.max(34, 25 + String(e.current + "/" + e.needed).length * 6.2),
     );
@@ -1529,7 +1542,10 @@ export class Diorama {
             Math.abs(Math.sin(m.age * (walking ? 14 : 2.8) + i)) *
               (walking ? 2 : 0.4),
         )
-        .setDepth(y + 1)
+        // A passenger walking away on the receiving apron must appear above
+        // the platform's rendered foundation, not sink into the façade.
+        .setDepth(!evacuating&&person?.state==="leave"&&Math.abs(x-hall.x)<108&&y>=hall.y-13
+          ?Math.max(y+1,hall.y+3):y+1)
         .setAngle(Math.sin(m.age * 2 + i) * 0.9);
     }
     if (!evacuating && m.admission.ready) {
@@ -1604,6 +1620,31 @@ export class Diorama {
     }
   }
 
+  private renderStructureDamage(id:StructureId,image:Phaser.GameObjects.Image,hp:number,maxHp:number,t:number,m:Shift){
+    const ratio=clamp(hp/maxHp),p=structurePoint(id),g=this.detail;
+    if(ratio>0){
+      const x=image.x+image.displayWidth*.18,y=image.y-image.displayHeight*.34;
+      const n=Math.max(1,Math.ceil((1-ratio)*4));
+      for(let i=0;i<n;i++){
+        const u=x-i*image.displayWidth*.14,v=y-(i%2)*image.displayHeight*.17;
+        g.lineStyle(2.2,0x3b3e41,.8).lineBetween(u-5,v-9,u+3,v)
+          .lineBetween(u+3,v,u-2,v+11).lineBetween(u+3,v,u+9,v+4);
+      }
+      if(ratio<.55)this.smoke(p.x+15,p.y-image.displayHeight*.5,t,.52,3);
+    }else{
+      this.smoke(p.x+10,p.y-36,t,.9,5);
+    }
+    const x=p.x,y=hp<=0?p.y-38:p.y-34;
+    g.fillStyle(0x3b4b51,.95).fillRoundedRect(x-28,y-5,56,10,3)
+      .fillStyle(ratio>.38?0xe8ad58:0xe76d51).fillRoundedRect(x-26,y-3,52*ratio,6,2);
+    this.figure("structure.hp."+id,x,y-11,Math.ceil(hp)+"/"+maxHp,"#9e3932",10);
+    // Small fragments accumulate with lasting damage.
+    const count=1+Math.floor((1-ratio)*5);
+    for(let i=0;i<count;i++){
+      const sx=p.x-32+i*13,sy=p.y+18+(i%2)*6;
+      g.fillStyle(i%2?0xa88b73:0x7f8b90,.95).fillTriangle(sx-6,sy,sx+2,sy-7,sx+7,sy+2);
+    }
+  }
   private renderBattle(battle: Battle | undefined, t: number) {
     const enemyIds = new Set<number>();
     for(const site of FORT_SITES){
@@ -1648,8 +1689,16 @@ export class Diorama {
     if (battle) {
       // An actual breach is shown at the station entrance, not at the player.
       // Use a warm red pulse only while the station is genuinely being damaged.
-      if(battle.underAttack&&this.inView(HALL_ATTACK_POINT.x,HALL_ATTACK_POINT.y,150)){
-        const pulse=.55+.35*Math.sin(t*13),p=HALL_ATTACK_POINT;
+      if(this.inView(PLATFORM_ATTACK_POINT.x,PLATFORM_ATTACK_POINT.y,150)&&battle.integrity<battle.maxHP-.01){
+        const p=PLATFORM_ATTACK_POINT,ratio=clamp(battle.integrity/battle.maxHP);
+        // Cracked tiles of the receiving apron are separate from the building.
+        for(let i=0;i<Math.ceil((1-ratio)*6);i++){
+          const x=p.x-42+i*15,y=p.y+(i%2)*8-5;
+          this.floor.lineStyle(2.2,0x9e574c,.82).lineBetween(x-8,y-5,x,y+2).lineBetween(x,y+2,x+5,y-5);
+        }
+      }
+      if(battle.underAttack&&this.inView(PLATFORM_ATTACK_POINT.x,PLATFORM_ATTACK_POINT.y,150)){
+        const pulse=.55+.35*Math.sin(t*13),p=PLATFORM_ATTACK_POINT;
         this.floor.fillStyle(0xe95c48,.11*pulse).fillEllipse(p.x,p.y,176,73);
         this.signs.lineStyle(3,0xf36c50,pulse).strokeEllipse(p.x,p.y,163,63);
       }
@@ -1712,7 +1761,7 @@ export class Diorama {
             monster.x+dx/d*strike*5,
             monster.y+dy/d*strike*5-(moving?Math.abs(Math.sin(t*8+monster.id))*2:0),
           )
-          .setDepth(target?.kind==="hall"?Math.max(POINTS.hall.y+8,monster.y+3):monster.y+3)
+          .setDepth(target?.kind==="platform"?Math.max(POINTS.hall.y+8,monster.y+3):target?.kind==="structure"?Math.max(target.y+20,monster.y+3):monster.y+3)
           .setAngle(target?dx/d*strike*9:moving?Math.sin(t*6+monster.id)*3:0);
         if(target&&strike>.45){
           const x=monster.x+dx*.55,y=monster.y+dy*.55-12;

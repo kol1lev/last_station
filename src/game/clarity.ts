@@ -1,5 +1,6 @@
 import { fortById } from "./perimeter.ts";
 import { B } from "./balance.ts";
+import {structureId} from "./structures.ts";
 import { sites, type Place } from "./core.ts";
 import type { AlphaShift } from "./alpha.ts";
 import { targetFor } from "./guidance.ts";
@@ -138,12 +139,13 @@ const actionEffect: Record<string, string> = {
   porter: "Носильщик сам привозит доски, металл и уголь на склад.",
   stoker: "Кочегар берёт до "+B.stokerCarry+" угля со склада; без склада сам добывает до "+B.stokerMineCarry+" и поддерживает рабочее тепло. Полный прогрев требует запасов.",
   cook: "Повар автоматически обслуживает очередь при тепле.",
-  mechanic: "Ремонтирует бастионы и вокзал, затем вносит доски и металл в поезд. Монеты за поезд вносишь ты.",
+  mechanic: "Ремонтирует бастионы, постройки и перрон, затем вносит доски и металл в поезд. Монеты за поезд вносишь ты.",
   wall: "Частокол повышает предел защиты на 28 и уменьшает урон от тварей.",
   gate: "Ворота повышают предел защиты на 15 и замедляют тварей.",
   tower: "Тепловая башня сама атакует ближайших тварей.",
   guard: "Дозорный помогает отбивать атаки у вокзала.",
-  patch: "Ремонт восстановит до 40 прочности ограды.",
+  patch: "Ремонтирует перрон или локальный бастион.",
+  rebuild: "Ремонт возвращает до 45 прочности отдельной постройки. Нужны две доски и металл.",
   cart: "Дрезина регулярно привозит 3 доски и 3 металла.",
   repair: "Доски и металл для детали может принести механик со склада. Монеты вносятся игроком на площадке депо.",
   dispatch: "Открывает третью фазу и подготовку последнего рейса.",
@@ -162,6 +164,12 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
     recipeTitle:"Стройка",
   } : { ...defaultInfo[id]! };
   if(fort && m.battle){const f=m.battle.getFort(fort.id); if(f.maxHp)info.body="Прочность участка: "+Math.ceil(f.hp)+"/"+f.maxHp+". "+info.body;}
+  if(m.battle&&structureId(id)&&m.battle.structureRepairable(id) && (!action||action==="rebuild")){
+    const f=m.battle.getStructure(id);
+    info.body=(f.hp<=0?"Постройка разрушена.":"Постройка повреждена.")+" Прочность "+Math.ceil(f.hp)+"/"+f.maxHp+".";
+    info.effect="Ремонт — до 45 прочности за 2 доски и 1 металл. Базовая работа остаётся доступной.";
+    info.recipeTitle="Ремонт";info.rows=m.recipeAt(id);return info;
+  }
   if (!m.visible().some((s) => s.id === id)) {
     info.body =
       id === "train"

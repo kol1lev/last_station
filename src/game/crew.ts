@@ -9,7 +9,7 @@ export const roles: Record<Job, { name: string; home: Place; cost: number }> = {
 };
 export type MechanicTask = {
   site: Place;
-  key: "patch" | "repair";
+  key: "patch" | "repair" | "rebuild";
   part: number;
   clock: number;
   working: boolean;

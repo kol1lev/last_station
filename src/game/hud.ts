@@ -19,7 +19,7 @@ export function taskDisplay(m: AlphaShift): string {
   if (m.battle) {
     return (
       badge("wave", m.battle.wave + "/7", "Волны") +
-      badge("shield", Math.ceil(m.battle.integrity), "Прочность вокзала: "+Math.ceil(m.battle.integrity)+" из "+m.battle.maxHP) +
+      badge("shield", Math.ceil(m.battle.integrity), "Прочность перрона: "+Math.ceil(m.battle.integrity)+" из "+m.battle.maxHP) +
       badge("rail", m.battle.repair + "/5", "Поезд")
     );
   }
@@ -62,6 +62,7 @@ const actionIcons: Record<string, string> = {
   gate: "gate",
   guard: "shield",
   patch: "wrench",
+  rebuild: "wrench",
   beam: "fire",
   repair: "rail",
   board: "guest",
@@ -86,6 +87,7 @@ const actionWords: Record<string, string> = {
   gate: "Ворота",
   guard: "Дозор",
   patch: "Ремонт",
+  rebuild: "Ремонт постройки",
   beam: "Луч",
   repair: "Депо",
   board: "Посадка",

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { AlphaShift } from '../src/game/alpha.ts';
-import { Battle,HALL_ATTACK_POINT,HALL_ATTACK_RADIUS } from '../src/game/battle.ts';
+import { Battle,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS } from '../src/game/battle.ts';
 import { hire } from '../src/game/crew.ts';
 import { FORT_SITES, FORT_BOUNDS, oldFortCenter } from '../src/game/perimeter.ts';
 import { POINTS } from '../src/game/layout.ts';
@@ -67,9 +67,9 @@ assert.equal(battle.integrity,health);assert(local.hp<local.maxHp);assert(!monst
 assert(!battle.underAttack);
 local.hp=0;
 let changed=false;
-for(let i=0;i<360;i++){
+for(let i=0;i<1200;i++){
  battle.tick(.05,()=>{},()=>{});
- if(battle.integrity<health){assert(monster.passed);assert(Math.hypot(monster.x-HALL_ATTACK_POINT.x,monster.y-HALL_ATTACK_POINT.y)<=HALL_ATTACK_RADIUS+1e-6);assert.equal(battle.attackTarget(monster).kind,'hall');changed=true;break;}
+ if(battle.integrity<health){assert(monster.passed);assert(Math.hypot(monster.x-PLATFORM_ATTACK_POINT.x,monster.y-PLATFORM_ATTACK_POINT.y)<=PLATFORM_ATTACK_RADIUS+1e-6);assert.equal(battle.attackTarget(monster).kind,'platform');changed=true;break;}
 }
 assert(changed&&battle.underAttack);
 battle.monsters=[];for(let i=0;i<10;i++)battle.tick(.05,()=>{},()=>{});assert(!battle.underAttack);

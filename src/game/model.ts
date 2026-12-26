@@ -155,7 +155,7 @@ export class Shift extends CoreShift {
       const lv = this.toolLevels[key === "axe" ? "wood" : "coal"];
       if (lv < 3) return bill(toolPrice[lv]);
     }
-    if (key === "pack") return bill(8);
+    if (key === "pack") return bill(B.packPrice);
     if (key === "bottomless") return bill(B.bottomlessPrice);
     if (key === "sword" && this.sword < 3) return bill([24,45,80][this.sword]);
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
@@ -230,7 +230,7 @@ export class Shift extends CoreShift {
     return this.bottomless ? Infinity : B.capacity + this.pack * 2;
   }
   override get arrivalSec() {
-    return this.phase === 1 ? B.firstArrivalSec : B.rushArrivalSec;
+    return this.phase===1?B.firstArrivalSec:this.phase===2?B.rushArrivalSec:B.siegeArrivalSec;
   }
   override get drain() {
     return this.phase===1?super.drain:this.phase===2?B.rushCold+Math.min(.18,Math.max(0,this.served-5)*.006):B.siegeCold+Math.min(.20,Math.max(0,this.served-14)*.005);
@@ -287,7 +287,7 @@ export class Shift extends CoreShift {
       });
 
     if (id === "store" && this.pack < 2 && !this.bottomless)
-      a.push({ key: "pack", label: "Рюкзак +2 · 8 жет." });
+      a.push({ key: "pack", label: "Рюкзак +2 · "+B.packPrice+" жет." });
     if (id === "store" && this.pack >= 2 && !this.bottomless)
       a.push({ key: "bottomless", label: "Бездонный рюкзак · "+B.bottomlessPrice+" жет." });
     if (this.phase >= 2 && id === "workshop" && this.sword < 3)
@@ -450,6 +450,7 @@ export class Shift extends CoreShift {
   }
 
   protected stepMechanic(_w:Worker,_dt:number){}
+  protected automatedWorkFactor(_w:Worker){return 1;}
   override tick(dt: number, dx: number, dy: number) {
     if(this.near()?.id!=="store")this.unloadBatch=undefined;
     super.tick(dt, dx, dy);
@@ -460,10 +461,10 @@ export class Shift extends CoreShift {
     if (this.phase === 1) return;
     for (let w of this.crew) {
       if(w.job==="mechanic"){this.stepMechanic(w,dt);continue;}
-      if(w.job==="stoker"){this.stepStoker(w,dt);continue;}
+      if(w.job==="stoker"){this.stepStoker(w,dt*this.automatedWorkFactor(w));continue;}
       stepWorker(
         w,
-        dt,
+        dt*this.automatedWorkFactor(w),
         (u) => {
           if (u.job === "porter") {
             this.stock[u.cargo] += u.load;

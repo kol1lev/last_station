@@ -1,12 +1,12 @@
 import { FORT_SITES, blankFort, guardPosition, fortById, insideFort, nearestFort, type Fort, type FortId, type FortKind } from "./perimeter.ts";
-import { POINTS, WORLD } from "./layout.ts";
+
 import { B } from "./balance.ts";
+import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
 export const WAVES = 7;
-// Attack distance is measured at the physical base of the blue station façade,
-// not its outer yard or the center of a remote wall.
-export const HALL_ATTACK_POINT={x:POINTS.hall.x+2,y:POINTS.hall.y+12};
-export const HALL_ATTACK_RADIUS=46;
+// Only this receiving platform contributes to overall integrity; the
+// station building now has its own independent HP.
+export {PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS} from "./structures.ts";
 const FORT_ATTACK_RADIUS=18;
 export interface IceBeast {
   id: number;
@@ -17,6 +17,9 @@ export interface IceBeast {
   speed: number;
   fort?: FortId;
   passed?: boolean;
+  structureTarget?: StructureId;
+  approachChecked?: boolean;
+  structureHandled?: boolean;
 }
 export interface Defence {
   name: string;
@@ -30,6 +33,7 @@ export const blueprints: Record<string, Defence> = {
   tower: { name: "Тепловая башня", wood: 2, scrap: 3, coins: 12 },
   guard: { name: "Дозорный", wood: 0, scrap: 0, coins: 12 },
   patch: { name: "Ремонт ограды", wood: 2, scrap: 1, coins: 0 },
+  rebuild: { name: "Ремонт постройки", wood: 2, scrap: 1, coins: 0 },
   cart: { name: "Грузовая дрезина", wood: 3, scrap: 2, coins: 14 },
 };
 export const trainParts = [
@@ -65,6 +69,31 @@ export class Battle {
   failed = false;
   monsters: IceBeast[] = [];
   forts: Partial<Record<FortId,Fort>> = {};
+  // A missing entry is a fully intact structure, including in older saves.
+  structures: Partial<Record<StructureId,number>>={};
+  getStructure(id:StructureId){const maxHp=STRUCTURES[id].maxHp;return {hp:this.structures[id]??maxHp,maxHp};}
+  structureRepairable(id:StructureId){const f=this.getStructure(id);return f.hp<f.maxHp-.001;}
+  restoreStructure(id:StructureId){const f=this.getStructure(id);this.structures[id]=Math.min(f.maxHp,f.hp+45);}
+  private damageStructure(id:StructureId,damage:number){this.structures[id]=Math.max(0,this.getStructure(id).hp-damage);}
+  private chooseStructure(e:IceBeast,to:{x:number;y:number},inside:boolean){
+    return structureOnPath(e,to,id=>this.getStructure(id).hp>0,inside);
+  }
+  private moveTo(e:IceBeast,p:{x:number;y:number},radius:number,dt:number){
+    const dx=p.x-e.x,dy=p.y-e.y,d=Math.hypot(dx,dy);
+    if(d<=radius)return true;
+    const step=Math.min(d-radius+.01,e.speed*dt);
+    e.x+=dx/d*step;e.y+=dy/d*step;return false;
+  }
+  private stepStructure(e:IceBeast,dt:number){
+    const id=e.structureTarget;
+    if(!id||e.structureHandled)return false;
+    if(this.getStructure(id).hp<=0){
+      e.structureHandled=true;delete e.structureTarget;return false;
+    }
+    if(this.moveTo(e,structurePoint(id),STRUCTURES[id].radius,dt))
+      this.damageStructure(id,dt*(7.4+this.wave*.75));
+    return true;
+  }
   meleeClock = 0;
   hits: {id:number;x:number;y:number;time:number;source:"player"|"tower"|"guard"}[] = [];
   getFort(id:FortId) { return this.forts[id] ?? blankFort(); }
@@ -94,8 +123,14 @@ export class Battle {
   flash = 0;
   lastHit = 0;
   get underAttack() { return this.lastHit>0 && this.aliveTime-this.lastHit<.26; }
-  attackTarget(e:IceBeast):{x:number;y:number;kind:"fort"|"hall"}|undefined {
+  attackTarget(e:IceBeast):{x:number;y:number;kind:"fort"|"structure"|"platform";site?:StructureId}|undefined {
     if(e.hp<=0)return;
+    if(e.structureTarget&&!e.structureHandled){
+      const id=e.structureTarget,p=structurePoint(id);
+      if(this.getStructure(id).hp>0&&Math.hypot(e.x-p.x,e.y-p.y)<=STRUCTURES[id].radius)
+        return {...p,kind:"structure",site:id};
+      return;
+    }
     const site=fortById(e.fort);
     if(!e.passed&&site){
       const f=this.getFort(site.id);
@@ -103,8 +138,8 @@ export class Battle {
         return {x:site.x,y:site.y,kind:"fort"};
       return;
     }
-    if(insideFort(e.x,e.y)&&Math.hypot(e.x-HALL_ATTACK_POINT.x,e.y-HALL_ATTACK_POINT.y)<=HALL_ATTACK_RADIUS)
-      return {...HALL_ATTACK_POINT,kind:"hall"};
+    if(e.structureHandled&&insideFort(e.x,e.y)&&Math.hypot(e.x-PLATFORM_ATTACK_POINT.x,e.y-PLATFORM_ATTACK_POINT.y)<=PLATFORM_ATTACK_RADIUS)
+      return {...PLATFORM_ATTACK_POINT,kind:"platform"};
   }
   get maxHP() {
     return 100 + this.walls * 28 + this.gates * 15;
@@ -165,7 +200,13 @@ export class Battle {
     const order=[2,17,7,13,3,18,8,12,0,19,6,15,5,16,9,10,1,11,4,14];
     const f=FORT_SITES[order[i % order.length]];
     const offset=f.side==="north"||f.side==="west"?-80:80;
-    const x=f.x+(f.axis==="y"?offset:0),y=f.y+(f.axis==="x"?offset:0);
+    // Several routes through the outer service buildings give every part of the
+    // station a genuine local risk. Other attackers keep short compact approaches.
+    const districtApproach:Partial<Record<FortId,{x:number;y:number}>>={
+      "fort-10":{x:980,y:1180},"fort-15":{x:1700,y:1230},
+      "fort-9":{x:1960,y:970},"fort-16":{x:610,y:575},"fort-17":{x:850,y:450},
+    };
+    const {x,y}=districtApproach[f.id]??{x:f.x+(f.axis==="y"?offset:0),y:f.y+(f.axis==="x"?offset:0)};
     let hp = 16 + this.wave * 4;
     this.monsters.push({
       id: i,
@@ -225,7 +266,7 @@ export class Battle {
         this.spawnDelay = 2.25;
       }
     }
-    const {x:ax,y:ay}=HALL_ATTACK_POINT;
+    const {x:ax,y:ay}=PLATFORM_ATTACK_POINT;
     // Active towers fire only at enemies within their own radius. Guards
     // patrol a strip beside their building plot and strike nearby invaders.
     for(const s of FORT_SITES){
@@ -246,29 +287,33 @@ export class Battle {
     let priority: IceBeast | undefined,
       nearest = Infinity;
     for (let m of this.monsters) {
-      // Legacy enemies without a plot still enter through a real defensive section.
+      // A monster can hit one nearby structure along its physical approach,
+      // then breach its real local barrier and reach the receiving platform.
       if(!m.passed&&!m.fort&&!insideFort(m.x,m.y))m.fort=nearestFort(m.x,m.y).id;
       const s=fortById(m.fort);
       const f=s && this.getFort(s.id);
       if(!m.passed && s) {
-        const dx=s.x-m.x,dy=s.y-m.y,d=Math.hypot(dx,dy);
-        if(d>FORT_ATTACK_RADIUS){ const step=Math.min(d-FORT_ATTACK_RADIUS+0.01,m.speed*dt);m.x+=dx/d*step;m.y+=dy/d*step;continue; }
+        if(!m.approachChecked){
+          m.approachChecked=true;
+          if(!m.structureHandled){const target=this.chooseStructure(m,s,false);if(target)m.structureTarget=target;}
+        }
+        if(this.stepStructure(m,dt))continue;
+        if(!this.moveTo(m,s,FORT_ATTACK_RADIUS,dt))continue;
         if(f && f.hp>0 && (f.wall||f.gate||f.tower)){
           f.hp=Math.max(0,f.hp-dt*(4+this.wave*.7));continue;
         }
         m.passed=true;
       }
-      let dx = ax - m.x,
-        dy = ay - m.y,
-        d = Math.hypot(dx, dy);
-      if (d > HALL_ATTACK_RADIUS) {
-        const step = Math.min(d-HALL_ATTACK_RADIUS+0.01,m.speed*dt);
-        m.x += (dx / d) * step;
-        m.y += (dy / d) * step;
-      } else if (this.attackTarget(m)?.kind==="hall") {
-        this.integrity -=
-          dt * (1.5 + 0.18 * this.wave);
-        this.lastHit = this.aliveTime;
+      if(!m.structureHandled){
+        if(!m.structureTarget){const target=this.chooseStructure(m,PLATFORM_ATTACK_POINT,true);if(target)m.structureTarget=target;}
+        if(this.stepStructure(m,dt))continue;
+        m.structureHandled=true;
+      }
+      const d=Math.hypot(ax-m.x,ay-m.y);
+      if(!this.moveTo(m,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,dt)){}
+      else if(this.attackTarget(m)?.kind==="platform"){
+        this.integrity-=dt*(1.5+.18*this.wave);
+        this.lastHit=this.aliveTime;
       }
       if (d < nearest) {
         nearest = d;

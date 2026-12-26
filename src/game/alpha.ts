@@ -1,5 +1,6 @@
 import { FORT_SITES, fortById } from "./perimeter.ts";
 import { mechanicWorkPoint } from "./mechanic.ts";
+import {STRUCTURE_IDS,structureId,structurePoint} from "./structures.ts";
 import { walkWorker, type Worker, type MechanicTask } from "./crew.ts";
 import { POINTS } from "./layout.ts";
 import { units, type Construction, type MoneyCost } from "./physical.ts";
@@ -58,7 +59,7 @@ export class AlphaShift extends Shift {
     if (b.embarkable)
       return "Путь свободен: отправь эвакуационный поезд из депо.";
     if (!b.towers) return "Метель близко! Построй тепловую башню на участке периметра.";
-    if (b.integrity < 45) return "Вокзал повреждён! Почини его у штаба.";
+    if (b.integrity < 45) return "Перрон повреждён! Почини его у штаба.";
     if (b.repair < trainParts.length)
       return "Восстанови «" + trainParts[b.repair] + "» в депо.";
     return "Депо готово. Удержи вокзал до отбоя последней метели.";
@@ -72,7 +73,7 @@ export class AlphaShift extends Shift {
   }
   override get ending(): string {
     if (this.battle?.failed)
-      return "Ледяные твари добрались до вокзала. Строй тепловые башни и ворота заранее, ремонтируй ограду между атаками.";
+      return "Ледяные твари разрушили приёмный перрон. Строй тепловые башни и ворота заранее, ремонтируй ограду между атаками.";
     if (this.done)
       return (
         "Поезд увёз пассажиров за линию метели. За смену согрето: " +
@@ -125,6 +126,8 @@ export class AlphaShift extends Shift {
         key: "inspect",
         label: "Осмотреть линию · +2 металла, +12 щита",
       });
+    if(structureId(id) && (b.structureRepairable(id)||this.orderAt(id,"rebuild")))
+      a.unshift({key:"rebuild",label:blueprints.rebuild.name+" · "+abbreviated(blueprints.rebuild)});
     const fort = fortById(id);
     if(fort){
       const local=b.getFort(fort.id);
@@ -136,7 +139,7 @@ export class AlphaShift extends Shift {
       }
     }
     if (id === "defense") {
-      if(b.integrity<b.maxHP-1 || this.orderAt("defense","patch"))a.push({key:"patch",label:"Ремонт вокзала · "+abbreviated(blueprints.patch)});
+      if(b.integrity<b.maxHP-1 || this.orderAt("defense","patch"))a.push({key:"patch",label:"Ремонт перрона · "+abbreviated(blueprints.patch)});
       if (b.monsters.length)
         a.push({
           key: "beam",
@@ -204,6 +207,9 @@ export class AlphaShift extends Shift {
       }
       return;
     }
+    if(key==="rebuild"&&structureId(site)){
+      b.restoreStructure(site);this.say("Постройка восстановлена");return;
+    }
     const d = blueprints[key];
     if (d) {
       b.build(key,fortById(site)?.id);
@@ -211,6 +217,20 @@ export class AlphaShift extends Shift {
       return;
     }
     return super.performPurchase(key,site);
+  }
+  override recipeAt(id:Place){
+    if(this.battle&&structureId(id)&&(this.battle.structureRepairable(id)||this.orderAt(id,"rebuild"))){
+      const cost=blueprints.rebuild,c=this.orderAt(id,"rebuild");
+      return (["wood","scrap"] as const).map(k=>({icon:k,current:cost[k]-(c?.remaining[k]??cost[k]),needed:cost[k]}));
+    }
+    return super.recipeAt(id);
+  }
+  // A destroyed workplace slows its automation. Manual emergency work and
+  // service remain available so a damaged stove/warehouse cannot soft-lock a run.
+  protected override automatedWorkFactor(w:Worker){
+    const id=w.job==="porter"?"store":w.job==="stoker"?"stove":w.job==="cook"?"canteen":undefined;
+    if(!id||!this.battle)return 1;
+    return this.battle.getStructure(id).hp<=0?.55:1;
   }
   protected override extraWork(id: Place) {
     super.extraWork(id);
@@ -231,6 +251,10 @@ export class AlphaShift extends Shift {
       if(b.repair!==t.part||b.repair>=trainParts.length)return;
       return partCost(b.repair);
     }
+    if(t.key==="rebuild"){
+      if(!structureId(t.site)||!b.structureRepairable(t.site))return;
+      return blueprints.rebuild;
+    }
     if(t.site==="defense"){
       if(b.integrity>=b.maxHP-.01)return;
     }else{
@@ -238,10 +262,21 @@ export class AlphaShift extends Shift {
     }
     return blueprints.patch;
   }
-  private mechanicNeeded(t:MechanicTask) {
+  private mechanicNeeded(t:MechanicTask,actor:Worker) {
     const cost=this.mechanicCost(t);if(!cost)return false;
     const left=this.orderAt(t.site,t.key)?.remaining??cost;
-    return left.wood+left.scrap>0 && this.stock.wood>=left.wood && this.stock.scrap>=left.scrap;
+    // Reserve the outstanding materials of other assigned repairs. This
+    // prevents two mechanics splitting the sole full repair kit across sites.
+    let wood=0,scrap=0;
+    for(const w of this.crew){
+      if(w===actor)continue;
+      const other=w.mechanicTask;
+      if(!other||(other.site===t.site&&other.key===t.key))continue;
+      const cost=this.mechanicCost(other);if(!cost)continue;
+      const due=this.orderAt(other.site,other.key)?.remaining??cost;
+      wood+=due.wood;scrap+=due.scrap;
+    }
+    return left.wood+left.scrap>0 && this.stock.wood>=left.wood+wood && this.stock.scrap>=left.scrap+scrap;
   }
   private mechanicSafe(t:MechanicTask) {
     const dest=mechanicWorkPoint(t);
@@ -249,9 +284,9 @@ export class AlphaShift extends Shift {
   }
   private chooseMechanicTask(w:Worker):MechanicTask|undefined {
     const b=this.battle;if(!b)return;
-    const task=(site:Place,key:"patch"|"repair",part=-1):MechanicTask=>({site,key,part,clock:0,working:false});
+    const task=(site:Place,key:"patch"|"repair"|"rebuild",part=-1):MechanicTask=>({site,key,part,clock:0,working:false});
     const others=this.crew.filter(u=>u!==w).map(u=>u.mechanicTask);
-    const free=(t:MechanicTask)=>!others.some(v=>v?.site===t.site&&v.key===t.key)&&this.mechanicNeeded(t)&&this.mechanicSafe(t);
+    const free=(t:MechanicTask)=>!others.some(v=>v?.site===t.site&&v.key===t.key)&&this.mechanicNeeded(t,w)&&this.mechanicSafe(t);
     // Protect the evacuation first; even minor old damage will be handled
     // when no train materials or higher-priority repair need attending.
     const critical=task("defense","patch");
@@ -261,10 +296,16 @@ export class AlphaShift extends Shift {
       return fa.hp/fa.maxHp-fc.hp/fc.maxHp||(Math.hypot(w.x-a.x,w.y-a.y)-Math.hypot(w.x-c.x,w.y-c.y));
     });
     for(const s of local){const f=b.getFort(s.id),t=task(s.id,"patch");if(f.maxHp-f.hp>=12&&free(t))return t;}
+    const damaged=STRUCTURE_IDS.filter(id=>b.structureRepairable(id)).sort((a,c)=>{
+      const fa=b.getStructure(a),fc=b.getStructure(c),p=structurePoint(a),q=structurePoint(c);
+      return fa.hp/fa.maxHp-fc.hp/fc.maxHp||Math.hypot(w.x-p.x,w.y-p.y)-Math.hypot(w.x-q.x,w.y-q.y);
+    });
+    for(const id of damaged){const f=b.getStructure(id),t=task(id,"rebuild");if(f.maxHp-f.hp>=12&&free(t))return t;}
     const train=task("train","repair",b.repair);
     if(free(train))return train;
     if(free(critical))return critical;
     for(const s of local){const t=task(s.id,"patch");if(free(t))return t;}
+    for(const id of damaged){const t=task(id,"rebuild");if(free(t))return t;}
   }
   protected override stepMechanic(w:Worker,dt:number) {
     const b=this.battle;
@@ -283,11 +324,11 @@ export class AlphaShift extends Shift {
       return;
     }
     let t=w.mechanicTask;
-    if(t && (!this.mechanicNeeded(t)||!this.mechanicSafe(t)))t=undefined;
+    if(t && (!this.mechanicNeeded(t,w)||!this.mechanicSafe(t)))t=undefined;
     // An urgent attack on the station supersedes a long journey to the train.
-    if(t?.key==="repair"&&b.integrity<40){
+    if(t&&!(t.key==="patch"&&t.site==="defense")&&b.integrity<40){
       const urgent:MechanicTask={site:"defense",key:"patch",part:-1,working:false,clock:0};
-      if(this.mechanicNeeded(urgent)&&this.mechanicSafe(urgent))t=urgent;
+      if(this.mechanicNeeded(urgent,w)&&this.mechanicSafe(urgent))t=urgent;
     }
     t??=this.chooseMechanicTask(w);w.mechanicTask=t;
     if(!t){walkWorker(w,home.x,home.y,dt,B.mechanicSpeed);return;}
@@ -298,7 +339,7 @@ export class AlphaShift extends Shift {
     if(!cost){w.mechanicTask=undefined;return;}
     let order=this.orderAt(t.site,t.key);
     if(!order){
-      order={site:t.site,key:t.key,label:t.key==="repair"?trainParts[t.part]:blueprints.patch.name,
+      order={site:t.site,key:t.key,label:t.key==="repair"?trainParts[t.part]:blueprints[t.key].name,
         total:units(cost),remaining:{wood:cost.wood,scrap:cost.scrap,coins:cost.coins},progress:0,playerApproved:false};
       this.construction.push(order);
     }
