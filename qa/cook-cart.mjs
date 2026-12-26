@@ -64,11 +64,11 @@ for(const [heat,queue,expected] of [[9.9,3,0],[10.2,3,1],[18.2,3,2],[26.2,3,3],[
  assert.equal(a.queue,queue-expected);
  assert.equal(a.coins,100+6*expected);
  assert.equal(w.mealLoad,3-expected);
- assert.equal(w.returning,expected>0);
+ assert.equal(w.returning,expected===3);
  assert(Math.abs(a.heat-(heat-B.siegeCold*dt-8*expected))<1e-6);
  const restored=restore(serialize(a));assert(restored&&restored.cookCart&&restored.crew[0].cartReady);
  assert.equal(restored.crew[0].mealLoad,3-expected);
- assert.equal(restored.crew[0].returning,expected>0);
+ assert.equal(restored.crew[0].returning,expected===3);
 }
 const noCart=JSON.parse(serialize(fresh()));delete noCart.state.cookCart;
 let old=restore(JSON.stringify(noCart));assert(old&&!old.cookCart&&old.crew[0].mealLoad===undefined);
@@ -76,3 +76,17 @@ let clean=fixture(90,0),ruin=fixture(90,0);for(const x of [clean,ruin])Object.as
 const x=clean.crew[0].x;step(clean);step(ruin);
 assert(Math.abs((ruin.crew[0].x-x)/(clean.crew[0].x-x)-.55)<.001);
 console.log("PASS isolated cook trolley payment/hold/save, physical pickup and 3 loads, exactly 3 normal transactions, heat/queue boundary and unused portions, damaged canteen speed");
+
+// Empty or cold platform: normal cook waits in place, then performs the real
+// admission once the condition is met. There is no empty commute.
+let baseCook=fresh(),normal=baseCook.crew[0];at(normal,{x:POINTS.hall.x+10,y:POINTS.hall.y+26});normal.wait=0;
+const anchor={x:normal.x,y:normal.y};people(baseCook,0);tick(baseCook,2);assert.deepEqual({x:normal.x,y:normal.y},anchor);assert.equal(normal.returning,false);assert.equal(baseCook.coins,100);
+people(baseCook,1);baseCook.heat=9.8;tick(baseCook,1);assert.deepEqual({x:normal.x,y:normal.y},anchor);assert(!normal.returning);assert.equal(baseCook.queue,1);
+baseCook=restore(serialize(baseCook));normal=baseCook.crew[0];assert.deepEqual({x:normal.x,y:normal.y},anchor);baseCook.heat=90;tick(baseCook,.6);assert(normal.returning);assert.equal(baseCook.queue,0);assert.equal(baseCook.coins,106);
+// Partial trolley service retains remaining food at the platform through save.
+let partial=fixture(90,1),cart=partial.crew[0];step(partial);assert.equal(cart.mealLoad,2);assert(!cart.returning);tick(partial,2);assert.equal(cart.mealLoad,2);assert(!cart.returning);assert.deepEqual({x:cart.x,y:cart.y},anchor);
+partial=restore(serialize(partial));cart=partial.crew[0];assert.equal(cart.mealLoad,2);assert(!cart.returning);
+people(partial,2);partial.heat=90;tick(partial,.7);assert.equal(cart.mealLoad,0);assert(cart.returning);assert.equal(partial.coins,118);
+const oldReturn=fixture(90,0,2);oldReturn.crew[0].returning=true;oldReturn.crew[0].x+=45;
+const legacyLeftover=restore(serialize(oldReturn));assert.equal(legacyLeftover.crew[0].mealLoad,2);assert(!legacyLeftover.crew[0].returning);
+console.log("PASS normal cook cold/empty stays put; upgraded cart keeps leftovers until empty, saved waiting/legacy partial returns, exact admissions and coins");

@@ -44,11 +44,12 @@ export const B = {
   passengerPay: 6,
   capacity: 3,
   crewSpeed: 54,
+  secondMechanicPrice:30,
   mechanicSpeed: 90,
   mechanicWorkSec: .65,
   unlockTrainGuests: 14,
   maxQueue: 15,
-  waveRestSec: 56,
+  waveRestSec: 32,
   openingAlarmSec: 35,
   boardingSec: 8,
 } as const;

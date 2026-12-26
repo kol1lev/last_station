@@ -1595,3 +1595,9 @@ body:has(#modal:not([hidden])) #plan {
 #waveNumber{font-weight:950;white-space:nowrap}#waveClock{font-size:.91em;font-weight:800;white-space:nowrap;color:#ffdcaa}
 
 .icon.bow{background:transparent url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4Ij48ZyB0cmFuc2Zvcm09InJvdGF0ZSgyNyAyNCAyNCkiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTEzIDMgUTQxIDExIDM3IDI0IFE0MSAzNyAxMyA0NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNWQ0NjM5IiBzdHJva2Utd2lkdGg9IjYuNCIvPjxwYXRoIGQ9Ik0xMyAzIFE0MSAxMSAzNyAyNCBRNDEgMzcgMTMgNDUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2M2OTc1OSIgc3Ryb2tlLXdpZHRoPSIzLjciLz48cGF0aCBkPSJNMTQgNCAxNSA0NCIgc3Ryb2tlPSIjNDI1OTZhIiBzdHJva2Utd2lkdGg9IjIiLz48cGF0aCBkPSJNNyAyNEg0MCIgc3Ryb2tlPSIjNmU1YjRmIiBzdHJva2Utd2lkdGg9IjMiLz48cGF0aCBkPSJtMzggMjAgNyA0LTcgNHoiIGZpbGw9IiNiNWM5YzgiIHN0cm9rZT0iIzM1NTQ2MSIgc3Ryb2tlLXdpZHRoPSIxLjQiLz48cGF0aCBkPSJtNyAyMSA2IDMtNiAzIiBmaWxsPSIjZTlkNWE1IiBzdHJva2U9IiM4MDY0NDMiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggZD0iTTM2IDIxdjYiIHN0cm9rZT0iI2Q2YmE4MiIgc3Ryb2tlLXdpZHRoPSI0Ii8+PC9nPjwvc3ZnPgo=") center/contain no-repeat;border:0;border-radius:0;}
+
+/* An evacuation is a deliberate, unusually large action, distinct from upgrade buttons. */
+#actions button[data-action="depart"]{min-width:158px;min-height:56px;padding:9px 15px;gap:8px;font-weight:950;color:#fff6dd;background:#276b55;border:2px solid #85cb9c;box-shadow:0 3px 0 #133e34,0 4px 13px #203b36aa}
+#actions button[data-action="depart"] .action-word{font-size:15px!important;max-width:none;overflow:visible;text-overflow:clip}
+#actions button[data-action="depart"]>.icon{width:25px;height:25px}
+@media(max-height:490px) and (orientation:landscape){#actions:has(button[data-action="depart"]){max-height:64px}#actions button[data-action="depart"]{min-height:53px}}

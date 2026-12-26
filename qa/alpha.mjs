@@ -151,6 +151,7 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
   if(b.archers.length<3&&!b.monsters.length&&m.coins>=12){
     visit("archerTower");purchase("archer");
   }
+  if(b.archers.length>=2&&!b.monsters.length&&m.crew.filter(w=>w.job==="mechanic").length===1&&m.coins>=30){visit("workshop");purchase("mechanic2");}
   if (m.sword<3&&!b.monsters.length&&m.coins>=m.costFor("sword").coins){purchase("sword");}
   if (!b.cart && !b.monsters.length && m.stock.wood >= 3 && m.stock.scrap >= 2 && m.coins >= 14) {
     visit("yardCart");
@@ -210,12 +211,13 @@ assert(m.battle.wave >= 1 && m.battle.repair === 5 && m.battle.boarding);
 assert(m.age >= phase3time && m.age <= 1500, "full perimeter alpha length: " + m.age);
 
 assert.equal(events.filter((e) => e.event === "wave_cleared").length, m.battle.clearedWaves);
-assert.equal(events.filter((e) => e.event === "worker_hired").length, 4);
+assert.equal(m.crew.filter(w=>w.job==="mechanic").length,2);
+assert.equal(events.filter((e) => e.event === "worker_hired").length, 5);
 assert.equal(events.filter((e) => e.event === "phase_enter").length, 2);
 assert.equal(events.filter((e) => e.event === "run_start").length, 1);
 assert.equal(events.filter((e) => e.event === "run_end").length, 1);
 assert.equal(events.at(-1).properties.reason, "evacuated");
 assert.equal(new Set(events.map((e) => e.event)).size, 8);
 console.log(
-  "Full route produced all 8 event types, actual cleared-wave count, four hires and one completed attempt.",
+  "Full route produced all 8 event types, actual cleared-wave count, five hires and one completed attempt.",
 );

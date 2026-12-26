@@ -47,7 +47,7 @@ export function hire(job: Job): Worker {
 export function stepWorker(
   w: Worker,
   dt: number,
-  deliver: (w: Worker) => void,
+  deliver: (w: Worker) => void | boolean,
   collect?: (w: Worker) => number,
 ) {
   // Mechanics no longer collect raw resources. AlphaShift assigns real repair work.
@@ -67,7 +67,7 @@ export function stepWorker(
           : "hall";
   const target = at(w.returning ? home : away);
   let tx = target.x + 10,
-    ty = target.y + 10,
+    ty = target.y + (w.job==="cook"&&!w.returning?26:10),
     dx = tx - w.x,
     dy = ty - w.y,
     l = Math.hypot(dx, dy),
@@ -81,7 +81,11 @@ export function stepWorker(
   w.y = ty;
   w.wait = 1.15;
   if (!w.returning) {
-    if (w.job === "cook") deliver(w);
+    if (w.job === "cook") {
+      // A failed admission (no waiting passenger or insufficient heat)
+      // is not a completed delivery. Stay on the platform and retry.
+      if(deliver(w)!==true){w.wait=.32;return;}
+    }
     else {
       w.cargo = away as Source;
       w.load = collect?.(w) ?? 2;

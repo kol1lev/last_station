@@ -1,5 +1,5 @@
 import type { AlphaShift } from "./game/alpha.ts";
-export const VERSION = "0.7.83-alpha";
+export const VERSION = "0.7.84-alpha";
 export type EventName =
   | "run_start"
   | "stove_repaired"
@@ -71,8 +71,10 @@ export class StationMetrics {
     if (n.served > 0 && p.served === 0) this.emit(m, "first_guest");
     if (n.phase !== p.phase)
       this.emit(m, "phase_enter", { from: p.phase, to: n.phase });
-    for (const job of n.jobs)
-      if (!p.jobs.includes(job)) this.emit(m, "worker_hired", { role: job });
+    for (const job of new Set(n.jobs)) {
+      const before=p.jobs.filter(j=>j===job).length,after=n.jobs.filter(j=>j===job).length;
+      for(let i=before;i<after;i++)this.emit(m,"worker_hired",{role:job});
+    }
     for (let wave = p.waves + 1; wave <= n.waves; wave++)
       this.emit(m, "wave_cleared", { wave });
     if (n.departed && !p.departed)

@@ -1,7 +1,7 @@
 {
   "name": "last-station",
   "private": true,
-  "version": "0.7.83-alpha",
+  "version": "0.7.84-alpha",
   "type": "module",
   "engines": {
     "node": ">=20.19.0"
@@ -12,7 +12,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "offline": "npm run build && node scripts/offline.mjs",
-    "test:game": "node qa/gray-box.mjs && node qa/second-shift.mjs && node qa/alpha.mjs && node qa/battle-loss.mjs && node qa/save.mjs && node qa/analytics.mjs && node qa/physical-yard.mjs && node qa/harvest-loop.mjs && node qa/expanded-yard.mjs && node qa/clarity-loop.mjs && node qa/admission-meter.mjs && node qa/perimeter.mjs && node qa/upgrade-isolation.mjs && node qa/mechanic.mjs && node qa/mine-heating.mjs && node qa/compact-defense.mjs && node qa/structure-damage.mjs && node qa/cook-cart.mjs && node qa/stoker-boost.mjs && node qa/pad-continuity.mjs && node qa/retired-headquarters.mjs && node qa/central-bastions.mjs && node qa/arrival-and-mine.mjs && node qa/freight-orbit.mjs && node qa/wave-growth.mjs && node qa/train-materials-boarding.mjs"
+    "test:game": "node qa/gray-box.mjs && node qa/second-shift.mjs && node qa/alpha.mjs && node qa/battle-loss.mjs && node qa/save.mjs && node qa/analytics.mjs && node qa/physical-yard.mjs && node qa/harvest-loop.mjs && node qa/expanded-yard.mjs && node qa/clarity-loop.mjs && node qa/admission-meter.mjs && node qa/perimeter.mjs && node qa/upgrade-isolation.mjs && node qa/mechanic.mjs && node qa/mine-heating.mjs && node qa/compact-defense.mjs && node qa/structure-damage.mjs && node qa/cook-cart.mjs && node qa/stoker-boost.mjs && node qa/pad-continuity.mjs && node qa/retired-headquarters.mjs && node qa/central-bastions.mjs && node qa/arrival-and-mine.mjs && node qa/freight-orbit.mjs && node qa/wave-growth.mjs && node qa/train-materials-boarding.mjs && node qa/dual-mechanics.mjs"
   },
   "dependencies": {
     "phaser": "4.2.1"

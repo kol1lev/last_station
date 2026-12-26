@@ -176,6 +176,7 @@ while (!m.done && !m.lost && m.age < 1500) {
     if(process.env.STATION_STOKER_BOOST==="1"&&!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){act("stove","stokerBoost");snap("stokerBoost");continue;}
     if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
+  if(b.archers.length>=2&&!b.monsters.length&&m.crew.filter(w=>w.job==="mechanic").length===1&&m.coins>=30){act("workshop","mechanic2");snap("secondMechanic");continue;}
   if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
   if(b.archers.length<3&&!b.monsters.length&&m.canAfford(blueprints.archer)){
     act("archerTower","archer");continue;
@@ -216,3 +217,5 @@ if (m.age < 180 || m.age > 1500)
 if(process.env.STATION_COOK_CART==="1")assert(m.cookCart&&m.crew.find(w=>w.job==="cook")?.cartReady,"cook cart route never acquired the upgrade");
 
 if(process.env.STATION_STOKER_BOOST==="1")assert(m.stokerBoost,"route never purchased stoker boost");
+
+assert.equal(m.crew.filter(w=>w.job==="mechanic").length,2,"second mechanic not acquired");

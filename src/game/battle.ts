@@ -6,10 +6,10 @@ import type { MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
-/** Increasing opening progression, then an endless six-enemy increment.
+/** Increasing opening progression, then an endless twelve-enemy increment.
  * An active saved wave keeps its already assigned pending count. */
-export const WAVE_ENEMY_COUNTS=[4,6,9,13,17,22,28] as const;
-export const waveEnemyCount=(wave:number)=>WAVE_ENEMY_COUNTS[wave-1]??(WAVE_ENEMY_COUNTS.at(-1)!+6*(wave-WAVE_ENEMY_COUNTS.length));
+export const WAVE_ENEMY_COUNTS=[8,12,18,26,34,44,56] as const;
+export const waveEnemyCount=(wave:number)=>WAVE_ENEMY_COUNTS[wave-1]??(WAVE_ENEMY_COUNTS.at(-1)!+12*(wave-WAVE_ENEMY_COUNTS.length));
 export const MAX_ACTIVE_ENEMIES=36;
 // Only this receiving platform contributes to overall integrity; the
 // station building now has its own independent HP.
@@ -161,7 +161,7 @@ export class Battle {
   lampCooldown = 0;
   flash = 0;
   lastHit = 0;
-  get underAttack() { return this.lastHit>0 && this.aliveTime-this.lastHit<.26; }
+  get underAttack() { return this.departure<0&&this.lastHit>0 && this.aliveTime-this.lastHit<.26; }
   attackTarget(e:IceBeast):{x:number;y:number;kind:"fort"|"structure"|"platform";site?:StructureId}|undefined {
     if(e.hp<=0)return;
     if(e.structureTarget&&!e.structureHandled){

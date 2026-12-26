@@ -110,7 +110,7 @@ export function restore(text: string): AlphaShift | undefined {
     m.sword=Number.isInteger(v.sword)&&finite(v.sword,0,3)?Number(v.sword):0;
     m.bag = cargo(v.bag);
     m.stock = cargo(v.stock);
-    if (!Array.isArray(v.crew) || v.crew.length > 4) throw Error("crew");
+    if (!Array.isArray(v.crew) || v.crew.length > 5) throw Error("crew");
     m.stokerBoost=v.stokerBoost===true&&m.phase===3&&v.crew.some(w=>obj(w)&&w.job==="stoker");
     m.crew = v.crew.map((w) => {
       if (!obj(w) || !Object.hasOwn(roles, String(w.job))) throw Error("crew");
@@ -148,11 +148,18 @@ export function restore(text: string): AlphaShift | undefined {
       }
       return worker;
     });
+    for(const job of Object.keys(roles))if(m.crew.filter(w=>w.job===job).length>(job==="mechanic"?2:1))throw Error("crew duplicate");
     m.cookCart=v.cookCart===true&&m.phase===3&&m.crew.some(w=>w.job==="cook");
     const cook=m.crew.find(w=>w.job==="cook");
     if(cook){
       if(m.cookCart&&cook.mealLoad===undefined){cook.mealLoad=0;cook.returning=true;}
-      if(m.cookCart){cook.cartReady=cook.cartReady===true||(cook.mealLoad??0)>0;}
+      if(m.cookCart){
+        cook.cartReady=cook.cartReady===true||(cook.mealLoad??0)>0;
+        // An old partially served trolley might already be walking back.
+        // Keep its remaining meals and turn toward the waiting platform;
+        // a trolley physically being loaded at the canteen stays there.
+        if(cook.returning&&(cook.mealLoad??0)>0&&Math.hypot(cook.x-POINTS.canteen.x-10,cook.y-POINTS.canteen.y-10)>8)cook.returning=false;
+      }
       else {delete cook.mealLoad;delete cook.cartReady;}
     }
     if (m.phase === 3) {

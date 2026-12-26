@@ -45,7 +45,7 @@ export class Shift extends CoreShift {
     for(const s of visible.includes(shop)?visible:[...visible,shop]){
       const active=visible.includes(s);
       const choices = this.actions(s.id).filter(a=>(active||isUpgrade(a.key))&&(this.price(a.key)||["dispatch","board","depart"].includes(a.key)));
-      const local=this.construction.filter(c=>c.site===s.id&&(c.key!=="mechanic"||this.phase>=3));
+      const local=this.construction.filter(c=>c.site===s.id&&((c.key!=="mechanic"&&c.key!=="mechanic2")||this.phase>=3));
       const add=(key:string,label:string,dx:number,dy:number)=>{
         const pending=this.orderAt(s.id,key),cost=this.price(key);
         out.push({site:s.id,key,label,x:s.x+dx,y:s.y+dy,radius:isUpgrade(key)?B.upgradeRadius:fortById(s.id)?16:19,
@@ -213,6 +213,7 @@ export class Shift extends CoreShift {
     if(key==="stokerBoost"&&this.phase===3&&!this.stokerBoost&&this.crew.some(w=>w.job==="stoker"))return bill(B.stokerBoostPrice);
     if(key==="cookCart"&&this.phase===3&&!this.cookCart&&this.crew.some(w=>w.job==="cook"))return bill(B.cookCartPrice);
     if (key === "sword" && this.sword < 3) return bill([24,45,80][this.sword]);
+    if(key==="mechanic2"&&this.phase===3&&this.crew.filter(w=>w.job==="mechanic").length===1)return bill(B.secondMechanicPrice);
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
   }
   protected pullResource(
@@ -256,7 +257,7 @@ export class Shift extends CoreShift {
   private supplyOrder(dt: number) {
     const pad=this.purchasePadAt(),upgrade=pad&&isUpgrade(pad.key)?pad:undefined,site=this.purchaseSite();
     // Unfinished upgrades never draw a single coin outside their own pad.
-    const eligible=(v:Construction)=>v.playerApproved!==false && (v.key!=="mechanic"||this.phase>=3) && (isUpgrade(v.key)
+    const eligible=(v:Construction)=>v.playerApproved!==false && ((v.key!=="mechanic"&&v.key!=="mechanic2")||this.phase>=3) && (isUpgrade(v.key)
       ? !!upgrade && v.site===upgrade.site && v.key===upgrade.key && this.upgradeReady(v.site,v.key)
       : !upgrade && v.site===site?.id && (!v.padOnly||pad?.site===v.site&&pad.key===v.key&&this.upgradeReady(v.site,v.key)));
     let c=this.construction.find(v=>eligible(v)&&v.key===this.zoneSelection?.key)??this.construction.find(eligible);
@@ -372,6 +373,8 @@ export class Shift extends CoreShift {
         if (r.home === id && (j!=="mechanic" || this.phase>=3) && !this.crew.some((w) => w.job === j))
           a.push({ key: j, label: r.name + " · " + r.cost + " жет." });
       }
+      if(this.phase===3&&id==="workshop"&&this.crew.filter(w=>w.job==="mechanic").length===1)
+        a.push({key:"mechanic2",label:"Второй механик · "+B.secondMechanicPrice+" жет."});
       if (id === "store")
         a.push({ key: "deposit", label: "Сдать груз на склад" });
       if (id === "train" && this.crew.length >= 2)
@@ -466,6 +469,11 @@ export class Shift extends CoreShift {
     if (key === "dispatch") {
       this.completeDispatch();
       return;
+    }
+    if(key==="mechanic2"){
+      if(this.phase!==3||this.crew.filter(w=>w.job==="mechanic").length!==1)return;
+      const w=hire("mechanic");w.x+=26;w.y+=12;this.crew.push(w);
+      this.say("Второй механик выходит на смену!");return;
     }
     if (!(key in roles)) return;
     const job = key as Job;
@@ -570,7 +578,7 @@ export class Shift extends CoreShift {
     while(w.mealLoad>0 && served<B.cookCartCapacity && this.serve()){
       w.mealLoad--;served++;
     }
-    if(served>0){w.trips++;w.returning=true;w.wait=.45;if(served>1)this.say("Пассажиры в тепле · +"+served*B.passengerPay+" жетонов");}
+    if(served>0){w.returning=w.mealLoad===0;if(w.returning)w.trips++;w.wait=w.returning?.45:.32;if(served>1)this.say("Пассажиры в тепле · +"+served*B.passengerPay+" жетонов");}
     else w.wait=.32; // Still at the platform with all unused meals.
   }
   protected stepMechanic(_w:Worker,_dt:number){}
@@ -595,7 +603,7 @@ export class Shift extends CoreShift {
           if (u.job === "porter") {
             this.stock[u.cargo] += u.load;
             this.fly(u.cargo, u.x, u.y - 20, u.x + 15, u.y + 8);
-          } else if (u.job === "cook") this.serve();
+          } else if (u.job === "cook") return this.serve();
         },
         (u) => {
           // Porters gather actual wood, coal or silver ore from the same nodes as the hero.

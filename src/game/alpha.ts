@@ -269,10 +269,16 @@ export class AlphaShift extends Shift {
   }
   private mechanicAvailable(t:MechanicTask,actor:Worker,k:"wood"|"scrap"|"coal"){
     let reserved=k==="coal"?B.trainCoalReserve:0;
+    const ledgers=new Set<string>();
     for(const w of this.crew){
       if(w===actor)continue;
       const other=w.mechanicTask;
       if(!other||(other.site===t.site&&other.key===t.key))continue;
+      // Train work is incremental: a large assembly must not reserve an entire
+      // stockpile against an urgent structural repair. Shared train tasks use
+      // one ledger, never two material reservations.
+      if(other.key==="repair"&&t.key!=="repair")continue;
+      const id=other.site+":"+other.key;if(ledgers.has(id))continue;ledgers.add(id);
       const cost=this.mechanicCost(other);if(!cost)continue;
       reserved+=costAmount(this.orderAt(other.site,other.key)?.remaining??cost,k);
     }
@@ -288,15 +294,24 @@ export class AlphaShift extends Shift {
     if(t.key==="repair")return (["wood","scrap","coal"] as const).some(k=>costAmount(left,k)>0&&this.mechanicAvailable(t,actor,k)>0);
     return left.wood+left.scrap>0&&this.mechanicAvailable(t,actor,"wood")>=left.wood&&this.mechanicAvailable(t,actor,"scrap")>=left.scrap;
   }
-  private mechanicSafe(t:MechanicTask) {
-    const dest=mechanicWorkPoint(t);
+  private mechanicSlot(w:Worker){return Math.max(0,this.crew.filter(u=>u.job==="mechanic").indexOf(w));}
+  private mechanicPosition(t:MechanicTask,w:Worker){
+    const p=mechanicWorkPoint(t),slot=this.mechanicSlot(w);
+    return t.key==="repair"?{x:p.x+slot*30,y:p.y+slot*14}:p;
+  }
+  private mechanicSafe(t:MechanicTask,w:Worker) {
+    const dest=this.mechanicPosition(t,w);
     return !this.battle!.monsters.some(e=>Math.hypot(e.x-dest.x,e.y-dest.y)<40);
+  }
+  private mechanicOccupied(t:MechanicTask,w:Worker,earlierOnly=false){
+    if(t.key==="repair")return false; // Two physical work positions, one train order.
+    const i=this.crew.indexOf(w);
+    return this.crew.some((u,n)=>u!==w&&(!earlierOnly||n<i)&&u.mechanicTask?.site===t.site&&u.mechanicTask.key===t.key);
   }
   private chooseMechanicTask(w:Worker):MechanicTask|undefined {
     const b=this.battle;if(!b)return;
     const task=(site:Place,key:"patch"|"repair"|"rebuild",part=-1):MechanicTask=>({site,key,part,clock:0,working:false});
-    const others=this.crew.filter(u=>u!==w).map(u=>u.mechanicTask);
-    const free=(t:MechanicTask)=>!others.some(v=>v?.site===t.site&&v.key===t.key)&&this.mechanicNeeded(t,w)&&this.mechanicSafe(t);
+    const free=(t:MechanicTask)=>!this.mechanicOccupied(t,w)&&this.mechanicNeeded(t,w)&&this.mechanicSafe(t,w);
     // Protect the evacuation first; even minor old damage will be handled
     // when no train materials or higher-priority repair need attending.
     const critical=task("defense","patch");
@@ -319,7 +334,7 @@ export class AlphaShift extends Shift {
   }
   protected override stepMechanic(w:Worker,dt:number) {
     const b=this.battle;
-    const home={x:POINTS.workshop.x+12,y:POINTS.workshop.y+12};
+    const slot=this.mechanicSlot(w),home={x:POINTS.workshop.x+12+26*slot,y:POINTS.workshop.y+12+12*slot};
     if(this.phase<3||!b){w.mechanicTask=undefined;walkWorker(w,home.x,home.y,dt,B.mechanicSpeed);return;}
     if(b.departure>=0)return;
     // A v0.7-or-older save may have one last load from the previous role.
@@ -334,15 +349,15 @@ export class AlphaShift extends Shift {
       return;
     }
     let t=w.mechanicTask;
-    if(t && (!this.mechanicNeeded(t,w)||!this.mechanicSafe(t)))t=undefined;
+    if(t && (!this.mechanicNeeded(t,w)||!this.mechanicSafe(t,w)||this.mechanicOccupied(t,w,true)))t=undefined;
     // An urgent attack on the station supersedes a long journey to the train.
     if(t&&!(t.key==="patch"&&t.site==="defense")&&b.integrity<40){
       const urgent:MechanicTask={site:"defense",key:"patch",part:-1,working:false,clock:0};
-      if(this.mechanicNeeded(urgent,w)&&this.mechanicSafe(urgent))t=urgent;
+      if(!this.mechanicOccupied(urgent,w)&&this.mechanicNeeded(urgent,w)&&this.mechanicSafe(urgent,w))t=urgent;
     }
     t??=this.chooseMechanicTask(w);w.mechanicTask=t;
     if(!t){walkWorker(w,home.x,home.y,dt,B.mechanicSpeed);return;}
-    const p=mechanicWorkPoint(t);
+    const p=this.mechanicPosition(t,w);
     if(!walkWorker(w,p.x,p.y,dt,B.mechanicSpeed)){t.working=false;return;}
     t.working=true;
     const cost=this.mechanicCost(t);
