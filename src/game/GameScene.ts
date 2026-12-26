@@ -16,6 +16,7 @@ import { metricsForPage } from "../analytics.ts";
 import { readShiftSession, persist, clearShift, capturePhaseCheckpoint, repeatPhase, type PhaseCheckpoint } from "./save.ts";
 import { guidanceGoal,routeIdentity,advanceGuidedDestination,clickedPad,clickedResource,manualDestination } from "./guidance.ts";
 import {tutorialGoal} from "./tutorial.ts";
+import {admissionBadgeRect} from "./world-markers.ts";
 import { Diorama } from "./Diorama";
 import Phaser from "phaser";
 import { AlphaShift as Shift } from "./alpha.ts";
@@ -460,6 +461,10 @@ export class GameScene extends Phaser.Scene {
     });
     this.resize();
     this.scale.on("resize", () => this.resize());
+    // The camera computes its final follow projection during pre-render.
+    // Update the HTML plate after that exact transform, eliminating even a
+    // one-frame drift during fast pan or rotation.
+    this.cameras.main.on(Phaser.Cameras.Scene2D.Events.POST_RENDER,()=>this.placeAdmissionBadge());
     this.setEntry(this.introOpen);
     this.renderUI();
   }
@@ -494,29 +499,12 @@ export class GameScene extends Phaser.Scene {
     if(el.dataset.lesson!==String(lesson))el.dataset.lesson=String(lesson);
     if($("admitLesson").hidden===lesson)$("admitLesson").hidden=!lesson;
     const highlight=String(lesson&&m.fixed&&m.served===0&&!m.tutorialDone);if(el.dataset.tutorialQueue!==highlight)el.dataset.tutorialQueue=highlight;
-    // Anchor near the real entrance, never to a distant offscreen station.
-    const doorX=(POINTS.hall.x-view.left)*z,doorY=(POINTS.hall.y-view.top)*z;
-    if(!view.width||doorX<0||doorX>w||doorY<16||doorY>h-12||this.introOpen||this.halted||this.siegeTour.active||m.done||m.lost||(m.battle?.departure??-1)>=0){el.hidden=true;return;}
-    const pad=6,bw=Math.min(lesson?196:158,w-12),bh=lesson?80:52;
-    const preferred={x:doorX+22*z-bw/2,y:doorY-60*z-bh/2};
-    const obstacles:{left:number;right:number;top:number;bottom:number}[]=[];
-    for(const sel of [".mission",".meters","#context","#siteInfo","#feedback","#plan","#soundToggle","#stick"]){
-      const item=document.querySelector<HTMLElement>(sel);if(!item||item.hidden)continue;
-      const r=item.getBoundingClientRect();if(r.width>3&&r.height>3)obstacles.push(r);
-    }
-    // Hero's actual head-to-feet box, even if the camera is in a portrait crop.
-    const px=(m.x-view.left)*z,py=(m.y-view.top)*z;
-    obstacles.push({left:px-20*z,right:px+20*z,top:py-58*z,bottom:py+5*z});
-    const fit=(x:number,y:number)=>!obstacles.some(r=>x<r.right+4&&x+bw>r.left-4&&y<r.bottom+4&&y+bh>r.top-4);
-    const candidates:{x:number;y:number;d:number}[]=[];
-    for(const ox of [0,-bw*.48,bw*.48,-bw*.9,bw*.9,-bw*1.3,bw*1.3])for(const oy of [0,-bh*.66,bh*.52,-bh-12,bh+12,-bh*1.6,bh*1.6]){
-      const x=Math.max(pad,Math.min(w-bw-pad,preferred.x+ox)),y=Math.max(pad,Math.min(h-bh-pad,preferred.y+oy));
-      if(fit(x,y))candidates.push({x,y,d:Math.hypot(x-preferred.x,y-preferred.y)});
-    }
-    candidates.sort((a,b)=>a.d-b.d);
-    const p=candidates[0];if(!p||p.d>Math.max(174,z*112)){el.hidden=true;return;}
+    // One stable world point above the perron. Never sidestep the
+    // avatar/HUD and never clamp the plate to a different world location.
+    const p=admissionBadgeRect(view,z,w,h,lesson);
+    if(!view.width||!p.visible||this.introOpen||this.halted||this.siegeTour.active||m.done||m.lost||(m.battle?.departure??-1)>=0){el.hidden=true;return;}
     el.hidden=false;
-    const transform=`translate(${Math.round(p.x)}px,${Math.round(p.y)}px)`;
+    const transform=`translate(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px)`;
     if(el.style.transform!==transform)el.style.transform=transform;
   }
   private placeThreatIndicators(){

@@ -1685,8 +1685,8 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 /* One progress-driven tutorial goal in the existing mission HUD. */
 #taskDisplay[data-tutorial]:not([data-tutorial=""]){border:1px solid #dbab54;background:#fff4d7ec;color:#4f422a;box-shadow:0 2px #b18b4e;gap:3px 5px}
 .tutorial-label{display:block;flex-basis:100%;font-size:11px;font-weight:700;line-height:1.1;color:#5b472c;white-space:nowrap}
-/* Larger world admission plate with real entrance threshold and first-phase
-   per-person debit/reward. The JS places it around HUD and avatar bounds. */
+/* World-anchored admission plate: the per-person explanation has a fixed
+   point above the platform, not a screen-relative movable hint. */
 #admitBadge{width:min(158px,calc(100vw - 12px));height:52px;font-size:16px;line-height:1.05}
 #admitBadge[data-lesson="true"]{width:min(196px,calc(100vw - 12px));height:80px}
 .admitPlate{height:34px;display:grid;grid-template-rows:1fr;justify-content:stretch;gap:1px;padding:2px 5px}

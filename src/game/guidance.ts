@@ -51,7 +51,7 @@ export function advanceGuidedDestination(m:Shift,identity:string){const goal=gui
 /** Clicked pad art, including its visible raised icon, resolves by exact
  * physical tile and nearest visual hit, never by the first matching site. */
 export function isPurchasePadVisible(m:Shift,p:{site:Place;key:string;x:number;y:number;radius:number},lesson=m.phase===1?tutorialGoal(m):undefined){
-  return m.phase!==1||distance(m,p)<p.radius+20||
+  return m.phase!==1||["axe","pick","pack","bottomless"].includes(p.key)||distance(m,p)<p.radius+20||
     (lesson?.action===p.key&&lesson.site===p.site)||!!m.orderAt(p.site,p.key);
 }
 export function clickedPad(m:Shift,p:TutorialPoint){

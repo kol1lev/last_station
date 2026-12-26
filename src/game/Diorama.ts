@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
 import { guidanceGoal,isPurchasePadVisible } from "./guidance.ts";
+import {padFootprint,goalPurchasePad,endpointPad,guideBearing,guideArrowShape} from "./world-markers.ts";
 import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
 import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
 import type { Job,Worker } from "./crew";
@@ -196,7 +197,6 @@ export class Diorama {
   private readonly rewardCoin:Phaser.GameObjects.Image;
   private readonly handCargo: Phaser.GameObjects.Graphics;
   private readonly goalTag: Phaser.GameObjects.Text;
-  private readonly goalArrow: Phaser.GameObjects.Graphics;
   private readonly tutorialAccent: Phaser.GameObjects.Graphics;
   private readonly orderTag: Phaser.GameObjects.Text;
   private readonly sourceStacks: Phaser.GameObjects.Graphics;
@@ -335,7 +335,6 @@ export class Diorama {
       .setOrigin(0.5)
       .setDepth(1790)
       .setVisible(false);
-    this.goalArrow = scene.add.graphics().setDepth(1760);
     // Above the highlighted resource, below shop figures, queue meters,
     // moving keeper and physical tools. No new images or per-frame objects.
     this.tutorialAccent = scene.add.graphics().setDepth(1632.5);
@@ -456,7 +455,6 @@ export class Diorama {
     this.labels.clear();
     for (const tag of this.recipeTexts.values()) tag.setVisible(false);
     this.sourceStacks.clear();
-    this.goalArrow.clear();
     this.tutorialAccent.clear();
     this.goalTag.setVisible(false);
     this.orderTag.setVisible(false);
@@ -643,15 +641,17 @@ export class Diorama {
 
     if (dest) {
       const distance = Math.hypot(dest.x - m.x, dest.y - m.y);
-      this.floor.lineStyle(1.7, 0x456976, 0.68);
-      for (let step = 25; step < distance - 16; step += 24) {
-        const px = m.x + ((dest.x - m.x) * step) / distance;
-        const py = m.y + ((dest.y - m.y) * step) / distance;
-        this.floor.strokeCircle(px, py, 2.5);
+      const z=Math.max(.1,this.scene.cameras.main.zoom);
+      this.floor.lineStyle(1.7/z,0x456976,.68);
+      // A bounded, uniform trail in the requested direction, not an
+      // unbounded string stretched all the way across the map.
+      for(let i=0;i<6;i++){
+        const step=(25+i*24)/z;if(step>=distance-16)break;
+        this.floor.strokeCircle(m.x+((dest.x-m.x)*step)/distance,m.y+((dest.y-m.y)*step)/distance,2.5/z);
       }
-      this.floor
-        .lineStyle(2, 0xd78a45, 0.9)
-        .strokeEllipse(dest.x, dest.y, 25 + 5 * Math.sin(t * 3), 12);
+      const pad=endpointPad(m.pads,dest);
+      if(pad)this.floor.lineStyle(2.7,0xd78a45,.9).strokePoints(padFootprint(pad,5).map(p=>new Phaser.Math.Vector2(p.x,p.y)),true);
+      else this.floor.lineStyle(2,0xd78a45,.9).strokeEllipse(dest.x,dest.y,25+5*Math.sin(t*3),12);
     }
 
     for (const prop of this.closeProps) {prop.setVisible(this.inView(prop.x,prop.y,155));this.fadeBehindKeeper(prop,m.x,m.y);}
@@ -1406,8 +1406,7 @@ export class Diorama {
       const reveal=cue.kind==="development"&&["workshop","store","canteen","stove"].includes(p.site)? .5+.5*cue.reveal:1;
       if(isUpgrade(p.key)){
         // Large ground square under the marker; never lost behind the icon.
-        const pts=[new Phaser.Math.Vector2(x-r*1.28,y),new Phaser.Math.Vector2(x,y-r*.7),
-          new Phaser.Math.Vector2(x+r*1.28,y),new Phaser.Math.Vector2(x,y+r*.7)];
+        const pts=padFootprint(p).map(q=>new Phaser.Math.Vector2(q.x,q.y));
         const active=inside||selected;
         this.floor.fillStyle(0x335c62,.25*reveal).fillPoints(pts.map(q=>new Phaser.Math.Vector2(q.x,q.y+2)),true);
         this.floor.fillStyle(active?0xffd78b:0xa0cdb9,(active?.85:.65)*reveal).fillPoints(pts,true)
@@ -1494,127 +1493,46 @@ export class Diorama {
     if(m.lost||m.done||goal.strength<=0)return;
     const alpha=clamp(goal.strength),p=goal.point,t=m.age;
     const wave=this.reducedMotion?0:.5+.5*Math.sin(t*3.2);
-    // Amber on cold blue snow, outlined in dark ochre for contrast on bright
-    // ground. Keep the target's actual model, stack and purchase icon intact.
     const isResource=goal.nodeId!==undefined||goal.dropId!==undefined;
     const atHall=goal.stage==="hall"||goal.stage.startsWith("earn-");
-    const atPad=!!goal.action&&!isResource;
-    const radius=atHall?36:atPad?27:goal.stage==="repair"||goal.stage==="fuel"?40:isResource?30:32;
+    const pad=goalPurchasePad(m.pads,goal);
+    const radius=atHall?36:pad?pad.radius*1.3+5:goal.stage==="repair"||goal.stage==="fuel"?40:isResource?30:32;
     if(this.inView(p.x,p.y,90)){
-      const g=this.floor,y=p.y+3,w=radius*2,h=radius*.64;
-      g.fillStyle(0xfebc4c,.12*alpha).fillEllipse(p.x,y,w+10,h+6)
-        .lineStyle(5,0x785134,.68*alpha).strokeEllipse(p.x,y,w,h)
-        .lineStyle(2.7,0xffd775,.97*alpha).strokeEllipse(p.x,y,w,h);
-      if(!this.reducedMotion){
-        g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha)
-          .strokeEllipse(p.x,y,w+8+wave*13,h+4+wave*5);
-      }
-      // A pair of side corner accents around the actual live sprite, rather
-      // than a filled box over it. Ground ring remains visible behind feet.
-      const image=goal.nodeId!==undefined?this.resources.get(goal.nodeId):goal.dropId!==undefined?this.dropViews.get(goal.dropId)?.image:undefined;
-      if(image?.visible&&Math.hypot(p.x-m.x,p.y-m.y)>35){
-        const x=image.x,cy=image.y-image.displayHeight*image.originY*.42,side=image.displayWidth*.49+4;
-        for(const dir of [-1,1]){
-          const rx=x+dir*side,ry=cy;
-          const g=this.tutorialAccent;
-          g.lineStyle(4,0x62472f,.86*alpha).beginPath().moveTo(rx-dir*7,ry-8).lineTo(rx,ry-8).lineTo(rx,ry+8).lineTo(rx-dir*7,ry+8).strokePath();
-          g.lineStyle(2.2,0xffda86,alpha).beginPath().moveTo(rx-dir*7,ry-8).lineTo(rx,ry-8).lineTo(rx,ry+8).lineTo(rx-dir*7,ry+8).strokePath();
-        }
+      const g=this.floor;
+      if(pad){
+        // Trace the exact physical square; pulse expands about its center.
+        const points=(gap:number)=>padFootprint(pad,gap).map(q=>new Phaser.Math.Vector2(q.x,q.y));
+        g.lineStyle(5,0x785134,.82*alpha).strokePoints(points(5),true)
+          .lineStyle(2.7,0xffd775,.99*alpha).strokePoints(points(5),true);
+        if(!this.reducedMotion)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokePoints(points(9+wave*5),true);
+      }else{
+        const y=p.y+3,w=radius*2,h=radius*.64;
+        g.fillStyle(0xfebc4c,.12*alpha).fillEllipse(p.x,y,w+10,h+6)
+          .lineStyle(5,0x785134,.68*alpha).strokeEllipse(p.x,y,w,h)
+          .lineStyle(2.7,0xffd775,.97*alpha).strokeEllipse(p.x,y,w,h);
+        if(!this.reducedMotion)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokeEllipse(p.x,y,w+8+wave*13,h+4+wave*5);
       }
     }
-    const dx=goal.destination.x-m.x,dy=goal.destination.y-m.y,d=Math.hypot(dx,dy);
-    if(d<Math.max(42,goal.reach*.9))return;
-    const ux=dx/d,uy=dy/d,nx=-uy,ny=ux;
-    // The markers are a visual bearing, not an automatic move: destination is
-    // the same safe approach as the action card. Four bounded ground chevrons,
-    // away from avatar/head and from numeric recipes. They are culled on the
-    // world view rather than spawning out-of-view sprites.
-    const first=uy<-.35?76:50,spacing=30,view=this.scene.cameras.main.worldView;
-    const g=this.floor,fg=this.tutorialAccent;
-    const silhouette=(im:Phaser.GameObjects.Image)=>im.visible&&im.displayWidth>0;
-    const clear=(x:number,y:number)=>{
-      const covers=(im:Phaser.GameObjects.Image)=>silhouette(im)&&Math.abs(x-im.x)<im.displayWidth*.48+11&&y>im.y-im.displayHeight*im.originY-8&&y<im.y+im.displayHeight*(1-im.originY)+8;
-      if(this.places.some(v=>covers(v.image))||this.closeProps.some(covers))return false;
-      for(const im of this.resources.values())if(covers(im))return false;
-      for(const im of this.padIcons.values())if(covers(im))return false;
-      for(const im of this.guests)if(covers(im))return false;
-      return true;
-    };
-    const onScreen=(x:number,y:number)=>!view.width||(x>=view.left+16&&x<=view.right-16&&y>=view.top+19&&y<=view.bottom-19);
-    const draw=(paint:Phaser.GameObjects.Graphics,x:number,y:number,i:number)=>{
-      const light=(.82+.18*(this.reducedMotion?1:Math.sin(t*4.5-i*.85)))*alpha;
-      for(const [width,color,opacity] of [[6,0x765231,.86*alpha],[3.2,0xffd36c,light]]){
-        paint.lineStyle(width,color,opacity).beginPath()
-          .moveTo(x-ux*9+nx*6,y-uy*9+ny*6).lineTo(x+ux*4,y+uy*4)
-          .lineTo(x-ux*9-nx*6,y-uy*9-ny*6).strokePath();
-      }
-    };
-    let visible=0;
-    for(let i=0;i<4;i++){
-      const step=first+i*spacing;
-      if(step>d-18)break;
-      const x=m.x+ux*step,y=m.y+uy*step;
-      if(!onScreen(x,y)||Math.hypot(x-p.x,y-p.y)<radius*.9)continue;
-      const unobscured=clear(x,y);
-      if(unobscured)visible++;
-      draw(unobscured?fg:g,x,y,i);
+    const b=guideBearing(m,goal.destination);
+    if(!b||b.d<Math.max(42,goal.reach*.9))return;
+    const cam=this.scene.cameras.main,z=Math.max(.1,cam.zoom),view=cam.worldView;
+    const covers=(im:Phaser.GameObjects.Image,x:number,y:number)=>im.visible&&im.displayWidth>0&&Math.abs(x-im.x)<im.displayWidth*.48+15/z&&y>im.y-im.displayHeight*im.originY-15/z&&y<im.y+im.displayHeight*(1-im.originY)+15/z;
+    const targets=[...this.places.map(v=>v.image),...this.closeProps,...this.resources.values(),...this.padIcons.values(),...this.guests];
+    const clear=(x:number,y:number)=>!targets.some(v=>covers(v,x,y));
+    const onScreen=(x:number,y:number)=>!view.width||(x>=view.left+22/z&&x<=view.right-22/z&&y>=view.top+22/z&&y<=view.bottom-22/z);
+    const candidates:{x:number;y:number}[]=[];
+    for(const ahead of [b.uy<-.35?90:72,56,105])for(const side of [0,30,-30,48,-48]){
+      const step=Math.min(ahead/z,b.d-12),x=m.x+b.ux*step+b.nx*side/z,y=m.y+b.uy*step+b.ny*side/z;
+      if(onScreen(x,y)&&Math.hypot(x-p.x,y-p.y)>radius*.82&&!(Math.abs(x-m.x)<22&&y<m.y&&y>m.y-64))candidates.push({x,y});
     }
-    // In a dense grove or a tight portrait crop, retain one compact bearing
-    // beside the avatar if the direct breadcrumb positions are all occluded.
-    if(!visible&&d>90){
-      for(const offset of [28,-28,43,-43]){
-        const x=m.x+ux*42+nx*offset,y=m.y+uy*42+ny*offset;
-        if(!onScreen(x,y)||Math.abs(x-m.x)<26&&y<m.y&&y>m.y-67||!clear(x,y))continue;
-        draw(fg,x,y,0);break;
-      }
-    }
-  }
-  private wayfinder(m: Shift, id: Place) {
-    if (m.lost || m.done || (m.battle && m.battle.departure >= 0)) return;
-    const to = sites.find((s) => s.id === id);
-    if (!to) return;
-    const dx = to.x - m.x,
-      dy = to.y - m.y,
-      d = Math.hypot(dx, dy);
-    if (d < 48) return;
-    // Guide is attached to the character, so it is visible even when the destination is offscreen.
-    const ux = dx / d,
-      uy = dy / d,
-      nx = -uy,
-      ny = ux,
-      strong = m.phase === 1,
-      pulse = strong ? 1.65 + (this.reducedMotion ? 0 : .04*Math.sin(m.age*3)) : 1,
-      reach = strong ? Math.min(68,d-12) : Math.min(58,d-19),
-      g = this.goalArrow;
-    const wx = m.x + ux * reach,
-      wy = m.y + uy * reach;
-    for (let j = 0; j < 2; j++) {
-      let x = wx - ux * j * 8*pulse,
-        y = wy - uy * j * 8*pulse;
-      const arm=6*pulse,half=4*pulse,shadow=1.2*pulse;
-      g.lineStyle(5*pulse,strong?0x6e4729:0x8a653e,strong?.93:.54)
-        .beginPath()
-        .moveTo(x - ux * arm + nx * half, y - uy * arm + ny * half + shadow)
-        .lineTo(x, y + shadow)
-        .lineTo(x - ux * arm - nx * half, y - uy * arm - ny * half + shadow)
-        .strokePath();
-      g.lineStyle(3.1*pulse,strong?0xffd262:0xffc851,j===0?.99:strong?.91:.71)
-        .beginPath()
-        .moveTo(x - ux * arm + nx * half, y - uy * arm + ny * half)
-        .lineTo(x, y)
-        .lineTo(x - ux * arm - nx * half, y - uy * arm - ny * half)
-        .strokePath();
-    }
-    const cam = this.scene.cameras.main,
-      view = cam.worldView;
-    if (!m.near() && !view.contains(to.x, to.y) && d > 90) {
-      if (id === "wood" || id === "coal" || id==="scrap") {
-        const g = this.goalArrow;
-        const offset=strong?21:13;
-        this.badge(g, wx+nx*offset, wy+ny*offset, 0x486c72,strong?9:7);
-        this.tool(g, wx+nx*offset-2, wy+ny*offset+2,-0.63,id,strong?.34:.28,true);
-      }
-    }
+    // Pick ONE unobscured bearing, or one visible fallback if a dense grove
+    // covers all candidates. Never draw an occluded trail and another arrow.
+    const center=candidates.find(q=>clear(q.x,q.y))??candidates[0];
+    if(!center)return;
+    const points=guideArrowShape(center,b,z).map(q=>new Phaser.Math.Vector2(q.x,q.y));
+    const paint=this.tutorialAccent;
+    paint.fillStyle(0xffd36c,(.87+.12*wave)*alpha).fillPoints(points,true)
+      .lineStyle(3/z,0x765231,.96*alpha).strokePoints(points,true);
   }
   private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"mechanic"|"archer"|"beast"|"freight",x:number,y:number){
     const old=this.directionPos.get(im);this.directionPos.set(im,{x,y});
