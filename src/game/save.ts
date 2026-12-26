@@ -12,8 +12,8 @@ import {
 } from "./layout.ts";
 import { B } from "./balance.ts";
 import { AlphaShift } from "./alpha.ts";
-import { FORT_SITES, blankFort, fortById, oldFortCenter, insideFort, nearestFort, centralFort, type FortId, type FortKind } from "./perimeter.ts";
-import { Battle } from "./battle.ts";
+import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_GROUPS, FORT_REVISION, WALL_HP, GATE_HP, mergedFortId, previousFortById, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
+import { Battle, ARCHER_CAP } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
@@ -58,6 +58,7 @@ export function restore(text: string): AlphaShift | undefined {
           ? WORLD.revision
           : 1;
     const legacy = from !== WORLD.revision;
+    const oldForts=obj(v.battle)&&v.battle.fortLayoutVersion!==FORT_REVISION;
     const old = from >= 4 ? v4Points : from === 3 ? v3Points : from === 2 ? previousPoints : oldPoints;
 
     if (
@@ -94,7 +95,7 @@ export function restore(text: string): AlphaShift | undefined {
     ]);
     if (legacy) {
       if (from >= 2) {
-        const local=from>=3 && m.phase===3 ? FORT_SITES.filter(s=>{const p=oldFortCenter(s.id,from)!;return Math.hypot(p.x-m.x,p.y-m.y)<60;}).sort((a,b)=>{const p=oldFortCenter(a.id,from)!,q=oldFortCenter(b.id,from)!;return Math.hypot(p.x-m.x,p.y-m.y)-Math.hypot(q.x-m.x,q.y-m.y);})[0] : undefined;
+        const local=from>=3 && m.phase===3 ? PREVIOUS_FORT_SITES.filter(s=>{const p=oldFortCenter(s.id,from)!;return Math.hypot(p.x-m.x,p.y-m.y)<60;}).sort((a,b)=>{const p=oldFortCenter(a.id,from)!,q=oldFortCenter(b.id,from)!;return Math.hypot(p.x-m.x,p.y-m.y)-Math.hypot(q.x-m.x,q.y-m.y);})[0] : undefined;
         if(local){const old=oldFortCenter(local.id,from)!;m.x+=local.x-old.x;m.y+=local.y-old.y;}
         else Object.assign(m, migratePosition(m.x, m.y, from));
       } else {
@@ -129,14 +130,15 @@ export function restore(text: string): AlphaShift | undefined {
       if(worker.job==="stoker"&&typeof w.fuelFromStock==="boolean")worker.fuelFromStock=w.fuelFromStock;
       if(worker.job==="mechanic"&&m.phase===3&&obj(w.mechanicTask)){
         const t=w.mechanicTask;
-        const site=sites.find(s=>s.id===t.site)?.id;
+        const mapped=oldForts&&typeof t.site==="string"?mergedFortId(t.site)??t.site:t.site;
+        const site=sites.find(s=>s.id===mapped)?.id;
         const valid=site && (t.key==="repair"&&site==="train"&&Number.isInteger(t.part)&&finite(t.part,0,4)
           || t.key==="patch"&&(site==="defense"||!!fortById(site))&&t.part===-1
           || t.key==="rebuild"&&structureId(site)&&t.part===-1);
         if(valid&&finite(t.clock,0,1)&&typeof t.working==="boolean")
           worker.mechanicTask={site:site as Place,key:t.key as "repair"|"patch"|"rebuild",part:Number(t.part),clock:Number(t.clock),working:t.working};
         if(worker.mechanicTask&&legacy&&from>=3&&worker.mechanicTask.key==="patch"){
-          const f=fortById(worker.mechanicTask.site);
+          const f=previousFortById(String(t.site));
           if(f){const old=oldFortCenter(f.id,from)!;if(Math.hypot(Number(w.x)-old.x,Number(w.y)-old.y)<82){
             worker.x=Number(w.x)+f.x-old.x;worker.y=Number(w.y)+f.y-old.y;
           }}
@@ -166,8 +168,6 @@ export function restore(text: string): AlphaShift | undefined {
         "integrity",
         "walls",
         "gates",
-        "towers",
-        "guards",
         "repair",
         "cart",
         "cartPhase",
@@ -192,7 +192,8 @@ export function restore(text: string): AlphaShift | undefined {
         if (!obj(e)) throw Error("monster");
         const a = { id: 0, x: 0, y: 0, hp: 0, maxHp: 0, speed: 0 };
         copy(a, e, Object.keys(a));
-        const site=typeof e.fort==="string"?fortById(e.fort):undefined;
+        const original=typeof e.fort==="string"?e.fort:undefined;
+        const site=fortById(oldForts?mergedFortId(original):original);
         // Missing target fields in older saves are intentional: a beast will
         // select one nearby living structure along its actual next approach.
         const target = {
@@ -201,7 +202,7 @@ export function restore(text: string): AlphaShift | undefined {
           ...(typeof e.structureHandled==="boolean"?{structureHandled:e.structureHandled}:{}),
         };
         if(legacy && from>=3 && site && e.passed!==true){
-          const p=oldFortCenter(site.id,from)!;a.x+=site.x-p.x;a.y+=site.y-p.y;
+          const prior=previousFortById(original)!;const p=oldFortCenter(prior.id,from)!;a.x+=prior.x-p.x;a.y+=prior.y-p.y;
           return {...a,...target,fort:site.id,passed:false};
         }else if(legacy){a.x+=POINTS.hall.x-old.hall.x;a.y+=POINTS.hall.y-old.hall.y;}
         // Enemies already past the old outer line might still be outside the
@@ -209,24 +210,71 @@ export function restore(text: string): AlphaShift | undefined {
         if(legacy&&!insideFort(a.x,a.y))return {...a,...target,fort:nearestFort(a.x,a.y).id,passed:false};
         return site ? {...a,...target,fort:site.id,passed:e.passed===true} : {...a,...target,...(typeof e.passed==="boolean"?{passed:e.passed}: {})};
       });
-      if(obj(r.forts)){
-        b.walls=b.gates=b.towers=b.guards=0;
-        for(const s of FORT_SITES){
-          const f=r.forts[s.id];if(!obj(f))continue;
-          const local=blankFort();
-          for(const k of ["wall","gate","tower","guard"] as const)
-            local[k]=f[k]===true && (k==="wall"||k==="gate"?k===s.kind:true);
-          local.maxHp=(local.wall?95:0)+(local.gate?75:0)+(local.tower?65:0);
-          local.hp=finite(f.hp,0,local.maxHp)?Number(f.hp):local.maxHp;
-          b.forts[s.id]=local;
-          b.walls+=+local.wall;b.gates+=+local.gate;b.guards+=+local.guard;b.towers+=+local.tower;
+      const refund=(wood:number,scrap:number,coins:number)=>{m.stock.wood+=wood;m.stock.scrap+=scrap;m.coins+=coins;};
+      if(oldForts){
+        // Convert old ownership exactly once. An intact or damaged pair becomes
+        // one long wall; unmatched paid walls are returned at their actual price.
+        // Legacy exceptional standalone upgrades had independent costs.
+        const owned:Record<string,{wall:boolean;gate:boolean;hp:number;maxHp:number}>={};
+        if(obj(r.forts)){
+          for(const s of PREVIOUS_FORT_SITES){
+            const f=r.forts[s.id];if(!obj(f))continue;
+            const wall=f.wall===true&&s.kind==="wall",gate=f.gate===true&&s.kind==="gate";
+            const tower=f.tower===true,guard=f.guard===true;
+            if(tower)refund(2,3,12);if(guard)refund(0,0,12);
+            const maxHp=(wall?95:0)+(gate?75:0),combined=maxHp+(tower?65:0);
+            const hp=finite(f.hp,0,combined)?Number(f.hp):combined;
+            owned[s.id]={wall,gate,maxHp,hp:combined?maxHp*hp/combined:0};
+          }
+        }else{
+          const n=(k:string)=>finite(r[k],0,20)?Math.floor(Number(r[k])):0;
+          refund(n("towers")*2,n("towers")*3,(n("towers")+n("guards"))*12);
+          for(const kind of ["wall","gate"] as const){
+            const count=n(kind==="wall"?"walls":"gates");
+            PREVIOUS_FORT_SITES.filter(s=>s.kind===kind).slice(0,count).forEach(s=>owned[s.id]={wall:kind==="wall",gate:kind==="gate",hp:kind==="wall"?95:75,maxHp:kind==="wall"?95:75});
+          }
         }
-      }else {
-        const oldIntegrity=b.integrity,counts=[b.walls,b.gates,b.towers,b.guards]; b.walls=b.gates=b.towers=b.guards=0;
-        for(const [i,k] of (["wall","gate","tower","guard"] as const).entries())
-          for(let j=0;j<Math.min(FORT_SITES.length,counts[i]);j++)b.build(k);
-        b.integrity=Math.min(b.maxHP,oldIntegrity);
+        b.walls=b.gates=0;
+        const groups=FORT_GROUPS.map(group=>{
+          const s=fortById(`fort-${group[0]}`)!;
+          return {s,prior:group.map(i=>owned[`fort-${i}`]).filter(f=>f&&f[s.kind])};
+        });
+        // The 3-to-1 groups can fund a neighboring 1-to-1 old section.
+        // This keeps a completely built legacy ring continuous with exactly
+        // the same number of paid wall units and no free platform healing.
+        const surplus=groups.flatMap(({s,prior})=>s.kind==="wall"?prior.splice(2):[]);
+        const filled=groups.filter(({s,prior})=>s.kind==="wall"&&prior.length===1);
+        for(const {prior} of filled){const extra=surplus.shift();if(extra)prior.push(extra);}
+        for(const {s,prior} of groups){
+          if(s.kind==="gate"&&prior.length){b.forts[s.id]={...blankFort(),gate:true,maxHp:GATE_HP,hp:prior[0].hp};b.gates++;}
+          if(s.kind==="wall"){
+            if(prior.length===2){
+              const hp=prior[0].hp+prior[1].hp;
+              b.forts[s.id]={...blankFort(),wall:true,maxHp:WALL_HP,hp};b.walls++;
+            }else if(prior.length===1)refund(3,0,6);
+          }
+        }
+        refund(3*surplus.length,0,6*surplus.length);
+      }else if(obj(r.forts)){
+        b.walls=b.gates=0;
+        for(const s of FORT_SITES){
+          const f=r.forts[s.id];if(!obj(f)||f[s.kind]!==true)continue;
+          const local=blankFort();local[s.kind]=true;
+          local.maxHp=local.wall?WALL_HP:GATE_HP;
+          local.hp=finite(f.hp,0,local.maxHp)?Number(f.hp):local.maxHp;
+          b.forts[s.id]=local;b.walls+=+local.wall;b.gates+=+local.gate;
+        }
+        b.archerTower=r.archerTower===true;
+        if(b.archerTower&&Array.isArray(r.archers)){
+          for(const a of r.archers.slice(0,ARCHER_CAP)){
+            if(!obj(a)||a.id!==b.archers.length+1||!finite(a.x,WORLD.left,WORLD.right)||!finite(a.y,WORLD.top,WORLD.bottom)||!finite(a.cooldown,0,1))continue;
+            b.archers.push({id:Number(a.id),x:Number(a.x),y:Number(a.y),cooldown:Number(a.cooldown),
+              ...(finite(a.aimX,0,WORLD.width)&&finite(a.aimY,0,WORLD.height)?{aimX:Number(a.aimX),aimY:Number(a.aimY)}:{})});
+          }
+        }
       }
+      // Never heal the platform as a side-effect of the new wall layout.
+      b.integrity=Math.min(b.maxHP,b.integrity);
       if(obj(r.structures))for(const id of STRUCTURE_IDS){
         const hp=r.structures[id];if(finite(hp,0,STRUCTURES[id].maxHp))b.structures[id]=Number(hp);
       }
@@ -297,11 +345,13 @@ export function restore(text: string): AlphaShift | undefined {
       Number.isInteger(v.toolLevels.coal) &&
       finite(v.toolLevels.wood, 0, 3) &&
       finite(v.toolLevels.coal, 0, 3)
-    )
+    ){
       m.toolLevels = {
-        wood: Number(v.toolLevels.wood),
-        coal: Number(v.toolLevels.coal),
+        wood: Math.min(2,Number(v.toolLevels.wood)),
+        coal: Math.min(2,Number(v.toolLevels.coal)),
       };
+      m.coins+=54*(Number(v.toolLevels.wood===3)+Number(v.toolLevels.coal===3));
+    }
     if (Array.isArray(v.nodes)) {
       for (const n of m.nodes) {
         const saved = v.nodes.find((q) => obj(q) && q.id === n.id);
@@ -341,6 +391,14 @@ export function restore(text: string): AlphaShift | undefined {
     }
     if (Array.isArray(v.construction)) {
       let refundedHeadquarters=false;
+      const refunded=new Set<string>();
+      const refundOrder=(c:Record<string,unknown>,cost:{wood:number;scrap:number;coins:number})=>{
+        const key=c.site+":"+c.key,r=c.remaining,total=cost.wood+cost.scrap+cost.coins;
+        if(refunded.has(key)||!obj(r)||c.total!==total||!finite(c.progress,0,total))return;
+        if(!(["wood","scrap","coins"] as const).every(k=>finite(r[k],0,cost[k])&&Number.isInteger(r[k])))return;
+        if(c.progress!==total-Number(r.wood)-Number(r.scrap)-Number(r.coins))return;
+        refunded.add(key);m.stock.wood+=cost.wood-Number(r.wood);m.stock.scrap+=cost.scrap-Number(r.scrap);m.coins+=cost.coins-Number(r.coins);
+      };
       for (const c of v.construction.slice(0, 100)) {
         // The obsolete building disappeared. Return its legitimately prepaid
         // repair materials to shared storage once; retain platform repairs.
@@ -354,10 +412,26 @@ export function restore(text: string): AlphaShift | undefined {
           continue;
         }
         if(obj(c)&&c.site==="hall"&&(c.key==="pack"||c.key==="bottomless"))c.site="store";
-        if(obj(c)&&c.site==="defense"&&["wall","gate","tower","guard"].includes(String(c.key))&&m.battle){
-          const k=c.key as FortKind;
-          const loc=FORT_SITES.find(s=>(k==="tower"||k==="guard"||s.kind===k)&&!m.battle!.getFort(s.id)[k]&&!m.construction.some(o=>o.site===s.id&&o.key===k));
-          if(loc)c.site=loc.id;
+        if(obj(c)){
+          if((c.key==="axe"&&c.site==="wood"||c.key==="pick"&&c.site==="coal")&&c.total===54){
+            refundOrder(c,{wood:0,scrap:0,coins:54});continue;
+          }
+          if(oldForts&&m.phase===3&&(c.site==="defense"||previousFortById(String(c.site)))){
+            if(c.key==="tower"){refundOrder(c,{wood:2,scrap:3,coins:12});continue;}
+            if(c.key==="guard"){refundOrder(c,{wood:0,scrap:0,coins:12});continue;}
+            if(c.key==="wall"){refundOrder(c,{wood:3,scrap:0,coins:6});continue;}
+            if(c.site==="defense"&&c.key==="gate"){
+              const loc=FORT_SITES.find(s=>s.kind==="gate"&&!m.battle!.getFort(s.id).gate&&!m.construction.some(o=>o.site===s.id&&o.key==="gate"));
+              if(loc)c.site=loc.id;else {refundOrder(c,{wood:2,scrap:1,coins:8});continue;}
+            }
+            if(previousFortById(String(c.site))){
+              const target=mergedFortId(String(c.site))!;
+              if(c.key==="patch"&&(!m.battle?.localRepairable(target)||m.orderAt(target,"patch"))){
+                refundOrder(c,{wood:2,scrap:1,coins:0});continue;
+              }
+              c.site=target;
+            }
+          }
         }
         if (
           !obj(c) ||
@@ -376,8 +450,6 @@ export function restore(text: string): AlphaShift | undefined {
           m.actions(site.id).some((a) => a.key === c.key) ||
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
           (c.key==="rebuild"&&m.phase===3&&structureId(site.id)) ||
-          (m.phase===3&&(c.key==="tower"||c.key==="guard")&&!!fortById(site.id)&&
-            !centralFort(site.id)&&Number(c.progress)>0&&!m.battle?.getFort(fortById(site.id)!.id)[c.key]) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
         const repriced=c.key==="bottomless"&&!m.bottomless&&[80,150].includes(Number(c.total)) || c.key==="pack"&&m.pack<2&&!m.bottomless&&Number(c.total)===8;
         if (
@@ -429,7 +501,10 @@ export function restore(text: string): AlphaShift | undefined {
         });
       }
     }
-    m.restoreUpgradeLatch(v.heldPad,v.padLatched,v.padCompleted);
+    const migratedPad=oldForts?m.purchasePadAt():undefined;
+    if(migratedPad&&(fortById(migratedPad.site)||migratedPad.site==="archerTower")&&!m.orderAt(migratedPad.site,migratedPad.key))
+      m.restoreUpgradeLatch(migratedPad.site+":"+migratedPad.key,true,true);
+    else m.restoreUpgradeLatch(v.heldPad,v.padLatched,v.padCompleted);
     if (typeof v.runId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(v.runId))
       m.runId = v.runId;
     m.say(

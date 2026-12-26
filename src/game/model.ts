@@ -1,4 +1,4 @@
-import { isUpgrade, UPGRADE_PADS } from "./upgrades.ts";
+import { isUpgrade, isArchery, UPGRADE_PADS } from "./upgrades.ts";
 import { fortById } from "./perimeter.ts";
 import { POINTS } from "./layout.ts";
 import { toolPrice, type ToolGroup } from "./harvest.ts";
@@ -170,7 +170,8 @@ export class Shift extends CoreShift {
       p.key==="pack"?this.pack>0:p.key==="axe"?this.toolLevels.wood>0:
       p.key==="pick"?this.toolLevels.coal>0:p.key==="sword"?this.sword>0:false);
     const sameLegacyNormal=p&&completed===true&&typeof held==="string"&&held.startsWith(p.site+":")&&
-      !isUpgrade(p.key)&&!isUpgrade(held.slice(held.indexOf(":")+1));
+      ((!isUpgrade(p.key)&&!isUpgrade(held.slice(held.indexOf(":")+1)))||
+      (isArchery(p.key)&&isArchery(held.slice(held.indexOf(":")+1))));
     if(p&&(held===p.site+":"+p.key||sameLegacyNormal)&&latched===true&&(completed===true||legacyCompleted)&&!this.orderAt(p.site,p.key)){
       this.heldPad=p.site+":"+p.key;this.heldPadX=p.x;this.heldPadY=p.y;this.heldPadRadius=p.radius;
       this.padLatched=true;this.padCompleted=true;this.padClock=0;
@@ -183,7 +184,7 @@ export class Shift extends CoreShift {
   protected price(key: string): MoneyCost | undefined {
     if (key === "axe" || key === "pick") {
       const lv = this.toolLevels[key === "axe" ? "wood" : "coal"];
-      if (lv < 3) return bill(toolPrice[lv]);
+      if (lv < toolPrice.length) return bill(toolPrice[lv]);
     }
     if (key === "pack") return bill(B.packPrice);
     if (key === "bottomless") return bill(B.bottomlessPrice);
@@ -302,13 +303,13 @@ export class Shift extends CoreShift {
       ? super.visible()
       : sites.filter(
           (s) =>
-            s.id !== "defense" && !fortById(s.id) &&
+            s.id !== "defense" && s.id!=="archerTower" && !fortById(s.id) &&
             (s.id !== "train" || this.served >= B.unlockTrainGuests),
         );
   }
   override actions(id?: Place) {
     let a: { key: string; label: string }[] = [];
-    if (id === "wood" && this.toolLevels.wood < 3)
+    if (id === "wood" && this.toolLevels.wood < toolPrice.length)
       a.push({
         key: "axe",
         label:
@@ -318,7 +319,7 @@ export class Shift extends CoreShift {
           toolPrice[this.toolLevels.wood] +
           " жет.",
       });
-    if (id === "coal" && this.toolLevels.coal < 3)
+    if (id === "coal" && this.toolLevels.coal < toolPrice.length)
       a.push({
         key: "pick",
         label:
@@ -418,7 +419,7 @@ export class Shift extends CoreShift {
     if (key === "sword") { this.sword++; this.say("Меч · " + this.sword); return; }
     if (key === "axe" || key === "pick") {
       const k: ToolGroup = key === "axe" ? "wood" : "coal";
-      this.toolLevels[k] = Math.min(3, this.toolLevels[k] + 1);
+      this.toolLevels[k] = Math.min(toolPrice.length, this.toolLevels[k] + 1);
       this.say(
         (k === "wood" ? "Топоры" : "Кирки") +
           ": " +

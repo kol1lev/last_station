@@ -1,41 +1,31 @@
 import assert from "node:assert/strict";
 import {AlphaShift} from "../src/game/alpha.ts";
-import {Battle} from "../src/game/battle.ts";
-import {FORT_SITES,CENTRAL_FORT_IDS,centralFort} from "../src/game/perimeter.ts";
-import {POINTS} from "../src/game/layout.ts";
-import {restore,serialize} from "../src/game/save.ts";
-const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y}),tick=(m,t)=>{for(let i=0;i<Math.round(t/.05);i++)m.tick(.05,0,0)};
-function fresh(){const m=Object.assign(new AlphaShift(),{phase:3,served:14,fixed:true,fuelled:true,heat:100,coins:1000,queue:0,passengers:[],stock:{wood:100,scrap:100,coal:100},bag:{wood:0,scrap:0,coal:0},stoveBuild:{wood:2,scrap:1},battle:new Battle()});m.battle.rest=1000;return m;}
-const m=fresh();
-assert.deepEqual(CENTRAL_FORT_IDS,["fort-4","fort-7","fort-14","fort-17"]);
-for(const f of FORT_SITES){
- let list=m.actions(f.id);
- assert(list.some(a=>a.key===f.kind),"base wall or gate missing "+f.id);
- assert.equal(list.some(a=>a.key==="tower"),centralFort(f.id));
- assert.equal(list.some(a=>a.key==="guard"),centralFort(f.id));
- if(centralFort(f.id)){
-   assert.equal(f.kind,"wall");const peers=FORT_SITES.filter(p=>p.side===f.side&&p.kind==="wall");
-   const center=f.axis==="x"?1275:697.5;
-   assert.equal(Math.abs((f.axis==="x"?f.x:f.y)-center),Math.min(...peers.map(p=>Math.abs((p.axis==="x"?p.x:p.y)-center))));
- }else{
-   m.battle.build(f.kind,f.id);at(m,f);
-   const before=m.coins;m.purchase("tower");m.purchase("guard");tick(m,.7);
-   assert.equal(m.coins,before);assert(!m.orderAt(f.id,"tower")&&!m.orderAt(f.id,"guard"));
- }
+import {Battle,ARCHER_CAP,ARCHER_RANGE,blueprints} from "../src/game/battle.ts";
+import {FORT_SITES,PREVIOUS_FORT_SITES,FORT_GROUPS,FORT_REVISION,fortById,fortContact,nearestFort,WALL_HP} from "../src/game/perimeter.ts";
+import {serialize,restore} from "../src/game/save.ts";
+import {ARCHER_TOWER} from "../src/game/layout.ts";
+const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y});
+const tick=(m,t)=>{for(let i=0;i<Math.round(t/.05);i++)m.tick(.05,0,0)};
+const fresh=(phase=3)=>{const m=Object.assign(new AlphaShift(),{phase,fixed:true,fuelled:true,heat:100,coins:1000,served:14,queue:0,passengers:[],stock:{wood:100,scrap:100,coal:100},stoveBuild:{wood:2,scrap:1}});if(phase===3){m.battle=new Battle();m.battle.rest=1000;}return m;};
+assert.equal(FORT_SITES.length,12);
+for(const side of ["north","east","south","west"]){
+ const local=FORT_SITES.filter(s=>s.side===side);assert.equal(local.filter(s=>s.kind==="wall").length,2);assert.equal(local.filter(s=>s.kind==="gate").length,1);
+ for(let i=1;i<local.length;i++){const a=local[i-1],b=local[i],p=a.axis==="x"?"x":"y";assert.equal(a[p]+a.span/2,b[p]-b.span/2);}
 }
-assert.equal(m.battle.walls+m.battle.gates,16);
-const previous=fresh(),outer=FORT_SITES.find(f=>f.id==="fort-0");
-previous.battle.build(outer.kind,outer.id);previous.battle.build("tower",outer.id);previous.battle.build("guard",outer.id);previous.battle.getFort(outer.id).hp=47;
-let old=restore(serialize(previous));assert.deepEqual(old.battle.getFort(outer.id),previous.battle.getFort(outer.id));
-assert(old.actions(outer.id).some(a=>a.key==="patch"));
-const pending=JSON.parse(serialize(fresh()));pending.state.construction=[{site:"fort-3",key:"tower",label:"Тепловая башня",total:17,progress:1,remaining:{wood:1,scrap:3,coins:12},playerApproved:true}];
-let q=restore(JSON.stringify(pending));assert(q.orderAt("fort-3","tower")?.progress===1);assert(q.actions("fort-3").some(a=>a.key==="tower"));assert(!q.actions("fort-3").some(a=>a.key==="guard"));
-const location=FORT_SITES.find(f=>f.id==="fort-3");at(q,location);q.purchase("tower");tick(q,3);
-assert(q.battle.getFort("fort-3").tower);assert.equal(q.coins,988);assert.equal(q.stock.wood,99);assert.equal(q.stock.scrap,97);
-assert(!q.actions("fort-3").some(a=>a.key==="tower"||a.key==="guard"));
-const zero=structuredClone(pending);zero.state.construction[0].progress=0;zero.state.construction[0].remaining.wood=2;
-assert(!restore(JSON.stringify(zero)).orderAt("fort-3","tower"));
-let axe=fresh().pads.find(p=>p.key==="axe"),sword=fresh().pads.find(p=>p.key==="sword");
-assert.deepEqual([axe.x,axe.y],[POINTS.wood.x,POINTS.wood.y-177]);
-assert(Math.hypot(axe.x-sword.x,axe.y-sword.y)>200);assert(Math.hypot(axe.x-POINTS.workshop.x,axe.y-POINTS.workshop.y)>200);
-console.log("PASS four central wall slots, all 20 ordinary defenses, off-center grandfathered towers/guards and paid order, no new off-center order, axe near woodland");
+for(const s of FORT_SITES){const m=fresh();assert.deepEqual(m.actions(s.id).map(a=>a.key),[s.kind]);m.battle.build(s.kind,s.id);assert.equal(m.battle.getFort(s.id).maxHp,s.kind==="wall"?190:75);assert(!m.actions(s.id).some(a=>["tower","guard"].includes(a.key)));m.battle.build("tower",s.id);assert(!m.battle.getFort(s.id).tower);}
+for(const phase of [1,2]){const m=fresh(phase);assert(!m.visible().some(s=>s.id==="archerTower"));assert(!m.pads.some(p=>p.site==="archerTower"));}
+let m=fresh(),p=m.pads.find(p=>p.key==="archerTower");at(m,p);m.purchase("archerTower");tick(m,.55);assert.equal(m.coins,1000);assert(!m.orderAt("archerTower","archerTower"));
+tick(m,3);assert(m.battle.archerTower);assert.equal(m.stock.wood,96);assert.equal(m.stock.scrap,96);assert.equal(m.coins,988);assert.equal(m.battle.archers.length,0);tick(m,2);assert.equal(m.battle.archers.length,0);
+m=restore(serialize(m));tick(m,2);assert.equal(m.battle.archers.length,0);assert.equal(m.coins,988);
+for(let i=0;i<ARCHER_CAP;i++){at(m,ARCHER_TOWER);tick(m,.1);at(m,p);tick(m,2);assert.equal(m.battle.archers.length,i+1);}
+assert.equal(m.coins,952);assert(!m.actions("archerTower").some(a=>a.key==="archer"));
+at(m,{x:2100,y:1400});tick(m,5);const pos=m.battle.archers.map(a=>[a.x,a.y]);assert.equal(new Set(pos.map(v=>v.join(","))).size,3);
+assert.deepEqual(restore(serialize(m)).battle.archers,m.battle.archers);
+const archer=m.battle.archers[0],far={id:4,x:2250,y:1450,hp:60,maxHp:60,speed:0,passed:true},near={id:5,x:archer.x+100,y:archer.y,hp:60,maxHp:60,speed:0,passed:true};m.battle.monsters=[far,near];tick(m,2);assert.equal(far.hp,60);assert(near.hp<60);
+const old=JSON.parse(serialize(fresh()));delete old.state.battle.fortLayoutVersion;
+old.state.battle.forts={};for(const s of PREVIOUS_FORT_SITES){const hp=s.kind==="wall"?95:75;old.state.battle.forts[s.id]={wall:s.kind==="wall",gate:s.kind==="gate",tower:s.id==="fort-2",guard:s.id==="fort-2",hp:s.id==="fort-2"?80:hp,maxHp:hp+(s.id==="fort-2"?65:0)};}
+old.state.toolLevels={wood:3,coal:2};old.state.construction=[{site:"coal",key:"pick",label:"Кирки",progress:21,total:54,remaining:{coins:33,wood:0,scrap:0}},{site:"fort-7",key:"tower",label:"Башня",progress:3,total:17,remaining:{wood:0,scrap:2,coins:12}}];
+let q=restore(JSON.stringify(old));assert(q);assert.equal(q.battle.walls,8);assert.equal(q.battle.gates,4);assert.equal(q.battle.maxHP,608);assert.equal(q.battle.getFort("fort-0").maxHp,WALL_HP);assert(q.battle.getFort("fort-0").hp<=WALL_HP);
+assert.equal(q.coins,1000+24+54+21);assert.equal(q.stock.wood,104);assert.equal(q.stock.scrap,104);assert.equal(q.toolLevels.wood,2);assert.equal(q.toolLevels.coal,2);assert(!q.construction.length);
+const r=restore(serialize(q));assert.equal(r.coins,q.coins);assert.deepEqual(r.stock,q.stock);assert.deepEqual(r.battle.forts,q.battle.forts);
+console.log("PASS twelve continuous wall/gate plots, no upgrades, tower/3 hires/physical local arrows, full legacy ring and exact one-time refunds");

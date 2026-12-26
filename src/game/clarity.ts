@@ -1,4 +1,4 @@
-import { centralFort,fortById } from "./perimeter.ts";
+import { fortById } from "./perimeter.ts";
 import { B } from "./balance.ts";
 import {structureId} from "./structures.ts";
 import { sites, type Place } from "./core.ts";
@@ -109,9 +109,10 @@ const defaultInfo: Partial<Record<Place, Info>> = {
   defense: {
     title: "Приёмный перрон",
     body: "Перрон ремонтируется механиком из материалов склада.",
-    effect: "Стены, башни и дозорные покупаются на площадках периметра.",
+    effect: "Стены и ворота строятся на площадках периметра.",
     recipeTitle: "Ремонт",
   },
+  archerTower:{title:"Башня лучников",body:"Построй башню, затем найми до трёх лучников на её площадке.",effect:"Лучники физически выходят на посты и стреляют по находящимся поблизости тварям.",recipeTitle:"Стройка и найм"},
   train: {
     title: "Депо",
     body: "Восстанови 5 частей поезда.",
@@ -142,10 +143,10 @@ const actionEffect: Record<string, string> = {
   cook: "Повар автоматически обслуживает очередь при тепле.",
   cookCart: "Возит до трёх порций на тележке и принимает до трёх пассажиров за подход. На каждого требуется обычный запас тепла. Остаток еды не пропадает.",
   mechanic: "Ремонтирует бастионы, постройки и перрон, затем вносит доски и металл в поезд. Монеты за поезд вносишь ты.",
-  wall: "Частокол повышает предел защиты на 28 и уменьшает урон от тварей.",
+  wall: "Длинная стена повышает предел защиты на 56 и уменьшает урон от тварей.",
   gate: "Ворота повышают предел защиты на 15 и замедляют тварей.",
-  tower: "Тепловая башня сама атакует ближайших тварей.",
-  guard: "Дозорный помогает отбивать атаки у вокзала.",
+  archerTower:"Открывает найм трёх самостоятельных лучников.",
+  archer:"Лучник идёт на свой пост и стреляет в ближайших ледяных тварей.",
   patch: "Ремонтирует перрон или локальный бастион.",
   rebuild: "Ремонт возвращает до 45 прочности отдельной постройки. Нужны две доски и металл.",
   cart: "Дрезина регулярно привозит 3 доски и 3 металла.",
@@ -162,7 +163,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
   let info:Info = fort ? {
     title:"Бастион · "+fort.name,
     body:"Купи укрепления на этой площадке. Твари атакуют именно свой участок ограды.",
-    effect:centralFort(fort.id)?"Центральная стена: здесь можно добавить башню и дозорного.":"На этом участке строится ограда; башни и дозорные доступны на центральных четырёх стенах.",
+    effect:"Обычная ограда без улучшений. Повреждения восстанавливает механик.",
     recipeTitle:"Стройка",
   } : { ...defaultInfo[id]! };
   if(fort && m.battle){const f=m.battle.getFort(fort.id); if(f.maxHp)info.body="Прочность участка: "+Math.ceil(f.hp)+"/"+f.maxHp+". "+info.body;}
@@ -176,7 +177,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
     info.body =
       id === "train"
         ? "Сначала прими 14 пассажиров и найми 2 рабочих."
-        : id === "defense" || id === "siding" || id === "yardCart"
+        : id === "defense" || id === "siding" || id === "yardCart" || id==="archerTower"
           ? "Откроется после подготовки линии в депо."
           : "Откроется после приёма 5 пассажиров.";
     info.recipeTitle = "Открытие";
@@ -279,7 +280,7 @@ export function hitInfo(
   const p = m.pads.find((q) => Math.hypot(q.x - x, q.y - y) < q.radius + 8);
   if (p) return p.site;
   const site = sites
-    .filter(s=>!fortById(s.id)||m.phase===3)
+    .filter(s=>(!fortById(s.id)&&s.id!=="archerTower")||m.phase===3)
     .filter((s) => Math.abs(s.x - x) < 85 && y >= s.y - 155 && y <= s.y + 38)
     .sort(
       (a, b) =>
@@ -331,6 +332,7 @@ export function nextStep(m: AlphaShift): { target: Place; text: string } {
   return {
     target,
     text:
+      target==="archerTower"?"Башня · "+(m.battle?.archerTower?"найми лучников":"построй вышку"):
       target === "workshop"
         ? "Мастерская · найми механика"
         : target === "train"

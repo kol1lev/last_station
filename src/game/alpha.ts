@@ -1,4 +1,4 @@
-import { FORT_SITES, fortById, centralFort } from "./perimeter.ts";
+import { FORT_SITES, fortById } from "./perimeter.ts";
 import { mechanicWorkPoint } from "./mechanic.ts";
 import {STRUCTURE_IDS,structureId,structurePoint} from "./structures.ts";
 import { walkWorker, type Worker, type MechanicTask } from "./crew.ts";
@@ -8,6 +8,7 @@ import { B } from "./balance.ts";
 import { Shift } from "./model.ts";
 import { sites, type Place, type Source } from "./core.ts";
 import {
+  ARCHER_CAP,
   Battle,
   WAVES,
   blueprints,
@@ -38,7 +39,7 @@ export class AlphaShift extends Shift {
     this.stock.scrap += 5;
     this.coins += 12;
     this.say(
-      "Глава III · В депо есть аварийный запас. Построй башни на границе двора!",
+      "Глава III · В депо есть аварийный запас. Построй башню лучников слева от перрона!",
     );
   }
   override visible() {
@@ -58,7 +59,8 @@ export class AlphaShift extends Shift {
       return "Посадка идёт! Защити пассажиров от последней волны.";
     if (b.embarkable)
       return "Путь свободен: отправь эвакуационный поезд из депо.";
-    if (!b.towers) return "Метель близко! Построй тепловую башню на одной из четырёх центральных стен.";
+    if (!b.archerTower) return "Метель близко! Построй башню лучников слева от перрона.";
+    if(!b.archers.length)return "Найми лучников у готовой башни.";
     if (b.integrity < 45) return this.crew.some(w=>w.job==="mechanic")?"Перрон повреждён. Механик чинит его из запасов склада.":"Перрон повреждён. Найми механика в мастерской.";
     if (b.repair < trainParts.length)
       return "Восстанови «" + trainParts[b.repair] + "» в депо.";
@@ -73,7 +75,7 @@ export class AlphaShift extends Shift {
   }
   override get ending(): string {
     if (this.battle?.failed)
-      return "Ледяные твари разрушили приёмный перрон. Строй тепловые башни и ворота заранее, ремонтируй ограду между атаками.";
+      return "Ледяные твари разрушили приёмный перрон. Нанимай лучников и строй стены с воротами заранее, ремонтируй ограду между атаками.";
     if (this.done)
       return (
         "Поезд увёз пассажиров за линию метели. За смену согрето: " +
@@ -99,7 +101,9 @@ export class AlphaShift extends Shift {
     if (!b) return super.price(key);
     if (key === "repair" && b.repair < trainParts.length)
       return partCost(b.repair);
-    if (blueprints[key]) return blueprints[key];
+    if(key==="archerTower"&&!b.archerTower)return blueprints[key];
+    if(key==="archer"&&b.archerTower&&b.archers.length<ARCHER_CAP)return blueprints[key];
+    if(key!=="archerTower"&&key!=="archer"&&blueprints[key]) return blueprints[key];
     return super.price(key);
   }
   get inspection(): Place | undefined {
@@ -131,15 +135,15 @@ export class AlphaShift extends Shift {
     const fort = fortById(id);
     if(fort){
       const local=b.getFort(fort.id);
-      for(const key of [fort.kind,"tower","guard","patch"] as const){
-        // No new advanced purchase on non-central sections. A genuinely paid
-        // legacy order may finish, and old completed defenses stay active.
-        if((key==="tower"||key==="guard")&&!centralFort(fort.id)&&!(this.orderAt(fort.id,key)?.progress??0))continue;
+      for(const key of [fort.kind,"patch"] as const){
         const enabled=key==="patch" ? b.localRepairable(fort.id) || !!this.orderAt(fort.id,key) : !local[key];
         if(!enabled)continue;
-        const p=blueprints[key];
-        a.push({key,label:p.name+" · "+abbreviated(p)});
+        const p=blueprints[key];a.push({key,label:p.name+" · "+abbreviated(p)});
       }
+    }
+    if(id==="archerTower"){
+      const key=!b.archerTower?"archerTower":b.archers.length<ARCHER_CAP?"archer":undefined;
+      if(key){const p=blueprints[key];a.push({key,label:p.name+(key==="archer"?" "+(b.archers.length+1)+"/"+ARCHER_CAP:"")+" · "+abbreviated(p)});}
     }
     // The station's structural repair is mechanic-only. The legacy defense
     // key survives solely as an automatic repair ledger, not as a shop.
@@ -209,6 +213,12 @@ export class AlphaShift extends Shift {
     return super.performPurchase(key,site);
   }
   override recipeAt(id:Place){
+    if(id==="archerTower"&&this.battle){
+      const b=this.battle,key=b.archerTower?"archer":"archerTower",cost=this.price(key),c=this.orderAt(id,key);
+      if(!cost)return [];
+      return (["wood","scrap","coins"] as const).filter(k=>cost[k]>0).map(k=>({icon:k==="coins"?"coin":k,current:cost[k]-(c?.remaining[k]??cost[k]),needed:cost[k]}));
+    }
+
     if(this.battle&&structureId(id)&&(this.battle.structureRepairable(id)||this.orderAt(id,"rebuild"))){
       const cost=blueprints.rebuild,c=this.orderAt(id,"rebuild");
       return (["wood","scrap"] as const).map(k=>({icon:k,current:cost[k]-(c?.remaining[k]??cost[k]),needed:cost[k]}));

@@ -18,6 +18,7 @@ export const v3Points = {
 } as const;
 const expanded=(x:number,y:number)=>({x:x+EXPANSION.x,y:y+EXPANSION.y});
 export const v4Points = Object.fromEntries(Object.entries(v3Points).map(([k,p])=>[k,expanded(p.x,p.y)])) as Record<keyof typeof v3Points,{x:number;y:number}>;
+export const ARCHER_TOWER={x:1135,y:609} as const;
 export const MINE = {x:1850,y:640,portalY:565} as const;
 export const POINTS = {...v4Points,wood:{x:1260,y:1095},coal:{x:860,y:815},scrap:{x:MINE.x,y:MINE.y}};
 /** Physical pedestrian route from the receiving apron up the east flank

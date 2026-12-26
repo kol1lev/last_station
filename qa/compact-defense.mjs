@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { AlphaShift } from '../src/game/alpha.ts';
 import { Battle,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS } from '../src/game/battle.ts';
 import { hire } from '../src/game/crew.ts';
-import { FORT_SITES, FORT_BOUNDS, oldFortCenter } from '../src/game/perimeter.ts';
+import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_BOUNDS, oldFortCenter } from '../src/game/perimeter.ts';
 import { POINTS } from '../src/game/layout.ts';
 import { serialize, restore } from '../src/game/save.ts';
 import { threatIndicators } from '../src/game/threat-indicators.ts';
@@ -13,20 +13,20 @@ function fresh() {
   m.battle.rest=1000;
   return m;
 }
-assert.equal(FORT_SITES.length,20);
+assert.equal(FORT_SITES.length,12);
 assert.deepEqual(FORT_BOUNDS,{left:1080,right:1470,top:530,bottom:865});
-const f=FORT_SITES.find(p=>p.id==='fort-2'),east=FORT_SITES.find(p=>p.id==='fort-8');
+const f=PREVIOUS_FORT_SITES.find(p=>p.id==='fort-3'),east=FORT_SITES.find(p=>p.id==='fort-8');
 for(const a of fresh().pads.filter(p=>p.site.startsWith('fort-')))for(const b of fresh().pads.filter(p=>p.site.startsWith('fort-')))if(a.site!==b.site)assert(Math.hypot(a.x-b.x,a.y-b.y)>=a.radius+b.radius,'overlapping compact pads');
 for(const revision of [3,4,5]){
  const m=fresh(),old=oldFortCenter(f.id,revision),oe=oldFortCenter(east.id,revision);
- m.battle.build(f.kind,f.id);m.battle.build('tower',f.id);
+ m.battle.build(f.kind,f.id);
  m.battle.getFort(f.id).hp=47;
  m.crew.push({...hire('mechanic'),x:old.x,y:old.y+44,mechanicTask:{site:f.id,key:'patch',part:-1,clock:.31,working:true}});
  m.construction=[{site:f.id,key:'patch',label:'Ремонт',remaining:{coins:0,wood:1,scrap:1},total:3,progress:1}];
  m.x=old.x+20;m.y=old.y+35;
  m.battle.monsters=[{id:100,x:old.x,y:old.y-30,hp:40,maxHp:50,speed:30,fort:f.id,passed:false},
  {id:102,x:oe.x+75,y:oe.y,hp:35,maxHp:50,speed:30,fort:east.id,passed:false}];
- const raw=JSON.parse(serialize(m));raw.state.layoutVersion=revision;
+ const raw=JSON.parse(serialize(m));raw.state.layoutVersion=revision;delete raw.state.battle.fortLayoutVersion;
  // Prior layout's plot positions are the only synthetic values; all actual
  // persisted fields come from a real model instance.
  const restored=restore(JSON.stringify(raw));assert(restored);

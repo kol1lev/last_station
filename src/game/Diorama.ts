@@ -5,11 +5,11 @@ import { targetFor } from "./guidance";
 import type { Resource } from "./physical";
 import type { Job,Worker } from "./crew";
 import { B } from "./balance";
-import { FORT_SITES, fortById, guardPosition, nearestFort, type FortId } from "./perimeter.ts";
+import { FORT_SITES, fortById, nearestFort, type FortId } from "./perimeter.ts";
 import type {Battle} from "./battle.ts";
 import {PLATFORM_ATTACK_POINT,structureId,structurePoint,type StructureId} from "./structures.ts";
 import { RESOURCE_FACES } from "./resource-figures.ts";
-import { isUpgrade, UPGRADE_PADS } from "./upgrades.ts";
+import { isUpgrade, isArchery, UPGRADE_PADS } from "./upgrades.ts";
 import { WORLD, POINTS, SPAWN, EXPANSION, MINE } from "./layout";
 
 const ART = {
@@ -23,6 +23,11 @@ const ART = {
   "shale-chips": [42, 21, 0x718999],
   yard: [WORLD.width, WORLD.height, 0xdce9e1],
   "water-tower": [90, 132, 0xbd7753],
+  archerTower:[90,132,0x8f7956],"archer-tower-base":[90,132,0x9b8772],
+  archer:[52,66,0x6a8f73],"archer-east":[52,66,0x6a8f73],"archer-north":[52,66,0x6a8f73],
+  bow:[48,48,0xbda16b],
+  "wall-flat-140":[152,44,0x9e7650],"wall-flat-170":[182,44,0x9e7650],"gate-flat-80":[92,44,0x9e7650],
+  "wall-side-210":[52,250,0x9e7650],"wall-side-49":[52,89,0x9e7650],"gate-side-76":[52,116,0x9e7650],
   "platform-bench": [76, 47, 0x926f51],
   baggage: [62, 51, 0xc69251],
   worksite: [145, 87, 0x90a9ae],
@@ -161,7 +166,8 @@ export class Diorama {
   private readonly coaches: Phaser.GameObjects.Image[] = [];
   private boardingSince = -1;
   private readonly directionPos=new WeakMap<Phaser.GameObjects.Image,Point>();
-  private readonly fortViews=new Map<FortId,{fence:Phaser.GameObjects.Graphics; tiles:Phaser.GameObjects.Image[]; tower:Phaser.GameObjects.Image; guard:Phaser.GameObjects.Image}>();
+  private readonly fortViews=new Map<FortId,{fence:Phaser.GameObjects.Graphics; tiles:Phaser.GameObjects.Image[]}>();
+  private readonly archerViews:Phaser.GameObjects.Image[]=[];
   private readonly swords:Phaser.GameObjects.Image[]=[];
   private readonly enemies = new Map<number, Phaser.GameObjects.Image>();
   private readonly floor: Phaser.GameObjects.Graphics;
@@ -214,7 +220,6 @@ export class Diorama {
       this.ensureTexture(k);
     // These original, depth-sorted props mark activity areas without becoming invisible walls.
     for (const [name, x, y, size] of [
-      ["water-tower", 741, 369, 1.03],
       ["platform-bench", 804, 438, 0.7],
       ["platform-bench", 805, 462, 0.68],
       ["baggage", 1053, 475, 0.74],
@@ -269,18 +274,13 @@ export class Diorama {
       this.places.push({ site, image });
       const fort=fortById(site.id);
       if(fort){
-        const count=Math.ceil(fort.span/100), tiles=fort.kind==="gate"&&count%2===0?count+1:count;
+        const key=(fort.kind+"-"+(fort.axis==="x"?"flat":"side")+"-"+fort.span) as ArtKey;
+        const origin=fort.axis==="x"?37/44:(fort.span/2+32)/(fort.span+40);
         this.fortViews.set(fort.id,{
-        fence:scene.add.graphics().setDepth(fort.y-1),
-        tiles:Array.from({length:tiles},(_,i)=>{
-          const key:ArtKey=(fort.kind==="gate"&&i===Math.floor(tiles/2)?"gate":"wall")+(fort.axis==="x"?"-flat":"-side") as ArtKey;
-          const scale=fort.span/(100*tiles), off=(i-(tiles-1)/2)*fort.span/tiles;
-          const x=fort.x+(fort.axis==="x"?off:0),y=fort.y+(fort.axis==="y"?off:0);
-          return this.image(key,x,y,scale).setOrigin(.5,fort.axis==="x"?37/44:82/140).setDepth(y-2).setVisible(false);
-        }),
-        tower:this.image("tower-local",fort.x,fort.y,Math.min(.83,.48+fort.span*.0035)).setVisible(false),
-        guard:this.image("guard",fort.x,fort.y,.86).setVisible(false),
-      });}
+          fence:scene.add.graphics().setDepth(fort.y-1),
+          tiles:[this.image(key,fort.x,fort.y,1).setOrigin(.5,origin).setDepth(fort.y-2).setVisible(false)],
+        });
+      }
     }
 
     for (let i = 0; i < 25; i++) {
@@ -295,6 +295,7 @@ export class Diorama {
       this.cartMeals.push(scene.add.graphics().setVisible(false));
     }
 
+    for(let i=0;i<3;i++)this.archerViews.push(this.image("archer",0,0,.87).setVisible(false));
     this.keeper = this.image("keeper", 0, 0, 0.94);
     this.handCargo = scene.add.graphics();
     for(let i=0;i<3;i++)this.swords.push(this.image("sword",0,0,.67).setOrigin(.5).setDepth(1821).setVisible(false));
@@ -396,7 +397,7 @@ export class Diorama {
       .setDisplaySize(width * scale, height * scale);
     // Phaser 4.2.1 may corrupt overlapping transparent character quads in a
     // shared WebGL batch. Isolate the few moving characters; keep scenery batched.
-    if(this.scene.sys.game.renderer.type===Phaser.WEBGL&&(["guest","helper","beast","guard","mechanic"] as ArtKey[]).includes(name)){
+    if(this.scene.sys.game.renderer.type===Phaser.WEBGL&&(["guest","helper","beast","archer","mechanic"] as ArtKey[]).includes(name)){
       const step=image.renderWebGLStep;
       image.renderWebGLStep=function(...args:Parameters<typeof step>){
         const nodes=args[0].renderNodes;
@@ -482,7 +483,7 @@ export class Diorama {
       const structural=shown&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
       const ruined=!!structural&&structural.hp<=0;
       const normal=site.id as ArtKey;
-      const desired:ArtKey=ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):normal;
+      const desired:ArtKey=site.id==="archerTower"?(m.battle?.archerTower?"archerTower":"archer-tower-base"):ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):normal;
       if (shown && site.id !== "stove" && site.id!=="scrap" && image.texture.key !== tex(desired)) {
         image
           .setTexture(tex(desired))
@@ -509,6 +510,9 @@ export class Diorama {
           );
       }
       if(shown)this.fadeBehindKeeper(image,m.x,m.y);
+      if(site.id==="archerTower"&&shown&&m.battle?.archerTower){
+        this.figure("archer.count",site.x,site.y-117,m.battle.archers.length+"/3","#315c4d",12);
+      }
       const x = site.x,
         y = site.y;
       if (site.id === "stove") {
@@ -563,7 +567,7 @@ export class Diorama {
       const workPad =
         !!order ||
         isStove ||
-        (!source(site.id) && m.phase > 1 && site.id !== "hall");
+        (!source(site.id) && m.phase > 1 && site.id !== "hall"&&site.id!=="archerTower");
       if (workPad || selected || isObjective) {
         this.pad(
           x,
@@ -971,7 +975,7 @@ export class Diorama {
       : m.stoveBuild.wood + m.stoveBuild.scrap > 0
         ? 122
         : 108;
-    let anchorY = fortById(site.id) ? site.y - 56 : locked
+    let anchorY = site.id==="archerTower"?site.y-136:fortById(site.id) ? site.y - 56 : locked
       ? view.image.y - view.image.displayHeight*.63 - 8
       : site.id === "stove"
         ? site.y - stoveHeight
@@ -1379,9 +1383,9 @@ export class Diorama {
         if(!im){im=this.image(asset,x,y,.55).setOrigin(.5).setDepth(1642);this.padIcons.set(identity,im);}
         im.setVisible(true).setPosition(x-5,y-28).setDisplaySize(26,26);
         // Two upward chevrons always mean an improvement, not a building or service.
-        g.fillStyle(0x28775a).fillRoundedRect(x+8,y-37,15,20,4);
+        if(!isArchery(p.key)){g.fillStyle(0x28775a).fillRoundedRect(x+8,y-37,15,20,4);
         for(let j=0;j<2;j++)g.lineStyle(2,0xf5f6df).beginPath()
-          .moveTo(x+11,y-30+j*7).lineTo(x+15,y-34+j*7).lineTo(x+19,y-30+j*7).strokePath();
+          .moveTo(x+11,y-30+j*7).lineTo(x+15,y-34+j*7).lineTo(x+19,y-30+j*7).strokePath();}else im.setPosition(x,y-28);
       } else
         g.fillStyle(0x1c745d, 0.92)
           .fillCircle(x, y, 8)
@@ -1468,7 +1472,7 @@ export class Diorama {
       }
     }
   }
-  private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"mechanic"|"guard"|"beast",x:number,y:number){
+  private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"mechanic"|"archer"|"beast",x:number,y:number){
     const old=this.directionPos.get(im);this.directionPos.set(im,{x,y});
     if(!old)return 0;
     const dx=x-old.x,dy=y-old.y,d=Math.hypot(dx,dy);
@@ -1692,7 +1696,6 @@ export class Diorama {
     const enemyIds = new Set<number>();
     for(const site of FORT_SITES){
       const view=this.fortViews.get(site.id)!,g=view.fence;g.clear();
-      view.guard.setVisible(false);view.tower.setVisible(false);
       for(const im of view.tiles)im.setVisible(false);
       if(!battle||!this.inView(site.x,site.y,site.span*.5+155))continue;
       const f=battle.getFort(site.id),ratio=f.maxHp?clamp(f.hp/f.maxHp):0;
@@ -1714,22 +1717,33 @@ export class Diorama {
       if(built)for(let i=0;i<view.tiles.length;i++)view.tiles[i]
         .setVisible(ratio>0 && (i===Math.floor(view.tiles.length/2) || ratio>.2+(i/view.tiles.length)*.6))
         .setAlpha(.62+.38*ratio);
-      if(f.tower){
-        const inward=site.side==="north"||site.side==="west"?38:-38;
-        const x=site.x+(site.axis==="y"?inward:0),y=site.y+(site.axis==="x"?inward:0);
-        view.tower.setVisible(true).setPosition(x,y).setDepth(y).setAlpha(ratio<=0?.35:.55+.45*ratio);
-        if(ratio>0)this.floor.fillStyle(0xf4d387,.09).fillEllipse(x,y,73,32);
-      }
-      if(f.guard){
-        const p=guardPosition(site,battle.aliveTime), moving=this.direct(view.guard,"guard",p.x,p.y)>.035;
-        view.guard.setVisible(true).setPosition(p.x,p.y-(moving?Math.abs(Math.sin(t*11))*2:0)).setDepth(p.y+1).setAngle(moving?Math.sin(t*11)*2:0);
-      }
       if(f.maxHp && ratio<.999){
         g.fillStyle(0x354f58).fillRoundedRect(site.x-21,site.y-42,42,6,2)
           .fillStyle(ratio>.3?0xd5aa58:0xc85c49).fillRoundedRect(site.x-20,site.y-41,40*ratio,4,2);
       }
     }
+    for(const im of this.archerViews)im.setVisible(false);
     if (battle) {
+      for(let i=0;i<this.archerViews.length;i++){
+        const im=this.archerViews[i],a=battle.archers[i];
+        im.setVisible(!!a&&this.inView(a.x,a.y,80));if(!a||!im.visible)continue;
+        const moving=this.direct(im,"archer",a.x,a.y)>.035;
+        if(a.aimX!==undefined&&a.aimY!==undefined){
+          const dx=a.aimX-a.x,dy=a.aimY-a.y;
+          const key:ArtKey=Math.abs(dx)>Math.abs(dy)*.93?"archer-east":dy<0?"archer-north":"archer";
+          if(im.texture.key!==tex(key)){const w=im.displayWidth,h=im.displayHeight;im.setTexture(tex(key)).setDisplaySize(w,h);}
+          im.setFlipX(dx<0&&key==="archer-east");
+        }
+        im.setPosition(a.x,a.y-(moving?Math.abs(Math.sin(t*11+i))*2:0)).setDepth(a.y+4).setAngle(moving?Math.sin(t*10+i)*2:0);
+      }
+      for(const a of battle.arrows){
+        const q=clamp((battle.aliveTime-a.time)/.23),x=a.x+(a.toX-a.x)*q,y=a.y+(a.toY-a.y)*q-16*Math.sin(q*Math.PI);
+        const dx=a.toX-a.x,dy=a.toY-a.y,d=Math.max(1,Math.hypot(dx,dy));
+        if(q<1&&this.inView(x,y,60)){
+          this.chips.lineStyle(2.3,0x795335,1).lineBetween(x-dx/d*12,y-dy/d*12,x,y)
+            .lineStyle(2.8,0xffdc91,1).lineBetween(x-dx/d*4,y-dy/d*4,x,y);
+        }
+      }
       // An actual breach is shown at the station entrance, not at the player.
       // Use a warm red pulse only while the station is genuinely being damaged.
       if(this.inView(PLATFORM_ATTACK_POINT.x,PLATFORM_ATTACK_POINT.y,150)&&battle.integrity<battle.maxHP-.01){

@@ -1,5 +1,5 @@
 import { FORT_SITES, type FortId } from "./perimeter.ts";
-import { WORLD, SPAWN, POINTS, PASSENGER_EXIT, PASSENGER_ARRIVAL } from "./layout.ts";
+import { WORLD, SPAWN, POINTS, ARCHER_TOWER, PASSENGER_EXIT, PASSENGER_ARRIVAL } from "./layout.ts";
 import {
   createNodes,
   harvestRadius,
@@ -29,6 +29,7 @@ export type Place =
   | "defense"
   | "train"
   | "siding"
+  | "archerTower"
   | "yardCart"
   | FortId;
 export type Site = { id: Place; name: string; x: number; y: number };
@@ -46,6 +47,7 @@ export const sites: Site[] = [
   { id: "train", name: "Депо", ...POINTS.train },
   { id: "siding", name: "Разъезд", ...POINTS.siding },
   { id: "yardCart", name: "Дрезина", ...POINTS.yardCart },
+  {id:"archerTower",name:"Башня лучников",...ARCHER_TOWER},
   ...FORT_SITES,
 ];
 export const source = (id: Place): id is Source =>

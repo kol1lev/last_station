@@ -1,5 +1,6 @@
-import { FORT_SITES, blankFort, guardPosition, fortById, insideFort, nearestFort, type Fort, type FortId, type FortKind } from "./perimeter.ts";
+import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_REVISION, WALL_HP, GATE_HP, blankFort, fortContact, mergedFortId, fortById, insideFort, nearestFort, type Fort, type FortId, type FortKind } from "./perimeter.ts";
 
+import { ARCHER_TOWER } from "./layout.ts";
 import { B } from "./balance.ts";
 import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
@@ -28,10 +29,10 @@ export interface Defence {
   coins: number;
 }
 export const blueprints: Record<string, Defence> = {
-  wall: { name: "Частокол", wood: 3, scrap: 0, coins: 6 },
+  wall: { name: "Длинная стена", wood: 6, scrap: 0, coins: 12 },
   gate: { name: "Ворота", wood: 2, scrap: 1, coins: 8 },
-  tower: { name: "Тепловая башня", wood: 2, scrap: 3, coins: 12 },
-  guard: { name: "Дозорный", wood: 0, scrap: 0, coins: 12 },
+  archerTower: {name:"Башня лучников",wood:4,scrap:4,coins:12},
+  archer: {name:"Лучник",wood:0,scrap:0,coins:12},
   patch: { name: "Ремонт ограды", wood: 2, scrap: 1, coins: 0 },
   rebuild: { name: "Ремонт постройки", wood: 2, scrap: 1, coins: 0 },
   cart: { name: "Грузовая дрезина", wood: 3, scrap: 2, coins: 14 },
@@ -49,7 +50,36 @@ export const partCost = (i: number): Defence => ({
   scrap: 2 + i,
   coins: 7 + 3 * i,
 });
+export const ARCHER_CAP=3, ARCHER_RANGE=230, ARCHER_DAMAGE=12, ARCHER_INTERVAL=.66;
+export type Archer={id:number;x:number;y:number;cooldown:number;aimX?:number;aimY?:number};
+export type ArrowShot={x:number;y:number;toX:number;toY:number;time:number};
+const ARCHER_POSTS=[{x:1142,y:687},{x:1363,y:617},{x:1395,y:793}] as const;
 export class Battle {
+  fortLayoutVersion=FORT_REVISION;
+  archerTower=false;
+  archers:Archer[]=[];
+  arrows:ArrowShot[]=[];
+  private stepArchers(dt:number){
+    for(const a of this.archers){
+      a.cooldown=Math.max(0,a.cooldown-dt);
+      const e=this.monsters.filter(e=>e.hp>0&&Math.hypot(a.x-e.x,a.y-e.y)<=ARCHER_RANGE)
+        .sort((e,f)=>Math.hypot(a.x-e.x,a.y-e.y)-Math.hypot(a.x-f.x,a.y-f.y))[0];
+      if(e){
+        a.aimX=e.x;a.aimY=e.y;
+        if(a.cooldown<=0){
+          a.cooldown=ARCHER_INTERVAL;
+          this.arrows.push({x:a.x,y:a.y-27,toX:e.x,toY:e.y-16,time:this.aliveTime});
+          this.hit(e,ARCHER_DAMAGE,"archer");
+        }
+      }else{
+        delete a.aimX;delete a.aimY;
+        const p=ARCHER_POSTS[a.id-1],dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy),step=Math.min(d,80*dt);
+        if(d>.001){a.x+=dx/d*step;a.y+=dy/d*step;}
+      }
+    }
+    this.arrows=this.arrows.filter(a=>this.aliveTime-a.time<.35);
+  }
+
   boarding = false;
   wave = 0;
   rest: number = B.openingAlarmSec;
@@ -95,10 +125,10 @@ export class Battle {
     return true;
   }
   meleeClock = 0;
-  hits: {id:number;x:number;y:number;time:number;source:"player"|"tower"|"guard"}[] = [];
+  hits: {id:number;x:number;y:number;time:number;source:"player"|"archer"}[] = [];
   getFort(id:FortId) { return this.forts[id] ?? blankFort(); }
   localRepairable(id:FortId) { const f=this.getFort(id);return f.maxHp>0 && f.hp<f.maxHp-.001; }
-  private hit(e:IceBeast, damage:number, source:"player"|"tower"|"guard") {
+  private hit(e:IceBeast, damage:number, source:"player"|"archer") {
     if(e.hp<=0)return;
     e.hp-=damage;
     this.hits.push({id:e.id,x:e.x,y:e.y,time:this.aliveTime,source});
@@ -134,15 +164,16 @@ export class Battle {
     const site=fortById(e.fort);
     if(!e.passed&&site){
       const f=this.getFort(site.id);
-      if(f.hp>0&&(f.wall||f.gate||f.tower)&&Math.hypot(e.x-site.x,e.y-site.y)<=FORT_ATTACK_RADIUS)
-        return {x:site.x,y:site.y,kind:"fort"};
+      const p=fortContact(site,e.x,e.y);
+      if(f.hp>0&&(f.wall||f.gate)&&Math.hypot(e.x-p.x,e.y-p.y)<=FORT_ATTACK_RADIUS)
+        return {...p,kind:"fort"};
       return;
     }
     if(e.structureHandled&&insideFort(e.x,e.y)&&Math.hypot(e.x-PLATFORM_ATTACK_POINT.x,e.y-PLATFORM_ATTACK_POINT.y)<=PLATFORM_ATTACK_RADIUS)
       return {...PLATFORM_ATTACK_POINT,kind:"platform"};
   }
   get maxHP() {
-    return 100 + this.walls * 28 + this.gates * 15;
+    return 100 + this.walls * 56 + this.gates * 15;
   }
   get between() {
     return !this.engaged;
@@ -162,29 +193,24 @@ export class Battle {
     return this.clear && this.repair >= trainParts.length && this.departure < 0;
   }
   build(k: string, id?: FortId) {
-    // Pre-0.6 saves can assign old structures to the first available real plot.
-    if(!id && ["wall","gate","tower","guard"].includes(k)) {
-      id=FORT_SITES.find(s=>(k==="wall"||k==="gate"?s.kind===k:true) && !this.getFort(s.id)[k as FortKind])?.id;
+    if(k==="archerTower"){if(!this.archerTower)this.archerTower=true;return;}
+    if(k==="archer"){
+      if(!this.archerTower||this.archers.length>=ARCHER_CAP)return;
+      const id=this.archers.length+1;
+      this.archers.push({id,x:ARCHER_TOWER.x+20+(id-1)*10,y:ARCHER_TOWER.y+15,cooldown:id*.16});return;
     }
-    if(id && fortById(id)) {
-      const f=this.forts[id] ?? (this.forts[id]=blankFort());
-      if(k==="patch"){ f.hp=Math.min(f.maxHp,f.hp+60); return; }
-      if(!["wall","gate","tower","guard"].includes(k)||f[k as FortKind]) return;
-      if(k==="wall"||k==="gate"){if(fortById(id)!.kind!==k)return;}
-      f[k as FortKind]=true;
-      if(k!=="guard"){const amount=k==="tower"?65:k==="wall"?95:75;f.hp+=amount;f.maxHp+=amount;}
+    if(!id&&(k==="wall"||k==="gate"))id=FORT_SITES.find(s=>s.kind===k&&!this.getFort(s.id)[k])?.id;
+    if(id&&fortById(id)){
+      const f=this.forts[id]??(this.forts[id]=blankFort());
+      if(k==="patch"){f.hp=Math.min(f.maxHp,f.hp+60);return;}
+      if((k!=="wall"&&k!=="gate")||fortById(id)!.kind!==k||f[k])return;
+      f[k]=true;f.hp=f.maxHp=k==="wall"?WALL_HP:GATE_HP;
+      if(k==="wall"){this.walls++;this.integrity=Math.min(this.maxHP,this.integrity+56);}
+      else{this.gates++;this.integrity=Math.min(this.maxHP,this.integrity+15);}
+      return;
     }
-    if (k === "wall") {
-      this.walls++;
-      this.integrity = Math.min(this.maxHP, this.integrity + 28);
-    } else if (k === "gate") {
-      this.gates++;
-      this.integrity = Math.min(this.maxHP, this.integrity + 15);
-    } else if (k === "tower") this.towers++;
-    else if (k === "guard") this.guards++;
-    else if (k === "patch")
-      this.integrity = Math.min(this.maxHP, this.integrity + 40);
-    else if (k === "cart") this.cart = true;
+    if(k==="patch")this.integrity=Math.min(this.maxHP,this.integrity+40);
+    else if(k==="cart")this.cart=true;
   }
   beam() {
     if (this.lampCooldown > 0 || this.monsters.length === 0) return false;
@@ -198,7 +224,7 @@ export class Battle {
     let i = this.nextId++;
     // Shifting approach sectors make every side relevant, without a teleport.
     const order=[2,17,7,13,3,18,8,12,0,19,6,15,5,16,9,10,1,11,4,14];
-    const f=FORT_SITES[order[i % order.length]];
+    const f=PREVIOUS_FORT_SITES[order[i % order.length]];
     const offset=f.side==="north"||f.side==="west"?-80:80;
     // Several routes through the outer service buildings give every part of the
     // station a genuine local risk. Other attackers keep short compact approaches.
@@ -215,7 +241,7 @@ export class Battle {
       hp,
       maxHp: hp,
       speed: 36 + this.wave * 2 + (i % 3) * 2,
-      fort:f.id, passed:false,
+      fort:mergedFortId(f.id), passed:false,
     });
   }
   tick(
@@ -267,22 +293,8 @@ export class Battle {
       }
     }
     const {x:ax,y:ay}=PLATFORM_ATTACK_POINT;
-    // Active towers fire only at enemies within their own radius. Guards
-    // patrol a strip beside their building plot and strike nearby invaders.
-    for(const s of FORT_SITES){
-      const f=this.forts[s.id];if(!f)continue;
-      if(f.tower && f.hp>0) {
-        const e=this.monsters.filter(e=>e.hp>0&&Math.hypot(s.x-e.x,s.y-e.y)<220)
-          .sort((a,b)=>Math.hypot(s.x-a.x,s.y-a.y)-Math.hypot(s.x-b.x,s.y-b.y))[0];
-        if(e){e.hp-=dt*12; if(Math.floor((this.aliveTime-dt)*5)!==Math.floor(this.aliveTime*5))this.hit(e,0,"tower");}
-      }
-      if(f.guard){
-        const p=guardPosition(s,this.aliveTime);
-        const e=this.monsters.filter(e=>e.hp>0&&Math.hypot(p.x-e.x,p.y-e.y)<104)
-          .sort((a,b)=>Math.hypot(p.x-a.x,p.y-a.y)-Math.hypot(p.x-b.x,p.y-b.y))[0];
-        if(e){e.hp-=dt*8; if(Math.floor((this.aliveTime-dt)*4)!==Math.floor(this.aliveTime*4))this.hit(e,0,"guard");}
-      }
-    }
+    // Distinct hired bowmen move physically to their posts and locally fire.
+    this.stepArchers(dt);
     this.monsters=this.monsters.filter(e=>e.hp>0);
     let priority: IceBeast | undefined,
       nearest = Infinity;
@@ -298,8 +310,8 @@ export class Battle {
           if(!m.structureHandled){const target=this.chooseStructure(m,s,false);if(target)m.structureTarget=target;}
         }
         if(this.stepStructure(m,dt))continue;
-        if(!this.moveTo(m,s,FORT_ATTACK_RADIUS,dt))continue;
-        if(f && f.hp>0 && (f.wall||f.gate||f.tower)){
+        if(!this.moveTo(m,fortContact(s,m.x,m.y),FORT_ATTACK_RADIUS,dt))continue;
+        if(f && f.hp>0 && (f.wall||f.gate)){
           f.hp=Math.max(0,f.hp-dt*(4+this.wave*.7));continue;
         }
         m.passed=true;

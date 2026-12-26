@@ -89,6 +89,24 @@ def person(name,coat,cap,scarf,angle,suffix):
         m.box(.61,.14,1.09,.32,.12,.105,'#8ba8b4')
         for vx in [-.105,.105]:
             m.box(.61+vx,.14,1.19,.095,.12,.16,'#bfd3d8')
+    elif name=='archer':
+        # Wool-green winter coat, russet hood, leather quiver and a curved bow.
+        if m.facing(0,1)<.30:
+            m.box(-.27,-.43,.93,.25,.23,.68,'#836043')
+            for aq in [-.35,-.23,-.12]:
+                m.box(aq,-.44,1.45,.035,.045,.43,'#956a46')
+                m.box(aq,-.44,1.83,.102,.055,.12,'#d5ded3')
+        if m.facing(0,1)>0:
+            m.box(0,.33,.79,.68,.10,.13,'#99744e')
+            m.box(0,.39,.79,.17,.035,.15,'#d3b36b')
+            m.face([(-.36,.34,1.39),(-.24,.34,1.43),(.35,.34,.84),(.23,.34,.80)],'#866347')
+        # Curved wooden stave and taut pale string, held alongside the mitten.
+        outer=[(.57,.48),(.78,.65),(.91,.88),(.96,1.1),(.91,1.31),(.78,1.54),(.57,1.70)]
+        inner=[(.60,.53),(.73,.69),(.85,.89),(.88,1.10),(.85,1.31),(.73,1.50),(.60,1.65)]
+        m.face([(x,.36,z)for x,z in outer]+[(x,.36,z)for x,z in reversed(inner)],'#644a37')
+        m.face([(x,.37,z)for x,z in outer[1:-1]]+[(x-.025,.37,z)for x,z in reversed(outer[1:-1])],'#d4ab68')
+        m.face([(.565,.37,.48),(.585,.37,.48),(.585,.37,1.70),(.565,.37,1.70)],'#e6e7d5')
+        m.ball(.87,.36,1.10,.085,.080,.10,'#856847')
     elif name=='guard':
         if m.facing(0,1)>0:
             m.box(0,.33,.94,.58,.14,.38,'#577d88')
@@ -196,8 +214,9 @@ if __name__=='__main__':
         ('guest','#758fb3','#8e607a','#ffe1a7'),
         ('helper','#429991','#d48a43','#ffce84'),
         ('guard','#476576','#2b5668','#e9ac55'),
-        ('mechanic','#688c99','#e0ae39','#f3cd76')]:
-        for angle,suf in [(pi,'-north'),(pi/2,'-east')]+([(0,'')] if name in ('guard','mechanic') else []):
+        ('mechanic','#688c99','#e0ae39','#f3cd76'),
+        ('archer','#587c65','#925d4a','#d6ac6a')]:
+        for angle,suf in [(pi,'-north'),(pi/2,'-east')]+([(0,'')] if name in ('guard','mechanic','archer') else []):
             person(name,coat,cap,scarf,angle,suf)
     for angle,suf in [(0,''),(pi,'-north'),(pi/2,'-east')]:beast(angle,suf)
     for n in ['wall','gate']:

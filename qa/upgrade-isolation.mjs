@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { AlphaShift } from "../src/game/alpha.ts";
 import { Battle } from "../src/game/battle.ts";
 import { WORLD,POINTS,SPAWN,EXPANSION,v3Points } from "../src/game/layout.ts";
-import { FORT_SITES,oldFortCenter } from "../src/game/perimeter.ts";
+import { FORT_SITES,PREVIOUS_FORT_SITES,oldFortCenter } from "../src/game/perimeter.ts";
 import { restore,serialize } from "../src/game/save.ts";
 const keys=["wood","coal","scrap"];
 function fresh(){
@@ -38,13 +38,13 @@ for(const quantity of [3,1000000001]){
  assert(m.transfers.length<=24 && m.transfers.every(t=>(t.particles??1)<=5));
  assert.deepEqual(restore(serialize(m)).stock,m.stock);
 }
-const m=fresh();m.phase=3;m.battle=new Battle();m.battle.build("tower","fort-2");m.battle.forts["fort-2"].hp=40;
-const old=JSON.parse(serialize(m));old.state.layoutVersion=3;
+const m=fresh();m.phase=3;m.battle=new Battle();m.battle.forts["fort-2"]={wall:false,gate:false,tower:true,guard:false,hp:40,maxHp:65};
+const old=JSON.parse(serialize(m));old.state.layoutVersion=3;delete old.state.battle.fortLayoutVersion;
 const prev=oldFortCenter("fort-2");old.state.x=prev.x;old.state.y=prev.y;
 old.state.battle.monsters=[{id:999,x:prev.x,y:prev.y-10,hp:15,maxHp:15,speed:40,fort:"fort-2",passed:false}];
 old.state.drops=[{id:114,resource:"coal",x:0,y:0,count:700}];
-const moved=restore(JSON.stringify(old)),fort=FORT_SITES[2];
-assert.deepEqual([moved.x,moved.y],[fort.x,fort.y]);assert.equal(moved.battle.forts[fort.id].hp,40);
+const moved=restore(JSON.stringify(old)),fort=PREVIOUS_FORT_SITES[2];
+assert.deepEqual([moved.x,moved.y],[fort.x,fort.y]);assert.equal(moved.battle.towers,0);assert.equal(moved.coins,m.coins+12);assert.equal(moved.stock.wood,m.stock.wood+2);assert.equal(moved.stock.scrap,m.stock.scrap+3);
 assert.deepEqual([moved.battle.monsters[0].x,moved.battle.monsters[0].y],[fort.x,fort.y-10]);
 const n=moved.nodes.find(n=>n.id===114);assert.deepEqual([moved.drops[0].id,moved.drops[0].count,moved.drops[0].x,moved.drops[0].y],[114,700,n.x+12,n.y+9]);
 assert(WORLD.width===2520&&WORLD.height===1640&&m.nodes.length>250);

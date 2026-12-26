@@ -125,7 +125,7 @@ export type GroundDrop = {
   y: number;
   count: number;
 };
-export const toolPrice = [9, 24, 54];
+export const toolPrice = [9, 24];
 // Clear the newly laid hall→workshop path; stable ids still restore their hp and drops.
 const roadClearance:Record<number,[number,number]>={
   103:[1035,690],108:[1035,785],113:[1035,735],114:[990,790],

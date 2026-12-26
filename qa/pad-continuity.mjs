@@ -40,10 +40,11 @@ let raw=JSON.parse(serialize(bad));raw.state.heldPad="store:pack";raw.state.padL
 bad=restore(JSON.stringify(raw));tick(bad,2);assert.equal(bad.pack,1);assert.equal(bad.coins,96);
 console.log("PASS legacy first-ever upgrade stranded latch recovery");
 
-// On a central wall, after one order is complete the next different key
-// appears on the very same physical pad; it must not charge on that visit.
-let chain=fresh(3);chain.stock={wood:30,scrap:30,coal:0};let ft=chain.pads.find(p=>p.site==="fort-4");at(chain,ft);tick(chain,3);
-assert(chain.battle.getFort("fort-4").wall&&!chain.battle.getFort("fort-4").tower);const cash=chain.coins;
-tick(chain,3);assert.equal(chain.coins,cash);chain=restore(serialize(chain));tick(chain,3);assert.equal(chain.coins,cash);
-chain.purchase("tower");tick(chain,5);assert(chain.battle.getFort("fort-4").tower&&!chain.battle.getFort("fort-4").guard);
-console.log("PASS no different-action auto-chain on one physical tile across reload; deliberate click remains allowed");
+// Tower build and repeated archer hire share one physical tile: no implicit
+// new order after completion, after pause or after reload.
+let chain=fresh(3);chain.stock={wood:30,scrap:30,coal:0};let ft=chain.pads.find(p=>p.key==="archerTower");at(chain,ft);tick(chain,4);
+assert(chain.battle.archerTower&&!chain.battle.archers.length);const cash=chain.coins;
+tick(chain,3);assert.equal(chain.coins,cash);chain=restore(serialize(chain));tick(chain,3);assert.equal(chain.coins,cash);assert.equal(chain.battle.archers.length,0);
+chain.purchase("archer");tick(chain,3);assert.equal(chain.battle.archers.length,1);assert.equal(chain.coins,cash-12);
+tick(chain,3);assert.equal(chain.battle.archers.length,1);
+console.log("PASS no different-action auto-chain on one archery tile across reload; deliberate click remains allowed");

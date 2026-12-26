@@ -53,8 +53,8 @@ function snap(tag) {
       wave: b?.wave,
       boarding: b?.boarding,
       shield: Math.round(b?.integrity || 0),
-      towers: b?.towers,
-      guards: b?.guards,
+      archers: b?.archers.length,
+      archerTower: b?.archerTower,
       cart: b?.cart,
       done: m.done,
       lost: m.lost,
@@ -99,9 +99,9 @@ console.log(
   undefended.outcome,
   Math.round(undefended.age),
 );
-act("fort-4", "tower");
-act("fort-4", "guard");
-act("fort-4", "wall");
+act("archerTower","archerTower");
+act("archerTower","archer");
+act("fort-4","wall");
 act("workshop","sword");
 let last = -1;
 let saveChecked = false;
@@ -141,16 +141,15 @@ while (!m.done && !m.lost && m.age < 1500) {
   // A faster cook consumes fuel much more quickly. Buy the two inexpensive
   // capacity improvements and a pick before adopting the three-meal cart;
   // this is a normal paid progression route, not an injected economy state.
-  if(process.env.STATION_COOK_CART==="1"&&b.towers>=2&&!b.monsters.length){
+  if(process.env.STATION_COOK_CART==="1"&&b.archers.length>=2&&!b.monsters.length){
     if(m.pack<2&&m.coins>=m.costFor("pack").coins){act("store","pack");continue;}
     if(m.toolLevels.coal===0&&m.coins>=m.costFor("pick").coins){act("coal","pick");continue;}
     if(process.env.STATION_STOKER_BOOST==="1"&&!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){act("stove","stokerBoost");snap("stokerBoost");continue;}
     if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
   if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
-  if (b.towers < 4 && !b.monsters.length && m.canAfford(blueprints.tower)) {
-    act(["fort-17","fort-7","fort-14"].find(id=>!b.getFort(id).tower), "tower");
-    continue;
+  if(b.archers.length<3&&!b.monsters.length&&m.canAfford(blueprints.archer)){
+    act("archerTower","archer");continue;
   }
   if (!b.cart && !b.monsters.length && m.canAfford(blueprints.cart)) {
     act("yardCart", "cart");

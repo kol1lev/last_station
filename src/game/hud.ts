@@ -1,4 +1,4 @@
-import { isUpgrade } from "./upgrades.ts";
+import { isUpgrade,isArchery } from "./upgrades.ts";
 import type { AlphaShift } from "./alpha.ts";
 const badge = (icon: string, value: string | number, title: string) =>
   '<span class="hud-chip" title="' +
@@ -60,9 +60,9 @@ const actionIcons: Record<string, string> = {
   deposit: "pack",
   dispatch: "rail",
   wall: "wall",
-  tower: "tower",
+  archerTower:"tower",
+  archer:"bow",
   gate: "gate",
-  guard: "shield",
   patch: "wrench",
   rebuild: "wrench",
   beam: "fire",
@@ -87,9 +87,9 @@ const actionWords: Record<string, string> = {
   deposit: "Склад",
   dispatch: "Линия",
   wall: "Стена",
-  tower: "Башня",
+  archerTower:"Башня лучников",
+  archer:"Лучник",
   gate: "Ворота",
-  guard: "Дозор",
   patch: "Ремонт",
   rebuild: "Ремонт постройки",
   beam: "Луч",
@@ -114,7 +114,7 @@ export function actionDisplay(
     '"></i><span class="action-word">' +
     (actionWords[key] ?? "") +
     "</span>";
-  if(isUpgrade(key)) result+='<i class="upgradeArrow" aria-hidden="true"></i>';
+  if(isUpgrade(key)&&!isArchery(key)) result+='<i class="upgradeArrow" aria-hidden="true"></i>';
   if(key==="bottomless") result+="<b>∞</b>";
   if(key==="sword") result+="<b>+"+(m.sword+1)+"</b>";
   if(c&&cost){

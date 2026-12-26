@@ -91,13 +91,15 @@ function capture(name) {
   writeFileSync(dir + "/" + name + ".json", serialize(m));
 }
 const phase3time = Math.round(m.age);
+visit("archerTower");
+purchase("archerTower");
+visit("archerTower");
+purchase("archer");
 visit("fort-4");
-purchase("tower");
-purchase("guard");
 purchase("wall");
 visit("workshop");
 purchase("sword");
-assert(m.battle.towers);
+assert(m.battle.archerTower&&m.battle.archers.length);
 let built = [];
 for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
   const b = m.battle;
@@ -107,7 +109,7 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
   if(m.heat<55&&(!b.monsters.length||m.heat<35)){refuel(88);continue;}
   // The larger map and real flowing queue require a sensible fuel reserve.
   // All three improvements below are paid from actual passenger earnings.
-  if(b.towers>=2&&!b.monsters.length){
+  if(b.archers.length>=2&&!b.monsters.length){
     if(m.pack<2&&m.coins>=m.costFor("pack").coins){purchase("pack");continue;}
     if(m.toolLevels.coal===0&&m.coins>=m.costFor("pick").coins){purchase("pick");continue;}
     if(!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){purchase("stokerBoost");continue;}
@@ -117,14 +119,8 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
   if (b.integrity < 45 && !m.crew.some(w=>w.job==="mechanic") && m.coins>=18) {
     visit("workshop");purchase("mechanic");
   }
-  if (
-    b.towers < 4 && !b.monsters.length &&
-    m.stock.wood >= 2 &&
-    m.stock.scrap >= 3 &&
-    m.coins >= 12
-  ) {
-    visit(["fort-17","fort-7","fort-14"].find(id=>!b.getFort(id).tower));
-    purchase("tower");
+  if(b.archers.length<3&&!b.monsters.length&&m.coins>=12){
+    visit("archerTower");purchase("archer");
   }
   if (m.sword<3&&!b.monsters.length&&m.coins>=m.costFor("sword").coins){purchase("sword");}
   if (!b.cart && !b.monsters.length && m.stock.wood >= 3 && m.stock.scrap >= 2 && m.coins >= 14) {

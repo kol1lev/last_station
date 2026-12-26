@@ -365,6 +365,7 @@ export class GameScene extends Phaser.Scene {
       m.stock.coal,
       m.stock.wood,
       m.stock.scrap,
+      m.battle?.archers.length,m.battle?.archerTower,
       m.battle?.forts && Object.entries(m.battle.forts).map(([id,f])=>id+":"+Math.ceil(f?.hp??0)+":"+f?.maxHp+":"+f?.guard),
       m.done,
       m.lost,

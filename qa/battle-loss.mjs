@@ -18,7 +18,7 @@ console.log(
 const base = new Battle();
 base.build("wall");
 base.build("gate");
-assert(base.maxHP === 143);
+assert(base.maxHP === 171);
 base.integrity = 50;
 base.build("patch");
 assert(base.integrity === 90);
