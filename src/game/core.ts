@@ -240,6 +240,7 @@ export class CoreShift {
     fromY: number,
     toX: number,
     toY: number,
+    particles=1,
   ) {
     this.transfer = {
       fromX,
@@ -247,11 +248,12 @@ export class CoreShift {
       toX,
       toY,
       resource,
+      particles,
       seq: ++this.transferId,
       age: this.age,
     };
     this.transfers.push(this.transfer);
-    if (this.transfers.length > 12) this.transfers.shift();
+    if (this.transfers.length > 24) this.transfers.shift();
   }
   private crowd(dt: number) {
     this.passengers = this.passengers.filter(
@@ -379,7 +381,7 @@ export class CoreShift {
       this.work <
       (source(site.id) || site.id === "siding"
         ? B.pickupSec
-        : site.id === "stove" || site.id === "store"
+        : site.id === "store" ? B.storeUnloadSec : site.id === "stove"
           ? B.unloadSec
           : B.actionSec)
     )

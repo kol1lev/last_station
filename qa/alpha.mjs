@@ -2,6 +2,8 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { serialize } from "../src/game/save.ts";
 import assert from "node:assert/strict";
 import { AlphaShift } from "../src/game/alpha.ts";
+import { POINTS, WORLD } from "../src/game/layout.ts";
+import { isUpgrade } from "../src/game/upgrades.ts";
 import { sites } from "../src/game/core.ts";
 import { partCost } from "../src/game/battle.ts";
 import { StationMetrics } from "../src/analytics.ts";
@@ -17,6 +19,7 @@ function wait(n) {
   for (let f = 0; f < n * 20; f++) tick(0.05, 0, 0);
 }
 function purchase(key) {
+  if(isUpgrade(key)){const p=m.pads.find(p=>p.key===key); if(p)visit(p);}
   m.purchase(key);
   let used = 0;
   while (
@@ -31,7 +34,8 @@ function purchase(key) {
   if (key === "deposit") wait(2);
 }
 function visit(id, sec = 0) {
-  let t = typeof id==="string"?sites.find((i)=>i.id===id):id;
+  let raw = typeof id==="string"?sites.find((i)=>i.id===id):id;
+  const t=typeof id==="string"?raw:{x:Math.max(WORLD.left,Math.min(WORLD.right,raw.x)),y:Math.max(WORLD.top,Math.min(WORLD.bottom,raw.y))};
   if(typeof id==="string")assert(m.visible().includes(t), "visible " + id);
   for (
     let k = 0;
@@ -96,7 +100,7 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
     purchase("patch");
   }
   if (
-    b.towers < 5 &&
+    b.towers < 5 && !b.monsters.length &&
     m.stock.wood >= 2 &&
     m.stock.scrap >= 3 &&
     m.coins >= 12
@@ -104,15 +108,16 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
     visit(["fort-17","fort-7","fort-13","fort-3"].find(id=>!b.getFort(id).tower));
     purchase("tower");
   }
-  if (!b.cart && m.stock.wood >= 3 && m.stock.scrap >= 2 && m.coins >= 14) {
+  if (m.sword<3&&!b.monsters.length&&m.coins>=m.costFor("sword").coins){purchase("sword");}
+  if (!b.cart && !b.monsters.length && m.stock.wood >= 3 && m.stock.scrap >= 2 && m.coins >= 14) {
     visit("yardCart");
     purchase("cart");
   }
-  if (b.gates < 1 && m.stock.wood >= 2 && m.coins >= 8) {
+  if (b.gates < 1 && !b.monsters.length && m.stock.wood >= 2 && m.coins >= 8) {
     visit("fort-3");
     purchase("gate");
   }
-  if (b.repair < 5 && m.canAfford(partCost(b.repair))) {
+  if (b.repair < 5 && !b.monsters.length && m.canAfford(partCost(b.repair))) {
     visit("train");
     purchase("repair");
     built.push([Math.round(m.age), b.repair]);
@@ -132,8 +137,9 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
     continue;
   }
   if (b.monsters.length) {
-    const target=b.monsters.find(e=>Math.hypot(e.x-920,e.y-482)<200) ?? b.monsters[0];
-    if(Math.hypot(target.x-m.x,target.y-m.y)>40) visit({x:target.x,y:target.y});
+    const target=b.monsters.slice().sort((a,c)=>Math.hypot(a.x-POINTS.hall.x,a.y-(POINTS.hall.y+30))-Math.hypot(c.x-POINTS.hall.x,c.y-(POINTS.hall.y+30)))[0];
+    if(Math.hypot(target.x-POINTS.hall.x,target.y-(POINTS.hall.y+30))<155)visit({x:target.x,y:target.y});
+    else visit("hall");
     wait(.7);
 
   } else if (b.repair < 5 && m.bag.wood + m.bag.scrap < 2 * m.capacity) {

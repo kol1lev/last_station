@@ -8,7 +8,7 @@ export type FortSite = {
   kind: "wall" | "gate";
 };
 export const FORT_SITES: FortSite[] = [];
-const left = 145, right = 1695, top = 140, bottom = 1070;
+const left = 145, right = 2375, top = 140, bottom = 1550;
 function side(name: FortSite["side"], axis: FortSite["axis"], n: number, fixed: number, a: number, b: number) {
   for (let i=0; i<n; i++) {
     const span = (b-a)/n;
@@ -25,6 +25,14 @@ side("north","x",6,top,left,right);
 side("east","y",4,right,top,bottom);
 side("south","x",6,bottom,left,right);
 side("west","y",4,left,top,bottom);
+// v0.6 plots had identical ids/sides on a smaller rectangle.
+export function oldFortCenter(id: string) {
+ const s=FORT_SITES.find(s=>s.id===id);if(!s)return;
+ return {
+   x: s.axis==="x" ? 145+(s.x-left)/(right-left)*1550 : s.side==="east"?1695:145,
+   y: s.axis==="y" ? 140+(s.y-top)/(bottom-top)*930 : s.side==="south"?1070:140,
+ };
+}
 export const fortById=(id?:string)=>FORT_SITES.find(s=>s.id===id);
 export type Fort = { wall:boolean; gate:boolean; tower:boolean; guard:boolean; hp:number; maxHp:number };
 export const blankFort=():Fort=>({wall:false,gate:false,tower:false,guard:false,hp:0,maxHp:0});

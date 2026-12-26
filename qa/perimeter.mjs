@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { AlphaShift } from '../src/game/alpha.ts';
 import { Battle,blueprints } from '../src/game/battle.ts';
+import { isUpgrade } from '../src/game/upgrades.ts';
 import { sites } from '../src/game/core.ts';
 import { POINTS,WORLD } from '../src/game/layout.ts';
 import { FORT_SITES } from '../src/game/perimeter.ts';
@@ -10,6 +11,7 @@ function fresh(phase=3){let m=new AlphaShift();m.phase=phase;m.fixed=m.fuelled=t
 const tick=(m,sec)=>{for(let i=0;i<sec*20;i++)m.tick(.05,0,0)};
 function goto(m,site){const p=typeof site==='string'?sites.find(s=>s.id===site):site;assert(p);Object.assign(m,{x:p.x,y:p.y});return p;}
 function buy(m,s,key){m.heat=100;goto(m,s);assert(m.actions(s.id??s).some(a=>a.key===key),JSON.stringify({site:s,key,actions:m.actions(s.id??s)}));const p=m.costFor(key);let a=m.bag.wood+m.stock.wood,b=m.bag.scrap+m.stock.scrap,c=m.coins;
+ if(isUpgrade(key))goto(m,m.pads.find(p=>p.key===key));
  m.purchase(key);assert(m.orderAt(s.id??s,key)||!p);
  for(let i=0;i<180&&m.orderAt(s.id??s,key);i++)m.tick(.05,0,0);
  assert(!m.orderAt(s.id??s,key),'unfinished '+key);if(p){assert.equal(c-m.coins,p.coins);assert.equal(a-(m.bag.wood+m.stock.wood),p.wood);assert.equal(b-(m.bag.scrap+m.stock.scrap),p.scrap)}return p;}

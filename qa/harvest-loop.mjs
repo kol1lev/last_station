@@ -115,7 +115,7 @@ go(
 );
 until(() => m.toolLevels.wood === 1, m, 8);
 assert.equal(m.coins, 21);
-wait(1.5, m);
+go("wood",m);wait(1.5, m);
 let aw = m.strikes.filter((s) => s.age >= mark);
 assert(maxHits(aw, "wood") >= 2, "axe never hits two actual trees at once");
 assert.equal(m.toolLevels.coal, 0);
@@ -127,7 +127,7 @@ go(
 );
 until(() => m.toolLevels.coal === 1, m, 8);
 assert.equal(m.coins, 12);
-wait(1.5, m);
+go("coal",m);wait(1.5, m);
 let cw = m.strikes.filter((s) => s.age >= mark);
 assert(maxHits(cw, "coal") >= 2, "pick never hits two actual rocks at once");
 snap("paid pick hits multiple rocks", m);

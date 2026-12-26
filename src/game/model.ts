@@ -1,3 +1,4 @@
+import { isUpgrade, UPGRADE_PADS } from "./upgrades.ts";
 import { fortById } from "./perimeter.ts";
 import { POINTS } from "./layout.ts";
 import { toolPrice, type HarvestResource } from "./harvest.ts";
@@ -17,7 +18,8 @@ export class Shift extends CoreShift {
   construction: Construction[] = [];
   zoneSelection?: { site: Place; key: string };
   private buildClock = 0;
-  private heldPad?: Place;
+  private unloadBatch?:Record<Source,number>;
+  private heldPad?: string;
   private padClock = 0;
   private padLatched = false;
   get pads() {
@@ -32,34 +34,23 @@ export class Shift extends CoreShift {
       total: number;
     }[] = [];
     for (const s of this.visible()) {
-      const pending = this.construction.find((c) => c.site === s.id);
-      const choices = this.actions(s.id).filter(
-        (a) =>
-          this.price(a.key) || ["dispatch", "board", "depart"].includes(a.key),
-      );
-      // Tower is the first protection recommendation; other defences stay explicitly selectable.
-      const a = pending
-        ? choices.find((q) => q.key === pending.key)
-        : s.id === "defense"
-          ? (choices.find((q) => q.key === "tower") ?? choices[0])
-          : choices[0];
-      if (!a && !pending) continue;
-      const label = pending ? pending.label : a!.label;
-      const key = pending ? pending.key : a!.key;
-      const dx = fortById(s.id) ? 0 : ["hall", "defense", "train", "yardCart"].includes(s.id)
-        ? -30
-        : 30;
-      const cost = this.price(key);
-      out.push({
-        site: s.id,
-        key,
-        label,
-        x: s.x + dx,
-        y: s.y + (fortById(s.id) ? 0 : 18),
-        radius: 19,
-        progress: pending?.progress ?? 0,
-        total: pending?.total ?? (cost ? units(cost) : 0),
-      });
+      const choices = this.actions(s.id).filter(a=>this.price(a.key)||["dispatch","board","depart"].includes(a.key));
+      const local=this.construction.filter(c=>c.site===s.id);
+      const add=(key:string,label:string,dx:number,dy:number)=>{
+        const pending=this.orderAt(s.id,key),cost=this.price(key);
+        out.push({site:s.id,key,label,x:s.x+dx,y:s.y+dy,radius:19,
+          progress:pending?.progress??0,total:pending?.total??(cost?units(cost):0)});
+      };
+      // Every upgrade has one deliberately separated physical location.
+      for(const a of choices)if(isUpgrade(a.key)){
+        const p=UPGRADE_PADS[a.key]; add(a.key,a.label,p.dx,p.dy);
+      }
+      const pending=local.find(c=>!isUpgrade(c.key));
+      const normal=pending ?? choices.find(a=>!isUpgrade(a.key));
+      if(normal){
+        const dx=fortById(s.id)?0:["hall","defense","train","yardCart"].includes(s.id)?-30:30;
+        add(normal.key,normal.label,dx,fortById(s.id)?0:18);
+      }
     }
     return out;
   }
@@ -104,7 +95,7 @@ export class Shift extends CoreShift {
         ];
       return [];
     }
-    const pad = this.pads.find((p) => p.site === id);
+    const pad = this.pads.find((p) => p.site === id && !isUpgrade(p.key));
     if (!pad) return [];
     const cost = this.price(pad.key);
     if (!cost) return [];
@@ -130,16 +121,23 @@ export class Shift extends CoreShift {
       this.padLatched = false;
       return;
     }
-    if (this.heldPad !== p.site) {
-      this.heldPad = p.site;
+    const identity=p.site+":"+p.key;
+    if (this.heldPad !== identity) {
+      this.heldPad = identity;
       this.padClock = 0;
-      this.padLatched = false;
+      this.padLatched = isUpgrade(p.key)&&!!this.orderAt(p.site,p.key);
     }
     if (this.padLatched) return;
     this.padClock += dt;
     if (this.padClock >= 0.48) {
       this.purchase(p.key);
       this.padLatched = true;
+    }
+  }
+  restoreUpgradeLatch(held:unknown,latched:unknown){
+    const p=this.upgradePadAt();
+    if(p && held===p.site+":"+p.key && latched===true){
+      this.heldPad=String(held);this.padLatched=true;this.padClock=0;
     }
   }
   costFor(key: string) {
@@ -171,16 +169,23 @@ export class Shift extends CoreShift {
     this.stock[k] -= b;
     return a + b;
   }
+  /** Service and purchase proximity are independent: a distant shop pad cannot serve passengers. */
+  upgradePadAt() {return this.pads.find(p=>isUpgrade(p.key)&&Math.hypot(p.x-this.x,p.y-this.y)<p.radius);}
+  purchaseSite(){
+    const p=this.upgradePadAt();
+    return p ? sites.find(s=>s.id===p.site) : this.near();
+  }
+  actionsForPlayer(){
+    const p=this.upgradePadAt(),s=this.near();
+    return p?this.actions(p.site).filter(a=>a.key===p.key):this.actions(s?.id).filter(a=>!isUpgrade(a.key));
+  }
   private supplyOrder(dt: number) {
-    const site = this.near();
-    if (!site) {
-      this.buildClock = 0;
-      return;
-    }
-    let c =
-      this.construction.find(
-        (v) => v.site === site.id && v.key === this.zoneSelection?.key,
-      ) ?? this.construction.find((v) => v.site === site.id);
+    const upgrade=this.upgradePadAt(),site=this.near();
+    // Unfinished upgrades never draw a single coin outside their own pad.
+    const eligible=(v:Construction)=>isUpgrade(v.key)
+      ? !!upgrade && v.site===upgrade.site && v.key===upgrade.key
+      : !upgrade && v.site===site?.id;
+    let c=this.construction.find(v=>eligible(v)&&v.key===this.zoneSelection?.key)??this.construction.find(eligible);
     if (!c) {
       this.buildClock = 0;
       return;
@@ -197,7 +202,8 @@ export class Shift extends CoreShift {
       if (n === 0) continue;
       c.remaining[k] -= n;
       c.progress += n;
-      this.fly(k === "coins" ? "coin" : k, this.x, this.y - 25, site.x, site.y);
+      const destination=upgrade??site!;
+      this.fly(k === "coins" ? "coin" : k,this.x,this.y-25,destination.x,destination.y);
       if (units(c.remaining) === 0) {
         this.construction = this.construction.filter((v) => v !== c);
         this.zoneSelection = undefined;
@@ -291,9 +297,13 @@ export class Shift extends CoreShift {
   }
   override purchase(key: string) {
     if (this.done || this.lost) return;
-    const site = this.near(),
-      a = this.actions(site?.id).find((v) => v.key === key);
+    const site = this.purchaseSite(),
+      a = this.actionsForPlayer().find((v) => v.key === key);
     if (!site || !a) return;
+    // Explicit button purchase also consumes this visit's one auto-purchase.
+    if(isUpgrade(key)){
+      this.heldPad=site.id+":"+key;this.padLatched=true;this.padClock=0;
+    }
     const pending = this.orderAt(site.id, key);
     if (pending) {
       this.zoneSelection = { site: site.id, key };
@@ -351,15 +361,21 @@ export class Shift extends CoreShift {
   }
   protected override extraWork(id: Place) {
     if (id === "store" && this.phase > 1) {
-      const k = (["coal", "wood", "scrap"] as const).find(
-        (k) => this.bag[k] > 0,
-      );
-      if (k) {
-        this.bag[k]--;
-        this.stock[k]++;
-        this.fly(k, this.x, this.y - 25, POINTS.store.x, POINTS.store.y);
-        this.say("На склад +1");
-      }
+      if(!this.unloadBatch)this.unloadBatch={
+        wood:Math.max(1,Math.ceil(this.bag.wood/B.storeUnloadBatches)),
+        scrap:Math.max(1,Math.ceil(this.bag.scrap/B.storeUnloadBatches)),
+        coal:Math.max(1,Math.ceil(this.bag.coal/B.storeUnloadBatches)),
+      };
+      let moved=0;
+      (["coal","wood","scrap"] as const).forEach((k,i)=>{
+        const n=Math.min(this.bag[k],this.unloadBatch![k]);
+        if(n<=0)return;
+        this.bag[k]-=n;this.stock[k]+=n;moved+=n;
+        // Visual handfuls represent any size of batch; the economy conserves every unit.
+        this.fly(k,this.x,this.y-25,POINTS.store.x-14+i*14,POINTS.store.y-16,Math.min(5,n));
+      });
+      if(moved)this.say("На склад +"+moved);
+      if(!this.bag.coal&&!this.bag.wood&&!this.bag.scrap)this.unloadBatch=undefined;
     }
   }
   protected completeDispatch() {
@@ -382,6 +398,7 @@ export class Shift extends CoreShift {
       : "Линия восстановлена, вокзал снова работает.";
   }
   override tick(dt: number, dx: number, dy: number) {
+    if(this.near()?.id!=="store")this.unloadBatch=undefined;
     super.tick(dt, dx, dy);
     if (this.lost || this.done) return;
     dt = Math.min(0.08, dt);

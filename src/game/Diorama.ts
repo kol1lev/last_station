@@ -7,7 +7,9 @@ import type { Job } from "./crew";
 import { B } from "./balance";
 import { FORT_SITES, fortById, guardPosition, type FortId } from "./perimeter.ts";
 import type { Battle } from "./battle.ts";
-import { WORLD, POINTS, SPAWN } from "./layout";
+import { RESOURCE_FACES } from "./resource-figures.ts";
+import { isUpgrade, UPGRADE_PADS } from "./upgrades.ts";
+import { WORLD, POINTS, SPAWN, EXPANSION } from "./layout";
 
 const ART = {
   fir: [67, 92, 0x427968],
@@ -16,7 +18,7 @@ const ART = {
   shale: [60, 42, 0x445c70],
   slate: [60, 42, 0x587489],
   "shale-chips": [42, 21, 0x718999],
-  yard: [1840, 1160, 0xdce9e1],
+  yard: [WORLD.width, WORLD.height, 0xdce9e1],
   "water-tower": [90, 132, 0xbd7753],
   "platform-bench": [76, 47, 0x926f51],
   baggage: [62, 51, 0xc69251],
@@ -49,6 +51,9 @@ const ART = {
   "tower-local":[84,116,0x547b84],
   "wall-flat":[112,44,0x9e7650],"gate-flat":[112,44,0x9e7650],
   "wall-side":[52,140,0x9e7650],"gate-side":[52,140,0x9e7650],
+  axe:[48,48,0x7bcdd9],
+  backpack:[48,48,0xbd9056],
+  upgrade:[48,48,0xb5e6b7],
   sword:[48,48,0x7bcdd9],
   pickaxe:[48,48,0x7bcdd9],
 
@@ -153,7 +158,8 @@ export class Diorama {
   private readonly orderTag: Phaser.GameObjects.Text;
   private readonly sourceStacks: Phaser.GameObjects.Graphics;
   private readonly piles = new Map<Place, Phaser.GameObjects.Graphics>();
-  private readonly padLabels = new Map<Place, Phaser.GameObjects.Text>();
+  private readonly padLabels = new Map<string, Phaser.GameObjects.Text>();
+  private readonly padIcons=new Map<string,Phaser.GameObjects.Image>();
   private previouslyVisible = new Set<Place>();
   private revealTime = new Map<Place, number>();
   private previousPosition: Point = { x: 0, y: 0 };
@@ -202,7 +208,7 @@ export class Diorama {
       ["baggage", 434, 776, 0.65],
       ["platform-bench", 1474, 532, 0.72],
     ] as const)
-      this.closeProps.push(this.image(name, x, y, size).setDepth(y - 1));
+      this.closeProps.push(this.image(name, x+EXPANSION.x, y+EXPANSION.y, size).setDepth(y+EXPANSION.y-1));
     this.image("yard", 0, 0, 1).setOrigin(0).setDepth(-30);
     this.floor = scene.add.graphics().setDepth(-3);
     this.detail = scene.add.graphics().setDepth(1650);
@@ -242,34 +248,21 @@ export class Diorama {
       if (isTrain) image.setRotation(0.041);
       if (source(site.id))
         this.piles.set(site.id, scene.add.graphics().setDepth(site.y - 4));
-      this.padLabels.set(
-        site.id,
-        scene.add
-          .text(0, 0, "", {
-            fontFamily: "system-ui,sans-serif",
-            fontSize: "9px",
-            fontStyle: "bold",
-            color: "#fff7d1",
-            backgroundColor: "#285849",
-            padding: { x: 4, y: 2 },
-          })
-          .setOrigin(0.5)
-          .setDepth(1636)
-          .setVisible(false),
-      );
       this.places.push({ site, image });
       const fort=fortById(site.id);
-      if(fort)this.fortViews.set(fort.id,{
+      if(fort){
+        const count=Math.ceil(fort.span/100), tiles=fort.kind==="gate"&&count%2===0?count+1:count;
+        this.fortViews.set(fort.id,{
         fence:scene.add.graphics().setDepth(fort.y-1),
-        tiles:Array.from({length:3},(_,i)=>{
-          const key:ArtKey=(fort.kind==="gate"&&i===1?"gate":"wall")+(fort.axis==="x"?"-flat":"-side") as ArtKey;
-          const scale=fort.span/300, off=(i-1)*fort.span/3;
+        tiles:Array.from({length:tiles},(_,i)=>{
+          const key:ArtKey=(fort.kind==="gate"&&i===Math.floor(tiles/2)?"gate":"wall")+(fort.axis==="x"?"-flat":"-side") as ArtKey;
+          const scale=fort.span/(100*tiles), off=(i-(tiles-1)/2)*fort.span/tiles;
           const x=fort.x+(fort.axis==="x"?off:0),y=fort.y+(fort.axis==="y"?off:0);
           return this.image(key,x,y,scale).setOrigin(.5,fort.axis==="x"?37/44:82/140).setDepth(y-2).setVisible(false);
         }),
         tower:this.image("tower-local",fort.x,fort.y,.83).setVisible(false),
         guard:this.image("guard",fort.x,fort.y,.86).setVisible(false),
-      });
+      });}
     }
 
     for (let i = 0; i < B.maxQueue + 5; i++) {
@@ -628,7 +621,12 @@ export class Diorama {
   private renderNodes(m: Shift, v: Extract) {
     const nodes = v.nodes ?? [],
       strikes = v.strikes ?? [];
+    const view=this.scene.cameras.main.worldView;
+    const hitByNode=new Map(strikes.map(e=>[e.node,e]));
     for (const node of nodes) {
+      if(view.width>0 && (node.x<view.left-110 || node.x>view.right+110 || node.y<view.top-130||node.y>view.bottom+130)){
+        this.resources.get(node.id)?.setVisible(false);continue;
+      }
       const wood = node.resource === "wood",
         dead = node.hp <= 0;
       const k: ArtKey = wood
@@ -655,7 +653,7 @@ export class Diorama {
           : wood
             ? 0.93 + salt * 0.019
             : 0.93 + salt * 0.022;
-      const last = [...strikes].reverse().find((e) => e.node === node.id);
+      const last = hitByNode.get(node.id);
       const dt = last ? m.age - last.age : 5;
       const kick =
         dt >= 0 && dt < 0.39 ? Math.exp(-dt * 9) * Math.sin(dt * 37 + 0.33) : 0;
@@ -718,7 +716,7 @@ export class Diorama {
             18 * Math.sin(t * Math.PI) +
             t * t * 4;
         g.fillStyle(
-          k % 2 ? (wood ? 0xffcf86 : 0xc2e4e4) : wood ? 0xcb9053 : 0x7293a4,
+          k % 2 ? (wood ? 0xffcf86 : 0x54636a) : wood ? 0xcb9053 : 0x293b45,
           1 - t,
         ).fillTriangle(px - 1.5, py, px + 1.4, py - 1.6, px + 2.3, py + 1.1);
       }
@@ -777,12 +775,16 @@ export class Diorama {
     for (const d of v.drops ?? []) {
       if (!d.count) continue;
       alive.add(d.id);
+      const view=this.scene.cameras.main.worldView;
+      if(view.width>0 && (d.x<view.left-90||d.x>view.right+90||d.y<view.top-100||d.y>view.bottom+100)){
+        this.dropViews.get(d.id)?.setVisible(false);continue;
+      }
       let g = this.dropViews.get(d.id);
       if (!g) {
         g = this.scene.add.graphics();
         this.dropViews.set(d.id, g);
       }
-      g.clear().setPosition(d.x, d.y).setDepth(1631);
+      g.clear().setVisible(true).setPosition(d.x, d.y).setDepth(1631);
       const pile = Math.min(13, d.count),
         salt = d.id * 0.754;
       g.fillStyle(0x547d86, 0.2).fillEllipse(
@@ -830,7 +832,7 @@ export class Diorama {
         x,
         y - 1,
         k,
-        sz * (k === "coin" ? 1.3 : k === "coal" ? 1.15 : 0.65),
+        sz * (k === "coin" ? 1.3 : k === "coal" ? 1.35 : .88),
       );
       return;
     }
@@ -1120,10 +1122,10 @@ export class Diorama {
         [15, 8.6],
       ]);
     } else {
-      // Original stepped, two-sided steel pick head; timber grip remains separate.
-      face(0x28485b,[[11,-15],[16,-15],[16,-11],[20,-11],[20,-6],[22,-6],[22,6],[20,6],[20,11],[16,11],[16,15],[11,15],[11,10],[15,10],[15,5],[17,5],[17,-5],[15,-5],[15,-10],[11,-10]]);
-      face(gold?0xffcf6d:0x9fd4d9,[[12,-14],[15,-14],[15,-10],[19,-10],[19,-5],[21,-5],[21,5],[19,5],[19,10],[15,10],[15,14],[12,14],[12,11],[16,11],[16,6],[18,6],[18,-6],[16,-6],[16,-11],[12,-11]]);
-      face(0xe7eee1,[[12,-14],[15,-14],[15,-10],[12,-10]]);
+      // Smooth, curved double-ended steel head with tapered tips, like a real pickaxe.
+      face(0x28485b, [[8,-16],[12,-14],[16,-11],[19,-7],[20.2,-3],[20.7,0],[20.2,3],[19,7],[16,11],[12,14],[8,16],[11,11],[13.5,7],[15,3.5],[15.5,0],[15,-3.5],[13.5,-7],[11,-11]]);
+      face(gold ? 0xffcf6d : 0x99c8cf, [[9.8,-14],[13,-12.2],[16.5,-9.5],[18.2,-6],[19,-3],[19.5,0],[19,3],[18.2,6],[16.5,9.5],[13,12.2],[9.8,14],[12.3,10.6],[14.8,6.5],[16.3,2.5],[16.7,0],[16.3,-2.5],[14.8,-6.5],[12.3,-10.6]]);
+      face(0xe7eee1, [[10,-14],[13,-12.2],[16.5,-9.5],[18.1,-6],[19,-3],[17.5,-3.6],[16.3,-7.5],[14.6,-9.8]]);
 
     }
     const r = pt(14, -2);
@@ -1271,69 +1273,23 @@ export class Diorama {
         .fillEllipse(x - 1 * s, y - 2.7 * s, 4 * s, 2 * s);
       return;
     }
-    // Rails and planks have a long, skewed top face, unlike coal chunks.
-    const long = resource === "coal" ? 4.7 : 9,
-      depth = resource === "coal" ? 3.8 : 2.4;
-    const u = [long * s, long * 0.29 * s],
-      v = [-depth * s, depth * 0.53 * s],
-      h = (resource === "coal" ? 4.4 : 2.9) * s;
-    const corners = [
-      [x - u[0] - v[0], y - u[1] - v[1]],
-      [x + u[0] - v[0], y + u[1] - v[1]],
-      [x + u[0] + v[0], y + u[1] + v[1]],
-      [x - u[0] + v[0], y - u[1] + v[1]],
-    ];
-    const colors =
-      resource === "wood"
-        ? [0xf6b96c, 0xa46c3d, 0xd48a4a]
-        : resource === "scrap"
-          ? [0xb1d6e0, 0x50758e, 0x728d9f]
-          : [0x536d83, 0x263d50, 0x334f65];
-    const poly = (color: number, ps: number[][]) =>
-      g.fillStyle(color).fillPoints(
-        ps.map(([x, y]) => new Phaser.Math.Vector2(x, y)),
-        true,
-      );
-    const side = (a: number, b: number, c: number) =>
-      poly(c, [
-        corners[a],
-        corners[b],
-        [corners[b][0], corners[b][1] + h],
-        [corners[a][0], corners[a][1] + h],
-      ]);
-    side(1, 2, colors[1]);
-    side(2, 3, colors[2]);
-    poly(colors[0], corners);
-    if (resource === "coal")
-      poly(0x688396, [corners[0], [x, y - 2 * s], corners[1]]);
-    else
-      g.lineStyle(
-        0.85 * s,
-        resource === "wood" ? 0xffd49a : 0xe0f5f3,
-        0.85,
-      ).lineBetween(
-        x - u[0] * 0.8,
-        y - u[1] * 0.8,
-        x + u[0] * 0.7,
-        y + u[1] * 0.7,
-      );
+    // All material particles/requirements are the same faceted shapes as HUD SVGs.
+    const factor=(resource==="coal"?.37:.44)*s;
+    const stroke=resource==="wood"?0x91623e:resource==="scrap"?0x516471:0x182b37;
+    for(const f of RESOURCE_FACES[resource]){
+      const ps=f.points.map(([u,v])=>new Phaser.Math.Vector2(x+(u-24)*factor,y+(v-25)*factor));
+      g.fillStyle(f.fill,1).fillPoints(ps,true).lineStyle(.78*s,stroke,1).strokePoints(ps,true);
+    }
   }
-  private renderTransfers(m: Shift) {
-    for (const e of m.transfers) {
-      const t = (m.age - e.age) / 0.39;
-      if (t < 0 || t > 1) continue;
-      const f = 1 - (1 - t) * (1 - t),
-        flight = Math.sin(Math.PI * t) * 15;
-      const x = Phaser.Math.Linear(e.fromX, e.toX, f),
-        y = Phaser.Math.Linear(e.fromY, e.toY, f);
-      this.chips.fillStyle(0x456979, 0.15).fillEllipse(x, y + 4, 10, 3.5);
-      this.item(
-        this.chips,
-        x,
-        y - flight,
-        e.resource,
-        0.8 + 0.18 * Math.sin(Math.PI * t),
-      );
+  private renderTransfers(m:Shift){
+    for(const e of m.transfers)for(let i=0;i<Math.min(5,e.particles??1);i++){
+      const t=(m.age-e.age-i*.022)/.30;
+      if(t<0||t>1)continue;
+      const f=1-(1-t)*(1-t),arc=Math.sin(Math.PI*t);
+      const x=Phaser.Math.Linear(e.fromX,e.toX,f)+arc*(i-2)*4,
+        y=Phaser.Math.Linear(e.fromY,e.toY,f)-arc*(14+i*3);
+      this.chips.fillStyle(0x456979,.15).fillEllipse(x,y+4,10,3.5);
+      this.item(this.chips,x,y,e.resource,.85+.18*arc);
     }
   }
   private purchasePads(m: Shift) {
@@ -1350,9 +1306,10 @@ export class Diorama {
           }[];
         }
       ).pads ?? [];
-    const seen = new Set<Place>();
+    const seen = new Set<string>();
     for (const p of pads) {
-      seen.add(p.site);
+      const identity=p.site+":"+p.key;
+      seen.add(identity);
       const r = p.radius || 13,
         x = p.x,
         y = p.y;
@@ -1369,17 +1326,16 @@ export class Diorama {
         inside || selected,
       );
       const g = this.signs;
-      if (p.key === "axe" || p.key === "pick") {
-        this.badge(g, x, y - 1, 0x28665d, 11.5);
-        this.tool(
-          g,
-          x - 2,
-          y + 2,
-          -0.63,
-          p.key === "axe" ? "wood" : "coal",
-          0.34,
-          true,
-        );
+      if (isUpgrade(p.key)) {
+        const asset=UPGRADE_PADS[p.key].icon;
+        this.badge(g,x,y-3,0xe9f6dc,15);
+        let im=this.padIcons.get(identity);
+        if(!im){im=this.image(asset,x,y,.55).setOrigin(.5).setDepth(1642);this.padIcons.set(identity,im);}
+        im.setVisible(true).setPosition(x-4,y-5).setDisplaySize(23,23);
+        // Two upward chevrons always mean an improvement, not a building or service.
+        g.fillStyle(0x28775a).fillRoundedRect(x+6,y-13,14,18,4);
+        for(let j=0;j<2;j++)g.lineStyle(2,0xf5f6df).beginPath()
+          .moveTo(x+9,y-8+j*6).lineTo(x+13,y-12+j*6).lineTo(x+17,y-8+j*6).strokePath();
       } else
         g.fillStyle(0x1c745d, 0.92)
           .fillCircle(x, y, 8)
@@ -1395,23 +1351,28 @@ export class Diorama {
           y + 5,
           clamp(order.progress / Math.max(1, order.total)),
         );
-      const tag = this.padLabels.get(p.site)!;
+      let tag=this.padLabels.get(identity);
+      if(!tag){
+        tag=this.scene.add.text(0,0,"",{fontFamily:"system-ui,sans-serif",fontSize:"11px",fontStyle:"bold",color:"#fff7d1",backgroundColor:"#285849",padding:{x:4,y:2}}).setOrigin(.5).setDepth(1643).setResolution(2);
+        this.padLabels.set(identity,tag);
+      }
       const hasRecipe = (m as Shift & Extract).recipeAt?.(p.site)?.length ?? 0;
-      const isTool = p.key === "axe" || p.key === "pick";
+      const isTool = isUpgrade(p.key);
       tag.setVisible((close || !!order) && (isTool || !hasRecipe));
       if ((close || order) && (isTool || !hasRecipe)) {
         const st = sites.find((s) => s.id === p.site)!,
           dir = p.x < st.x ? -1 : 1;
-        tag.setPosition(x + dir * 11, y + 15);
-        const price = p.label.match(/(\d+)\s*(?:жет\.?|монет|₽)/i)?.[1];
+        tag.setPosition(x + (isTool?0:dir*11), y + (isTool?19:15));
+        const price = m.costFor(p.key)?.coins || p.label.match(/(\d+)\s*(?:жет\.?|монет|₽)/i)?.[1];
         const count = order
           ? order.progress + "/" + order.total
           : (price ?? "");
-        const msg = count;
+        const msg = String(count);
         if (tag.text !== msg) tag.setText(msg);
       }
     }
     for (const [k, v] of this.padLabels) if (!seen.has(k)) v.setVisible(false);
+    for(const [k,v] of this.padIcons)if(!seen.has(k))v.setVisible(false);
   }
   private wayfinder(m: Shift, id: Place) {
     if (m.lost || m.done || (m.battle && m.battle.departure >= 0)) return;
@@ -1613,7 +1574,7 @@ export class Diorama {
           g.fillStyle(0x927554).fillRoundedRect(p.x-4,p.y-4,9,5,1);
       }
       if(built)for(let i=0;i<view.tiles.length;i++)view.tiles[i]
-        .setVisible(ratio>0 && (i===1 || ratio>.25+i*.16))
+        .setVisible(ratio>0 && (i===Math.floor(view.tiles.length/2) || ratio>.2+(i/view.tiles.length)*.6))
         .setAlpha(.62+.38*ratio);
       if(f.tower){
         const inward=site.side==="north"||site.side==="west"?38:-38;

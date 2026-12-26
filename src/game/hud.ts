@@ -1,3 +1,4 @@
+import { isUpgrade } from "./upgrades.ts";
 import type { AlphaShift } from "./alpha.ts";
 const badge = (icon: string, value: string | number, title: string) =>
   '<span class="hud-chip" title="' +
@@ -97,7 +98,7 @@ export function actionDisplay(
   text: string,
   fullLabel: string,
 ): string {
-  const position = m.near(),
+  const position = m.purchaseSite(),
     c = position && m.orderAt(position.id, key),
     cost = m.costFor(key);
   let result =
@@ -106,6 +107,7 @@ export function actionDisplay(
     '"></i><span class="action-word">' +
     (actionWords[key] ?? "") +
     "</span>";
+  if(isUpgrade(key)) result+='<i class="upgradeArrow" aria-hidden="true"></i>';
   if(key==="bottomless") result+="<b>∞</b>";
   if(key==="sword") result+="<b>+"+(m.sword+1)+"</b>";
   if (c) return result + "<b>" + c.progress + "/" + c.total + "</b>";

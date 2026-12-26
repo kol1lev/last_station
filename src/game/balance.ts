@@ -7,6 +7,8 @@ export const B = {
   actionSec: 1.35,
   pickupSec: 0.32,
   unloadSec: 0.23,
+  storeUnloadSec: .065,
+  storeUnloadBatches: 6,
   purchaseSec: 0.12,
   passengerSpeed: 67,
   firstGuests: 5,

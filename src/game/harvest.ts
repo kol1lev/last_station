@@ -1,4 +1,4 @@
-import { POINTS, RESOURCE_POCKETS } from "./layout.ts";
+import { POINTS, RESOURCE_POCKETS, NEW_POCKETS, EXPANSION } from "./layout.ts";
 export type HarvestResource = "wood" | "coal";
 export type GatherNode = {
   id: number;
@@ -75,11 +75,11 @@ const quarryOffsets = [
   [138, 109],
 ];
 const forest = groveOffsets.map(([x, y], i) => [
-  Math.max(820 + (i % 3) * 2, x + POINTS.wood.x),
+  Math.max(820 + EXPANSION.x + (i % 3) * 2, x + POINTS.wood.x),
   y + POINTS.wood.y + (i < 5 ? 30 : i < 10 ? 18 : 0),
 ]);
 const quarry = quarryOffsets.map(([x, y], i) => [
-  Math.min(792 - (i % 3) * 2, x + POINTS.coal.x),
+  Math.min(792 + EXPANSION.x - (i % 3) * 2, x + POINTS.coal.x),
   y + POINTS.coal.y,
 ]);
 const pocketOffsets = [
@@ -100,6 +100,22 @@ for (const c of RESOURCE_POCKETS.wood)
   for (const [x, y] of pocketOffsets) forest.push([c.x + x, c.y + y]);
 for (const c of RESOURCE_POCKETS.coal)
   for (const [x, y] of pocketOffsets) quarry.push([c.x + x, c.y + y]);
+// Keep all 98 original ids in the same order; additions use disjoint id ranges.
+const additions={wood:[] as number[][],coal:[] as number[][]};
+const border = [[-130,-72],[-105,85],[-155,6],[127,-77],[145,23],[120,90],[-10,103],[24,-99]];
+const forestRim=[[-140,175],[-83,182],[-25,178],[35,180],[95,176],[155,164],[182,120],[185,58],[177,4]];
+const quarryRim=[[-181,-105],[-190,-45],[-181,10],[-187,72],[-179,132],[-117,161],[-60,165],[0,159],[60,161]];
+for(const k of ["wood","coal"] as const){
+ const central=POINTS[k];
+ for(const [x,y] of (k==="wood"?forestRim:quarryRim))additions[k].push([central.x+x,central.y+y]);
+ for(const c of RESOURCE_POCKETS[k])for(const [x,y] of border)additions[k].push([c.x+x,c.y+y]);
+ for(const c of NEW_POCKETS[k])for(let row=0;row<4;row++)for(let col=0;col<6;col++){
+   // Each actual harvesting district has gaps and staggered access lanes.
+   const x=c.x+(col-2.5)*55+(row%2?12:-8);
+   const y=c.y+(row-1.5)*59+((col*13+row*7)%15-7);
+   additions[k].push([x,y]);
+ }
+}
 export type GroundDrop = {
   id: number;
   resource: HarvestResource;
@@ -108,18 +124,31 @@ export type GroundDrop = {
   count: number;
 };
 export const toolPrice = [9, 24, 54];
+// Clear the newly laid hall→workshop path; stable ids still restore their hp and drops.
+const roadClearance:Record<number,[number,number]>={
+  113:[1105,805],114:[1080,835],118:[1060,880],119:[1130,975],
+  123:[1035,850],124:[1065,800],407:[990,960],408:[990,845],
+};
 export function createNodes(): GatherNode[] {
-  return (["wood", "coal"] as const).flatMap((resource, k) =>
-    (k ? quarry : forest).map(([x, y], i) => ({
-      id: k * 100 + i,
+  const nodes:GatherNode[]=[];
+  for(const [k,resource] of (["wood","coal"] as const).entries()){
+    const coords=[...(k?quarry:forest),...additions[resource]];
+    coords.forEach(([x,y],i)=>{
+      const id=i<49?k*100+i:(k?400:200)+i-49;
+      if(roadClearance[id])[x,y]=roadClearance[id];
+      if(i>=49&&nodes.some(n=>n.resource===resource&&Math.hypot(n.x-x,n.y-y)<32))return;
+      nodes.push({
+      id,
       resource,
       x,
       y,
       hp: k ? 4 : 3,
       maxHp: k ? 4 : 3,
       regrow: 0,
-    })),
-  );
+      });
+    });
+  }
+  return nodes;
 }
 export const harvestRadius = (level: number) => [52, 70, 84, 98][level] ?? 98;
 export const harvestInterval = (level: number) =>

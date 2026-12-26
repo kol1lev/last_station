@@ -286,6 +286,7 @@ export class GameScene extends Phaser.Scene {
   private renderUI() {
     let m = this.shift;
     let site = m.near();
+    const purchaseSite=m.purchaseSite(), availableActions=m.actionsForPlayer();
     const admission = m.admission;
     this.placeAdmissionBadge();
     let summary = [
@@ -318,7 +319,8 @@ export class GameScene extends Phaser.Scene {
       m.done,
       m.lost,
       this.halted,
-      m.actions(site?.id).map((a) => a.label),
+      purchaseSite?.id,
+      availableActions.map((a)=>a.label),
     ].join("/");
     this.renderInfo();
     if (summary === this.lastUI) return;
@@ -446,9 +448,9 @@ export class GameScene extends Phaser.Scene {
               : "дежурная точка")
       : "";
     let actions = $("actions");
-    const choices = this.halted || m.lost || m.done ? [] : m.actions(site?.id);
+    const choices = this.halted || m.lost || m.done ? [] : availableActions;
     const display = choices.map((a) => {
-      const c = site ? m.orderAt(site.id, a.key) : undefined;
+      const c = purchaseSite ? m.orderAt(purchaseSite.id, a.key) : undefined;
       return {
         ...a,
         text: c ? c.label + " " + c.progress + "/" + c.total : a.label,

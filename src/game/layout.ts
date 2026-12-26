@@ -1,38 +1,37 @@
 /** One continuous yard; central work sites stay close while trails lead to reserve resource pockets. */
 export const WORLD = {
-  width: 1840,
-  height: 1160,
+  width: 2520,
+  height: 1640,
   left: 43,
-  right: 1797,
+  right: 2477,
   top: 90,
-  bottom: 1117,
-  revision: 3,
+  bottom: 1597,
+  revision: 4,
 } as const;
-export const SPAWN = { x: 920, y: 580 } as const;
-export const POINTS = {
-  coal: { x: 675, y: 575 },
-  wood: { x: 920, y: 745 },
-  scrap: { x: 1210, y: 575 },
-  stove: { x: 1055, y: 540 },
-  hall: { x: 920, y: 452 },
-  workshop: { x: 665, y: 795 },
-  store: { x: 1250, y: 825 },
-  canteen: { x: 1215, y: 375 },
-  defense: { x: 1450, y: 695 },
-  train: { x: 1280, y: 290 },
-  siding: { x: 410, y: 350 },
-  yardCart: { x: 630, y: 310 },
+export const EXPANSION = { x:340,y:240 } as const;
+export const SPAWN = { x:1260,y:820 } as const;
+export const v3Points = {
+  coal: { x:675,y:575 },wood:{x:920,y:745},scrap:{x:1210,y:575},
+  stove:{x:1055,y:540},hall:{x:920,y:452},workshop:{x:665,y:795},
+  store:{x:1250,y:825},canteen:{x:1215,y:375},defense:{x:1450,y:695},
+  train:{x:1280,y:290},siding:{x:410,y:350},yardCart:{x:630,y:310},
 } as const;
+const expanded=(x:number,y:number)=>({x:x+EXPANSION.x,y:y+EXPANSION.y});
+export const POINTS = Object.fromEntries(Object.entries(v3Points).map(([k,p])=>[k,expanded(p.x,p.y)])) as Record<keyof typeof v3Points,{x:number;y:number}>;
 // Stable IDs in the original centre do not change as the map grows.
 export const RESOURCE_POCKETS = {
   wood: [
-    { x: 480, y: 950 },
-    { x: 1390, y: 980 },
+    expanded(480,950),
+    expanded(1390,980),
   ],
   coal: [
-    { x: 260, y: 640 },
-    { x: 405, y: 190 },
+    expanded(260,640),
+    expanded(405,190),
   ],
+} as const;
+export const NEW_POCKETS = {
+  wood:[{x:370,y:1230},{x:2080,y:1320},{x:1440,y:1420}],
+  coal:[{x:300,y:500},{x:430,y:865},{x:1850,y:640}],
 } as const;
 export const previousPoints = {
   coal: { x: 475, y: 445 },
@@ -63,6 +62,7 @@ export const oldPoints = {
   yardCart: { x: 320, y: 129 },
 } as const;
 export function migratePosition(x: number, y: number, from: number = 1) {
+  if(from===3)return { x:Math.max(WORLD.left,Math.min(WORLD.right,x+EXPANSION.x)), y:Math.max(WORLD.top,Math.min(WORLD.bottom,y+EXPANSION.y)) };
   const old = from === 2 ? previousPoints : oldPoints;
   const key = (Object.keys(old) as (keyof typeof oldPoints)[]).sort(
     (a, b) =>
@@ -73,9 +73,9 @@ export function migratePosition(x: number, y: number, from: number = 1) {
   // A person standing on an old building pad follows that building to its new position.
   const atBuilding = Math.hypot(x - old[key].x, y - old[key].y) < 72;
   const tx =
-    from === 2 && !atBuilding ? x + 200 : x + POINTS[key].x - old[key].x;
+    from === 2 && !atBuilding ? x + 200 + EXPANSION.x : x + POINTS[key].x - old[key].x;
   const ty =
-    from === 2 && !atBuilding ? y + 130 : y + POINTS[key].y - old[key].y;
+    from === 2 && !atBuilding ? y + 130 + EXPANSION.y : y + POINTS[key].y - old[key].y;
   return {
     x: Math.max(WORLD.left, Math.min(WORLD.right, tx)),
     y: Math.max(WORLD.top, Math.min(WORLD.bottom, ty)),

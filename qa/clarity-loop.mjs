@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { AlphaShift } from "../src/game/alpha.ts";
 import { sites } from "../src/game/core.ts";
-import { WORLD, SPAWN, POINTS, previousPoints } from "../src/game/layout.ts";
+import { WORLD, SPAWN, POINTS, previousPoints, RESOURCE_POCKETS } from "../src/game/layout.ts";
 import {
   nextStep,
   siteCard,
@@ -26,9 +26,9 @@ const until = (predicate, q = m, secs = 20) => {
     q.tick(dt, 0, 0);
   assert(predicate());
 };
-assert.equal(WORLD.width, 1840);
-assert.equal(WORLD.height, 1160);
-assert.equal(m.nodes.length, 98);
+assert.equal(WORLD.width, 2520);
+assert.equal(WORLD.height, 1640);
+assert(m.nodes.length > 250);
 assert.deepEqual([m.x, m.y], [SPAWN.x, SPAWN.y]);
 assert(POINTS.stove.x > POINTS.hall.x + 100);
 assert(
@@ -71,10 +71,10 @@ for (const k of Object.keys(resourceInfo)) {
   assert(card.title && card.effect);
 }
 const outer = new AlphaShift();
-go({ x: 480, y: 950 }, outer);
+go(RESOURCE_POCKETS.wood[0], outer);
 until(() => outer.bag.wood >= 3, outer);
 assert(outer.strikes.some((s) => s.node >= 25 && s.node < 100));
-go({ x: 260, y: 640 }, outer);
+go(RESOURCE_POCKETS.coal[0], outer);
 until(() => outer.bag.coal >= 3, outer);
 assert(outer.strikes.some((s) => s.node >= 125));
 console.log(
@@ -103,7 +103,7 @@ assert.deepEqual(
     [112, "coal", 7],
   ],
 );
-assert.equal(restored.nodes.length, 98);
+assert.equal(restored.nodes.length, m.nodes.length);
 assert(restored.x > 1248 && restored.y > 759);
 for (let p of restored.drops) {
   let n = restored.nodes.find((n) => n.id === p.id);

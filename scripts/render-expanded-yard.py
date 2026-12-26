@@ -1,0 +1,235 @@
+"""Extended original station ground; no other assets are written.
+Run: python scripts/render-expanded-yard.py
+"""
+from math import pi,cos,sin,sqrt
+from pathlib import Path
+import random,html
+
+DIR=Path(__file__).resolve().parents[1]/'public'/'art'
+gold='#ffbf48'; amber='#e99437'; teak='#b67e4c'; rust='#ef743d'; blue='#396878'; dark='#254959'; ink='#203d4e'; snow='#e9ffff'; pine='#417e79'; glaze='#81bec6'; iron='#7c9ba7'
+def pts(p):return ' '.join(f'{x:.2f},{y:.2f}' for x,y in p)
+def shade(c,light):
+ rgb=tuple(int(c.lstrip("#")[i:i+2],16) for i in (0,2,4));return '#'+''.join(f'{min(255,max(0,round(i*light))):02x}' for i in rgb)
+def iso(p):x,y,z=p;return (.86*x-.72*y,.32*x+.45*y-.96*z)
+class Mesh:
+ def __init__(s):s.faces=[]
+ def face(s,p,col,light=1):
+  p=list(p);depth=sum(x*0.51+y*.62+z*.47 for x,y,z in p)/len(p)
+  s.faces.append((depth,[iso(q) for q in p],shade(col,light)))
+ def box(s,x,y,z,w,d,h,c):
+  x0=x-w/2;x1=x+w/2;y0=y-d/2;y1=y+d/2;u=z+h
+  s.face([(x1,y0,z),(x1,y1,z),(x1,y1,u),(x1,y0,u)],c,.72)
+  s.face([(x0,y1,z),(x1,y1,z),(x1,y1,u),(x0,y1,u)],c,.9)
+  s.face([(x0,y0,u),(x1,y0,u),(x1,y1,u),(x0,y1,u)],c,1.09)
+ def cyl(s,x,y,z,r,h,c,n=12,top=None,r2=None):
+  r2=r if r2 is None else r2;a=[2*pi*(i+.5)/n for i in range(n)];pts0=[(x+r*cos(a1),y+r*sin(a1),z) for a1 in a];pts1=[(x+r2*cos(a1),y+r2*sin(a1),z+h) for a1 in a]
+  for i in range(n):
+   j=(i+1)%n;ang=(a[i]+pi/n);nx,ny=cos(ang),sin(ang)
+   if nx*.51+ny*.62>-.06:s.face([pts0[i],pts0[j],pts1[j],pts1[i]],c,.80+.17*ny-.09*nx)
+  s.face(pts1,top or c,1.09)
+ def ball(s,x,y,z,rx,ry,rz,c):
+  n=12;nn=7
+  def v(i,j):
+   a=2*pi*i/n;t=-pi/2+pi*j/nn;return(x+rx*cos(t)*cos(a),y+ry*cos(t)*sin(a),z+rz*sin(t))
+  for j in range(nn):
+   for i in range(n):
+    a=2*pi*(i+.5)/n;t=-pi/2+pi*(j+.5)/nn
+    vx,vy,vz=cos(t)*cos(a),cos(t)*sin(a),sin(t)
+    if vx*.51+vy*.62+vz*.47<0:continue
+    s.face([v(i,j),v(i+1,j),v(i+1,j+1),v(i,j+1)],c,.81+vy*.11-vx*.13+vz*.18)
+ def blockroof(s,x,y,z,w,d,h,c):
+  l=x-w/2;r=x+w/2;a=y-d/2;b=y+d/2
+  s.face([(r,a,z),(r,b,z),(r,y,z+h)],c,.62);s.face([(l,b,z),(r,b,z),(r,y,z+h),(l,y,z+h)],c,1.04);s.face([(l,a,z),(r,a,z),(r,y,z+h),(l,y,z+h)],c,.89)
+ def content(s):
+  return ''.join('<polygon points="'+pts(p)+'" fill="'+c+'" stroke="'+c+'" stroke-width=".025" stroke-linejoin="round"/>' for _,p,c in s.faces)
+ def svg(s,name,w,h,shadow=.72):
+  pp=[p for _,face,c in s.faces for p in face];left=min(p[0] for p in pp);right=max(p[0] for p in pp);upper=min(p[1] for p in pp);bottom=max(p[1] for p in pp);sc=min(w*.93/(right-left),h*.87/(bottom-upper));tx=w/2-(right+left)*sc/2;ty=h*.91-bottom*sc
+  shadow1=f'<ellipse cx="{w*.51}" cy="{h*.86}" rx="{(right-left)*sc*.44}" ry="{w*.060}" fill="#547b99" opacity=".23"/>'
+  (DIR/(name+'.svg')).write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{shadow1}<g transform="translate({tx:.2f} {ty:.2f}) scale({sc:.3f})">'+s.content()+'</g></svg>')
+def terrain():
+ rng=random.Random(912);a=[]
+ def path(d,c,extra=''):a.append(f'<path d="{d}" fill="{c}" {extra}/>')
+ def poly(q,c,extra=''):a.append('<polygon points="'+pts(q)+'" fill="'+c+'" '+extra+'/>')
+ def line(d,c,w,extra=''):path(d,'none',f'stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round" '+extra)
+ def ell(x,y,rx,ry,c,o=1):a.append(f'<ellipse cx="{x}" cy="{y}" rx="{rx}" ry="{ry}" fill="{c}" opacity="{o}"/>')
+ def tile(x,y,w,d,h,c,side):
+  poly([(x-w,y),(x,y+d),(x,y+d+h),(x-w,y+h)],side);poly([(x,y+d),(x+w,y),(x+w,y+h),(x,y+d+h)],shade(side,.88));poly([(x-w,y),(x,y-d),(x+w,y),(x,y+d)],c)
+ def sign(x,y):
+  m=Mesh();m.box(0,0,0,.25,.23,1.15,blue);m.box(0,0,1.15,.64,.32,.73,'#3d6374');m.box(0,.18,1.27,.40,.06,.43,'#ffd17a');m.blockroof(0,0,1.89,.82,.49,.24,snow)
+  a.append(f'<g transform="translate({x} {y}) scale(12)">{m.content()}</g>')
+ def tree(x,y,s):
+  ell(x+3*s,y+1.2*s,12*s,4.3*s,'#7998aa',.32)
+  path(f'M{x-1.4*s} {y}v{-12*s}h{3*s}v{12*s}z','#697981')
+  for j,(h,w) in enumerate([(29,14),(35,11),(40,8)]):
+   v=y-(j*8+4)*s;top=y-h*s
+   poly([(x,top),(x+w*s,v-1*s),(x+1*s,v+3*s),(x-w*s,v)],'#57887f');poly([(x,top),(x+1*s,v+3*s),(x+w*s,v-1*s)],'#427373')
+   poly([(x,top-1*s),(x+w*.67*s,v-5*s),(x+3*s,v-5*s),(x+1*s,v-3*s),(x-4*s,v-4*s),(x-w*.62*s,v-3*s)],'#e8f7f5')
+ # Wide, original winter basin with a small crossroads around the keeper.
+ W,H=2520,1640
+ new_biomes=[(370,1230,True),(2080,1320,True),(1440,1420,True),(300,500,False),(430,865,False),(1850,640,False)]
+ all_biomes=new_biomes+[(1260,1000,True),(1015,816,False),(820,1190,True),(1730,1220,True),(600,880,False),(745,430,False)]
+ def safe(x,y):
+  return all(((x-cx)/220)**2+((y-cy)/165)**2>1.15 for cx,cy,_ in all_biomes)
+ a.append('<defs><linearGradient id="snow" x2=".8" y2="1"><stop stop-color="#b8dbea"/><stop offset=".70" stop-color="#daecdf"/><stop offset="1" stop-color="#c5e2de"/></linearGradient><pattern id="walk" width="42" height="25" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><rect width="42" height="25" fill="#c0cec2"/><path d="M0 0H42M0 12H42M6 0v12m22 0v12" fill="none" stroke="#9fb6ae" stroke-width="1.1"/></pattern></defs>')
+ a.append(f'<rect width="{W}" height="{H}" fill="url(#snow)"/>')
+ # The expanded basin has its own perimeter: a partially frozen western river,
+ # a ridged snow bluff on the east, sheltered lower meadows and scattered stones.
+ # These are ground details, not fake sources or impassable walls.
+ # Natural snowy banks span the actual larger canvas; no embedded rectangle.
+ for q in [
+  [(-40,30),(100,54),(185,98),(248,164),(225,250),(75,331),(-40,390)],
+  [(-35,1000),(100,1018),(185,1125),(170,1290),(305,1430),(380,1658),(-35,1658)],
+  [(2060,1660),(2130,1560),(2285,1480),(2470,1450),(2560,1500),(2560,1660)],
+  [(2440,-30),(2330,60),(2280,174),(2315,300),(2420,395),(2550,428),(2550,-30)],
+  [(2520,618),(2425,670),(2384,782),(2394,890),(2483,982),(2540,966),(2550,618)],
+ ]:
+  poly(q,'#97bfce');poly([(x,y-13) for x,y in q],'#b0d4da');poly([(x,y-24) for x,y in q],'#e2f1e9')
+ # A frozen meandering stream; muted blue snow banks and ice cracks.
+ d="M70 -30 Q250 150 150 288 Q65 425 130 560 Q200 680 168 814 Q130 963 242 1075 Q295 1140 278 1210 Q265 1390 320 1494 Q420 1585 510 1660"
+ line(d,'#98c5cf',72);line(d,'#cfe4e6',61);line(d,'#b1d6e2',47);line(d,'#d8f0ef',34,'opacity=".7"')
+ for y in range(72,1560,74):
+  x=150+65*sin(y*.012)+max(0,y-880)*.14
+  line(f'M{x-10} {y}l10 -5 -3 -6 12 -8','#85b9cc',1.2,'opacity=".45"')
+ # Every annex has snow paths linking old and new work areas, following curves.
+ new_paths=[
+ 'M300 500 Q370 584 418 679 Q480 745 600 880',
+ 'M430 865 Q452 989 500 1070 Q562 1160 620 1190',
+ 'M370 1230 Q435 1245 490 1250 Q534 1220 620 1190',
+ 'M820 1190 Q940 1330 1090 1396 Q1240 1460 1440 1420',
+ 'M1440 1420 Q1670 1460 1730 1220 Q1820 1180 2080 1320',
+ 'M2080 1320 Q2260 1240 2250 1080 Q2180 998 1978 1021',
+ 'M1850 640 Q1982 634 2114 729 Q2244 819 2070 940',
+ 'M1850 640 Q1800 575 1620 530'
+ ]
+ for d in new_paths:
+  line(d,'#98b6b9',31);line(d,'#e2efe5',26);line(d,'url(#walk)',20)
+ a.append('<g transform="translate(340 240)">')
+ # Covered-over perimeter tracks, narrow routes and snowed-out side paths.
+ outer_paths=[
+ 'M405 190 Q382 285 410 350 Q313 412 270 526 Q277 588 260 640 Q291 720 434 776 Q555 870 665 795',
+ 'M665 795 Q576 890 480 950 Q586 1040 732 1017 Q907 1062 1250 825',
+ 'M1250 825 Q1340 915 1390 980 Q1541 1012 1638 781 Q1645 703 1450 695',
+ 'M1280 290 Q1392 340 1474 532 Q1531 626 1450 695'
+ ]
+ for d in outer_paths:
+  line(d,'#aec7c6',29);line(d,'#e2efe5',25);line(d,'url(#walk)',19)
+ for x,y,w in [(280,496,32),(356,691,27),(514,924,29),(1335,965,27),(1608,906,26),(1580,582,29)]:
+  # Wood handrail/stake at turns, with cross-slats.
+  line(f'M{x-w} {y+3}l{w*2} 0','#788b7e',4)
+  for t in range(-w,w+1,10):
+   poly([(x+t-3,y+5),(x+t-3,y-11),(x+t,y-13),(x+t+3,y-10),(x+t+3,y+5)],'#b69a76')
+   line(f'M{x+t-2} {y-10}l4 -2','#f2f6ec',2)
+ a.append('<g transform="translate(200 130)">')
+ for yy in [50,91]:
+  d=f'M390 {yy+450*.041:.1f}L1700 {yy+1760*.041:.1f}';line(d,'#95b2b7',30);line(d,'#819ca1',24);line(d,'#90aaae',18)
+  for i in range(33,143):
+   x=i*12;y=yy+(x+60)*.041;poly([(x-4,y-12),(x+1,y-12),(x+6,y+12),(x+1,y+12)],'#607e88')
+  for v in [-7.8,7.8]:
+   line(f'M390 {yy+v+450*.041:.1f}l1310 {1310*.041:.2f}','#42616f',4.5);line(f'M390 {yy+v-1+450*.041:.1f}l1310 {1310*.041:.2f}','#e5eeeb',1.5)
+ # Raised rail platform aligned to the restored train and its two coaches.
+ A=[(431,112),(1147,142),(1249,182),(533,152)]
+ poly(A,'#dba573');poly([A[3],A[2],(1249,195),(533,165)],'#99674e');poly([A[0],A[3],(533,165),(431,125)],'#af8362')
+ for i in range(48):
+  x=433+i*14.8;y=112+(x-431)*.041;line(f'M{x} {y}l99 39','#bd9067',1.7)
+ line('M533 152l716 30','#fce0a4',4)
+ for x in [580,714,915,1064,1192]:
+  y=152+(x-533)*.041
+  for j in range(4):poly([(x-24-j*1.2,y+10+j*3.6),(x+24+j*2,y+12+j*3.6),(x+27+j*2,y+15+j*3.6),(x-22-j*1.5,y+14+j*3.6)],'#bd9975')
+ # A visible central cross gives the opening intuitive geography. Outer roads
+ # branch naturally and remain distinct from the four task districts.
+ paths=[
+ 'M707 770 Q701 669 717 614 L720 452 Q726 380 720 322 Q711 250 715 181',
+ 'M475 445 Q518 421 704 450 Q810 441 855 410 Q921 429 1010 445',
+ 'M720 452 Q805 441 855 410 Q823 371 804 353 Q765 329 720 322',
+ 'M475 445 Q400 420 350 328 Q286 255 210 220',
+ 'M430 180 Q476 244 534 269 Q622 313 720 322',
+ 'M720 322 Q864 281 1015 245 Q1060 213 1080 160',
+ 'M475 445 Q443 540 465 665 Q504 731 635 757 Q719 784 790 772 Q986 767 1050 695',
+ 'M1010 445 Q1171 487 1250 565 Q1200 644 1050 695',
+ 'M1010 445 Q1058 341 1015 245',
+ 'M735 451 Q805 481 889 558 Q990 625 1050 695'
+ ]
+ for i,d in enumerate(paths):
+  w=38 if i<2 else 28
+  line(d,'#9fb8b9',w+8);line(d,'#e0f1e7',w+3);line(d,'url(#walk)',w-3);line(d,'#d5ded1',w*.44,'opacity=".48"')
+ # Worn, rounded paving around the central heater and hall.
+ ell(720,450,73,31,'#a2bbb8',.8);ell(720,447,68,28,'#edeee0');ell(720,447,61,23,'#becbc0')
+ for i in range(10):
+  q=(i+.4)*pi/5;line(f'M{720+cos(q)*28:.1f} {447+sin(q)*11:.1f}L{720+cos(q)*61:.1f} {447+sin(q)*23:.1f}','#a7bcb0',1.0)
+ # The isolated boiler apron has warm tan masonry and its own small walkway,
+ # visibly distinct from the grey station platform.
+ ell(855,408,83,42,'#9eafab',.62);ell(855,404,79,38,'#ede3c8');ell(855,404,68,31,'#d7bc94')
+ for i in range(10):
+  q=(i+.4)*pi/5;line(f'M{855+cos(q)*37:.1f} {404+sin(q)*17:.1f}L{855+cos(q)*68:.1f} {404+sin(q)*31:.1f}','#b89c7b',1.6)
+ # Resource coves. Their irregular shapes and interior tufts are all baked;
+ # collectible trees/rocks are separate runtime sprites.
+ def biome(cx,cy,rx,ry,base,edge,forest):
+  ang=[1,.91,1.02,.93,.97,.94,1.04,.91,.96,.90,1.05,.97,1.02,.94,1.05,.95]
+  def shell(r,dy):return [(cx+cos(i*pi/8)*rx*r*v,cy+sin(i*pi/8)*ry*r*v+dy) for i,v in enumerate(ang)]
+  poly(shell(1,9),'#9bbdc3');poly(shell(1,0),edge);poly(shell(.92,-1),base)
+  for i in range(95):
+   a2=i*2.39996;f=sqrt((i+.25)/95)*.90;x=cx+cos(a2)*rx*f;y=cy+sin(a2)*ry*f
+   if forest:
+    line(f'M{x-3} {y+1}l-2 -4 m3 4 l4 -5','#7a9d77',1.6,'opacity=".73"')
+    if i%4==0:ell(x+3,y+2,8,2.5,'#e6efe1',.68)
+   else:
+    poly([(x-5,y),(x+1,y-3.5),(x+4,y),(x+1,y+2)],'#8aabb4' if i%3 else '#738f9f')
+    if i%3==0:line(f'M{x-5} {y}l6 -3.5','#d6e6e5',1.2)
+ biome(720,630,178,158,'#aac6a7','#d1e4c9',True)
+ biome(475,446,173,142,'#aebfc6','#d4e6e3',False)
+ # Real harvesting districts outside the central square.
+ for cx,cy,forest in [(280,820,True),(1190,850,True),(60,510,False),(205,60,False)]:
+  biome(cx,cy,165,125,'#aac6a7' if forest else '#aebfc6','#d1e4c9' if forest else '#d4e6e3',forest)
+ # Walkable platform -> instrument workshop route skirts the forest to its west.
+ d='M720 322 Q691 392 648 437 Q582 471 566 531 Q554 596 465 665'
+ line(d,'#96b2b2',35);line(d,'#e1f1e8',31);line(d,'url(#walk)',24);line(d,'#dce7d7',7,'opacity=".52"')
+ # Loading yard, useful foundations, and later unlocked building footprints.
+ grounds=[(1010,425,91,35),(855,396,70,30),(720,305,107,40),(465,650,76,30),(1050,680,82,35),(1015,224,80,30),(1250,548,82,29)]
+ for n,(x,y,w,d) in enumerate(grounds):
+  tile(x,y,w,d,5,'#edf4e5','#819fa8');tile(x,y,w-4,d-1,2,'#bbcfc7' if n not in [1,2] else '#cdc6a9','#afc2ba')
+  for i in range(1,7):
+   t=i/7;line(f'M{x-w+w*t:.1f} {y-d*t:.1f}l{w:.1f} {d:.1f}','#e0eee0',1)
+ def fence(x,y,count,dx,dy):
+  for k in range(count-1):
+   xx=x+k*dx;yy=y+k*dy;line(f'M{xx} {yy-8}l{dx} {dy}','#837c70',4)
+  for k in range(count):
+   xx=x+k*dx;yy=y+k*dy;poly([(xx-3,yy),(xx-3,yy-17),(xx,yy-20),(xx+4,yy-17),(xx+4,yy)],'#999d8c');line(f'M{xx-2} {yy-16}l2 -2 2 .5','#f6fff5',2.5)
+ fence(575,298,5,10,4.1);fence(856,300,6,10,3.1);fence(1065,414,6,10,4);fence(306,540,6,10,-4);fence(860,767,6,10,-4.1);fence(1162,531,6,9,3.1)
+ for x,y in [(610,406),(828,420),(720+70,503),(656,525),(875,485),(612,613),(844,544),(603,315),(874,327),(1122,368),(1037,502),(890,651),(544,727),(397,641),(327,285),(511,267),(825,211),(1194,596),(1290,485)]:sign(x,y)
+ # Peripheral landscape details will be drawn in world coordinates.
+ for x,y in [(187,445),(269,531),(282,638),(376,794),(543,568),(610,477),(827,376),(857,531),(1080,628),(1287,680),(1321,464),(1027,318),(1190,253)]:
+  poly([(x-11,y),(x-7,y-8),(x+4,y-10),(x+12,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-9,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
+ a.append('</g>')
+ for x,y,k in [(95,565,1.5),(63,601,1.55),(315,398,1.3),(339,423,1.1),(163,722,1.3),(120,751,1.65),(85,773,1.4),(486,1080,1.5),(541,1095,1.65),(582,1111,1.25),(857,1103,1.55),(890,1111,1.4),(1201,1114,1.52),(1260,1104,1.30),(1660,1054,1.6),(1695,1034,1.45),(1750,1008,1.55),(1732,862,1.35),(1760,556,1.42),(1734,585,1.35),(1624,296,1.5),(1668,325,1.65),(1698,344,1.25),(459,254,1.3),(501,228,1.1),(1405,255,1.3),(1436,283,1.36),(1471,254,1.08)]:
+  if safe(x+340,y+240):tree(x,y,k)
+ for x,y in [(279,530),(334,756),(486,931),(554,1011),(680,1056),(826,990),(1009,1085),(1324,1027),(1476,938),(1666,821),(1630,633),(1728,428),(1488,386),(1120,258),(583,367)]:
+  poly([(x-13,y),(x-7,y-8),(x+4,y-10),(x+13,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-10,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
+ for x,y in [(308,605),(550,902),(803,1017),(1440,947),(1587,831),(1616,595),(1387,386),(541,337)]:sign(x,y)
+ a.append('</g>')
+ # New harvest areas are entirely live node footprints, not painted impostors.
+
+ for cx,cy,forest in new_biomes:
+  biome(cx,cy,185,115,'#aac6a7' if forest else '#aebfc6','#d1e4c9' if forest else '#d4e6e3',forest)
+ # Subtle snow tracing and little groves on the new land, avoiding source pockets.
+ for j in range(870):
+  x=rng.randrange(W);y=rng.randrange(H);s=rng.randrange(6,23)
+  line(f'M{x} {y}q{s*.45} {-s*.15} {s} {-s*.07}','#edf7ef',rng.choice([1,1.4,1.8]),'opacity=".60"')
+
+ # Organic peripheral stands: decorative small scenery only outside gameplay pockets.
+ clusters=[(450,220,7),(920,140,10),(1430,135,8),(2040,235,10),(2340,470,8),(2320,1190,10),(2180,1510,8),(1780,1510,9),(1060,1530,8),(680,1455,10),(125,835,7),(170,1450,8),(1960,375,7),(450,650,5)]
+ for cx,cy,count in clusters:
+  for j in range(count):
+   x=cx+rng.randint(-74,74);y=cy+rng.randint(-62,62)
+   if safe(x,y):tree(x,y,.65+rng.random()*.40)
+ # Low windswept drifts in gaps with exposed, snow-dusted rocks.
+ for x,y in [(110,390),(290,183),(570,290),(1090,165),(1545,240),(1850,205),(2420,550),(2345,850),(2410,1040),(2375,1465),(1630,1565),(1190,1580),(760,1530),(450,1450),(150,1100),(360,683)]:
+  if safe(x,y):
+   ell(x,y,44,11,'#9dbfc9',.33)
+   poly([(x-31,y),(x-14,y-16),(x+5,y-20),(x+24,y-7),(x+32,y+1)],'#dceee9')
+   poly([(x-31,y),(x-14,y-16),(x+5,y-20),(x+1,y-7),(x-8,y+2)],'#ecf7ef')
+   line(f'M{x+9} {y-6}l15 6','#9fc1c8',1.4)
+ # Practical wooden waymarks beside the connecting routes.
+ for x,y in [(412,649),(494,1105),(626,1287),(1002,1371),(1618,1388),(1965,1162),(2220,1005),(1998,700),(1710,505)]:
+  if safe(x,y):sign(x,y)
+ (DIR/'yard.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">'+''.join(a)+'</svg>')
+terrain()

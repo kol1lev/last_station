@@ -3,11 +3,12 @@ import {
   SPAWN,
   POINTS,
   oldPoints,
+  v3Points,
   previousPoints,
   migratePosition,
 } from "./layout.ts";
 import { AlphaShift } from "./alpha.ts";
-import { FORT_SITES, blankFort, fortById, type FortId, type FortKind } from "./perimeter.ts";
+import { FORT_SITES, blankFort, fortById, oldFortCenter, type FortId, type FortKind } from "./perimeter.ts";
 import { Battle } from "./battle.ts";
 import { roles, hire, type Job } from "./crew.ts";
 const KEY = "sever.station.shift.v1";
@@ -45,24 +46,24 @@ export function restore(text: string): AlphaShift | undefined {
     let v = env.state,
       m = new AlphaShift();
     const from =
-      v.layoutVersion === 2
+      v.layoutVersion === 3 ? 3 : v.layoutVersion === 2
         ? 2
         : v.layoutVersion === WORLD.revision
           ? WORLD.revision
           : 1;
     const legacy = from !== WORLD.revision;
-    const old = from === 2 ? previousPoints : oldPoints;
+    const old = from === 3 ? v3Points : from === 2 ? previousPoints : oldPoints;
 
     if (
       !finite(
         v.x,
         WORLD.left,
-        from === 1 ? 920 : from === 2 ? 1397 : WORLD.right,
+        from === 1 ? 920 : from === 2 ? 1397 : from===3?1797:WORLD.right,
       ) ||
       !finite(
         v.y,
         WORLD.top,
-        from === 1 ? 512 : from === 2 ? 857 : WORLD.bottom,
+        from === 1 ? 512 : from === 2 ? 857 : from===3?1117:WORLD.bottom,
       ) ||
       !finite(v.heat, 0, 100) ||
       ![1, 2, 3].includes(Number(v.phase)) ||
@@ -86,8 +87,10 @@ export function restore(text: string): AlphaShift | undefined {
       "pack",
     ]);
     if (legacy) {
-      if (from === 2) {
-        Object.assign(m, migratePosition(m.x, m.y, from));
+      if (from === 2 || from === 3) {
+        const local=from===3 && m.phase===3 ? FORT_SITES.find(s=>{const p=oldFortCenter(s.id)!;return Math.hypot(p.x-m.x,p.y-m.y)<82;}) : undefined;
+        if(local){const old=oldFortCenter(local.id)!;m.x+=local.x-old.x;m.y+=local.y-old.y;}
+        else Object.assign(m, migratePosition(m.x, m.y, from));
       } else {
         m.x = SPAWN.x;
         m.y = SPAWN.y;
@@ -156,11 +159,10 @@ export function restore(text: string): AlphaShift | undefined {
         if (!obj(e)) throw Error("monster");
         const a = { id: 0, x: 0, y: 0, hp: 0, maxHp: 0, speed: 0 };
         copy(a, e, Object.keys(a));
-        if (legacy) {
-          a.x += POINTS.hall.x - old.hall.x;
-          a.y += POINTS.hall.y - old.hall.y;
-        }
         const site=typeof e.fort==="string"?fortById(e.fort):undefined;
+        if(from===3 && site && e.passed!==true){
+          const p=oldFortCenter(site.id)!;a.x+=site.x-p.x;a.y+=site.y-p.y;
+        }else if(legacy){a.x+=POINTS.hall.x-old.hall.x;a.y+=POINTS.hall.y-old.hall.y;}
         return site ? {...a,fort:site.id,passed:e.passed===true} : a;
       });
       if(obj(r.forts)){
@@ -347,6 +349,7 @@ export function restore(text: string): AlphaShift | undefined {
         });
       }
     }
+    m.restoreUpgradeLatch(v.heldPad,v.padLatched);
     if (typeof v.runId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(v.runId))
       m.runId = v.runId;
     m.say(
@@ -362,7 +365,7 @@ export function restore(text: string): AlphaShift | undefined {
 export function readShift() {
   try {
     const t = localStorage.getItem(KEY);
-    if (t && t.length < 180000) return restore(t);
+    if (t && t.length < 400000) return restore(t);
   } catch {}
 }
 export function persist(m: AlphaShift) {

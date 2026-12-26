@@ -2,6 +2,8 @@
 import { AlphaShift } from "../src/game/alpha.ts";
 import { partCost, blueprints } from "../src/game/battle.ts";
 import { WORLD } from "../src/game/layout.ts";
+import { POINTS } from "../src/game/layout.ts";
+import { isUpgrade } from "../src/game/upgrades.ts";
 import { sites } from "../src/game/core.ts";
 import { serialize, restore } from "../src/game/save.ts";
 const dt = 1 / 60,
@@ -22,6 +24,7 @@ function go(id) {
 }
 function act(id, key) {
   go(id);
+  const p=isUpgrade(key)&&m.pads.find(p=>p.key===key);if(p)go(p);
   m.purchase(key);
   for (
     let i = 0;
@@ -156,8 +159,8 @@ while (!m.done && !m.lost && m.age < 1500) {
     continue;
   }
   if (b.monsters.length) {
-    const nearest=b.monsters.slice().sort((a,c)=>Math.hypot(a.x-920,a.y-482)-Math.hypot(c.x-920,c.y-482))[0];
-    if(Math.hypot(nearest.x-920,nearest.y-482)<155)go({x:nearest.x,y:nearest.y});else go("hall");
+    const nearest=b.monsters.slice().sort((a,c)=>Math.hypot(a.x-POINTS.hall.x,a.y-(POINTS.hall.y+30))-Math.hypot(c.x-POINTS.hall.x,c.y-(POINTS.hall.y+30)))[0];
+    if(Math.hypot(nearest.x-POINTS.hall.x,nearest.y-(POINTS.hall.y+30))<155)go({x:nearest.x,y:nearest.y});else go("hall");
     wait(.7);
   } else if (
     b.repair < 5 &&

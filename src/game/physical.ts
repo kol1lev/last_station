@@ -7,6 +7,7 @@ export type Transfer = {
   toX: number;
   toY: number;
   resource: Resource;
+  particles?:number;
   seq: number;
   age: number;
 };
