@@ -3,7 +3,7 @@ import os, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[1];FILE=(root/'local-play'/'Последний вокзал.html').as_uri();KEY='sever.station.shift.v1'
-out=Path(os.environ.get('STATION_EVIDENCE','/tmp/station-v90-intro'));out.mkdir(parents=True,exist_ok=True)
+out=Path(os.environ.get('STATION_EVIDENCE','/tmp/station-v91-intro'));out.mkdir(parents=True,exist_ok=True)
 with sync_playwright() as p:
     for w,h,touch in [(320,568,True),(390,844,True),(844,390,True),(1280,800,False)]:
         browser=p.chromium.launch(executable_path=os.environ.get('STATION_CHROMIUM'),args=['--no-sandbox','--disable-gpu','--single-process','--no-zygote'])
@@ -12,6 +12,7 @@ with sync_playwright() as p:
         page.add_init_script("window.__audioCount=0;const AC=window.AudioContext;if(AC)window.AudioContext=class extends AC{constructor(...a){super(...a);window.__audioCount++}};")
         page.goto(FILE);intro=page.locator('#introStart');intro.wait_for(state='visible');page.wait_for_function("()=>document.querySelector('#introArt').complete&&document.querySelector('#introArt').naturalWidth>0")
         assert page.locator('#intro').is_visible() and not page.locator('#hud').is_visible()
+        assert page.locator('#introStory').inner_text().splitlines()==['Наступила вечная зима.','Ты хранитель последнего тёплого вокзала.','Согрей работяг и отправь их на юг.','Не дай пламени погаснуть.']
         geom=page.evaluate("""()=>({w:innerWidth,h:innerHeight,scrollW:document.documentElement.scrollWidth,scrollH:document.documentElement.scrollHeight,labels:['#introTitle','#introStory','#introStart'].map(s=>{const e=document.querySelector(s),r=e.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(e);return {s,rect:r.toJSON(),glyph:range.getBoundingClientRect().toJSON(),scrollW:e.scrollWidth,width:e.clientWidth,scrollH:e.scrollHeight,height:e.clientHeight,font:getComputedStyle(e).fontFamily}}),font:[...document.fonts].map(f=>({family:f.family,weight:f.weight,status:f.status})),focus:document.activeElement.id})""")
         assert geom['w']==geom['scrollW']==w and geom['h']==geom['scrollH']==h,geom
         assert len([f for f in geom['font']if f['family']=='Nunito'and f['status']=='loaded'])==2,geom
