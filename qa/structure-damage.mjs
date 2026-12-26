@@ -6,6 +6,7 @@ import {fortById} from "../src/game/perimeter.ts";
 import {B} from "../src/game/balance.ts";
 import {POINTS,SPAWN,PASSENGER_EXIT} from "../src/game/layout.ts";
 import {hire} from "../src/game/crew.ts";
+import { enemyEntryRoute } from "../src/game/enemy-entry.ts";
 import {serialize,restore} from "../src/game/save.ts";
 function fresh(phase=3,pack=0){
  const m=Object.assign(new AlphaShift(),{phase,pack,fixed:true,fuelled:true,heat:100,served:phase===1?0:14,coins:100,queue:0,passengers:[],stoveBuild:{wood:2,scrap:1}});
@@ -57,7 +58,7 @@ console.log("PASS independent building damage, actual platform-only global HP, l
 const routes=new Battle();routes.wave=3;const offered=new Set();
 for(let i=0;i<20;i++){
  routes.spawn();const e=routes.monsters.at(-1),f=fortById(e.fort);
- offered.add(structureOnPath(e,f,()=>true,false)??structureOnPath(f,PLATFORM_ATTACK_POINT,()=>true,true));
+ const [x,y]=enemyEntryRoute(e.id).at(-1);offered.add(structureOnPath({x,y},f,()=>true,false)??structureOnPath(f,PLATFORM_ATTACK_POINT,()=>true,true));
 }
 assert(STRUCTURE_IDS.every(id=>offered.has(id)));
 const siege=fresh(3),peace=fresh(2);

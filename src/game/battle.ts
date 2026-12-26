@@ -4,6 +4,7 @@ import { hireFreight,type FreightWorker } from "./freight.ts";
 import { ARCHER_TOWER } from "./layout.ts";
 import type { MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
+import { enemyEntryRoute,validEnemyEntryStep } from "./enemy-entry.ts";
 import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
 /** Increasing opening progression, then an endless twenty-four-enemy increment.
@@ -15,6 +16,7 @@ export const MAX_ACTIVE_ENEMIES=36;
 // station building now has its own independent HP.
 export {PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS} from "./structures.ts";
 const FORT_ATTACK_RADIUS=18;
+export const ENEMY_DAMAGE_FACTOR=.8;
 export interface IceBeast {
   id: number;
   x: number;
@@ -27,6 +29,7 @@ export interface IceBeast {
   structureTarget?: StructureId;
   approachChecked?: boolean;
   structureHandled?: boolean;
+  entryStep?:number;
 }
 export interface Defence extends MoneyCost {name:string;}
 export const blueprints: Record<string, Defence> = {
@@ -134,8 +137,10 @@ export class Battle {
     if(this.getStructure(id).hp<=0){
       e.structureHandled=true;delete e.structureTarget;return false;
     }
-    if(this.moveTo(e,structurePoint(id),STRUCTURES[id].radius,dt))
-      this.damageStructure(id,dt*(7.4+this.wave*.75));
+    if(this.moveTo(e,structurePoint(id),STRUCTURES[id].radius,dt)){
+      this.damageStructure(id,dt*(7.4+this.wave*.75)*ENEMY_DAMAGE_FACTOR);
+      this.#damaging.add(e.id);
+    }
     return true;
   }
   meleeClock = 0;
@@ -159,6 +164,10 @@ export class Battle {
     for(const e of targets.slice(0,level ? 1+level : 1)) this.hit(e,level ? 6+level*2 : 5,"player");
     this.monsters=this.monsters.filter(e=>e.hp>0);
   }
+  // Render-only evidence of damage in the latest simulation step. Do not
+  // persist it: after a reload, the next real attack establishes it again.
+  readonly #damaging=new Set<number>();
+  get damagingMonsters(){return this.monsters.filter(e=>this.#damaging.has(e.id)&&!!this.attackTarget(e));}
   private nextId = 0;
   private pending = 0;
   private spawnDelay = 0;
@@ -168,7 +177,7 @@ export class Battle {
   lastHit = 0;
   get underAttack() { return this.departure<0&&this.lastHit>0 && this.aliveTime-this.lastHit<.26; }
   attackTarget(e:IceBeast):{x:number;y:number;kind:"fort"|"structure"|"platform";site?:StructureId}|undefined {
-    if(e.hp<=0)return;
+    if(e.hp<=0||this.departure>=0||validEnemyEntryStep(e.id,e.entryStep))return;
     if(e.structureTarget&&!e.structureHandled){
       const id=e.structureTarget,p=structurePoint(id);
       if(this.getStructure(id).hp>0&&Math.hypot(e.x-p.x,e.y-p.y)<=STRUCTURES[id].radius)
@@ -239,14 +248,8 @@ export class Battle {
     // Shifting approach sectors make every side relevant, without a teleport.
     const order=[2,17,7,13,3,18,8,12,0,19,6,15,5,16,9,10,1,11,4,14];
     const f=PREVIOUS_FORT_SITES[order[i % order.length]];
-    const offset=f.side==="north"||f.side==="west"?-80:80;
-    // Several routes through the outer service buildings give every part of the
-    // station a genuine local risk. Other attackers keep short compact approaches.
-    const districtApproach:Partial<Record<FortId,{x:number;y:number}>>={
-      "fort-10":{x:980,y:1180},"fort-15":{x:1700,y:1230},
-      "fort-16":{x:610,y:575},"fort-17":{x:850,y:450},
-    };
-    const {x,y}=districtApproach[f.id]??{x:f.x+(f.axis==="y"?offset:0),y:f.y+(f.axis==="x"?offset:0)};
+    const route=enemyEntryRoute(i);
+    const [x,y]=route[0];
     let hp = 16 + this.wave * 4;
     this.monsters.push({
       id: i,
@@ -256,6 +259,7 @@ export class Battle {
       maxHp: hp,
       speed: 36 + this.wave * 2 + (i % 3) * 2,
       fort:mergedFortId(f.id), passed:false,
+      ...(route.length>1?{entryStep:1}:{}),
     });
   }
   tick(
@@ -263,6 +267,7 @@ export class Battle {
     onWave: (msg: string, reward: number) => void,
     _legacyDeliver: () => void,
   ) {
+    this.#damaging.clear();
     if (this.won || this.failed) return;
     this.aliveTime += dt;
     this.hits=this.hits.filter(h=>this.aliveTime-h.time<.42);
@@ -303,6 +308,13 @@ export class Battle {
     let priority: IceBeast | undefined,
       nearest = Infinity;
     for (let m of this.monsters) {
+      if(validEnemyEntryStep(m.id,m.entryStep)){
+        const route=enemyEntryRoute(m.id),[x,y]=route[m.entryStep];
+        if(this.moveTo(m,{x,y},.75,dt)){
+          if(++m.entryStep>=route.length)delete m.entryStep;
+        }
+        continue; // Only physical movement, never attack before arrival.
+      }
       // A monster can hit one nearby structure along its physical approach,
       // then breach its real local barrier and reach the receiving platform.
       if(!m.passed&&!m.fort&&!insideFort(m.x,m.y))m.fort=nearestFort(m.x,m.y).id;
@@ -316,7 +328,7 @@ export class Battle {
         if(this.stepStructure(m,dt))continue;
         if(!this.moveTo(m,fortContact(s,m.x,m.y),FORT_ATTACK_RADIUS,dt))continue;
         if(f && f.hp>0 && (f.wall||f.gate)){
-          f.hp=Math.max(0,f.hp-dt*(4+this.wave*.7));continue;
+          f.hp=Math.max(0,f.hp-dt*(4+this.wave*.7)*ENEMY_DAMAGE_FACTOR);this.#damaging.add(m.id);continue;
         }
         m.passed=true;
       }
@@ -328,7 +340,8 @@ export class Battle {
       const d=Math.hypot(ax-m.x,ay-m.y);
       if(!this.moveTo(m,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,dt)){}
       else if(this.attackTarget(m)?.kind==="platform"){
-        this.integrity-=dt*(1.5+.18*this.wave);
+        this.integrity-=dt*(1.5+.18*this.wave)*ENEMY_DAMAGE_FACTOR;
+        this.#damaging.add(m.id);
         this.lastHit=this.aliveTime;
       }
       if (d < nearest) {

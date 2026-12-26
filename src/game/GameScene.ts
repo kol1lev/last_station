@@ -538,7 +538,7 @@ export class GameScene extends Phaser.Scene {
     const top=Math.min(h*.44,Math.max(mission?.bottom??74,meters?.bottom??74)+half+3);
     const context=$("context")?.getBoundingClientRect();
     const bottom=Math.max(h*.56,Math.min(h-82,(context?.height??0)>5?(context?.top??h)-half-3:h-82));
-    const arrows=threatIndicators(b.monsters,cam.worldView,cam.zoom,w,h,{left,right,top,bottom});
+    const arrows=threatIndicators(b.damagingMonsters,cam.worldView,cam.zoom,w,h,{left,right,top,bottom});
     const active=new Set(arrows.map(a=>a.sector));
     for(let i=0;i<elements.length;i++)if(!active.has(i))elements[i].hidden=true;
     const badge=$("admitBadge"),blocked=badge.hidden?undefined:badge.getBoundingClientRect();

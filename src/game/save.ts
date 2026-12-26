@@ -19,6 +19,7 @@ import { Battle, ARCHER_CAP,legacyPartCost,previousPartCost,trainParts,partCost 
 import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
+import { validEnemyEntryStep } from "./enemy-entry.ts";
 const KEY = "sever.station.shift.v1";
 const MAX_SNAPSHOT=400000, MAX_SESSION=MAX_SNAPSHOT*2+4096;
 export type PhaseCheckpointKind="entry"|"legacy";
@@ -228,6 +229,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         const target = {
           ...(structureId(e.structureTarget)?{structureTarget:e.structureTarget}:{}),
           ...(typeof e.approachChecked==="boolean"?{approachChecked:e.approachChecked}:{}),
+          ...(!legacy&&validEnemyEntryStep(a.id,e.entryStep)?{entryStep:e.entryStep}:{}),
           ...(typeof e.structureHandled==="boolean"?{structureHandled:e.structureHandled}:{}),
         };
         if(legacy && from>=3 && site && e.passed!==true){
