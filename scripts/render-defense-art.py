@@ -89,6 +89,23 @@ def person(name,coat,cap,scarf,angle,suffix):
         m.box(.61,.14,1.09,.32,.12,.105,'#8ba8b4')
         for vx in [-.105,.105]:
             m.box(.61+vx,.14,1.19,.095,.12,.16,'#bfd3d8')
+    elif name=='freight':
+        # Warm ochre freight overalls, padded work cap, heavy canvas straps.
+        m.box(0,-.39,.84,.60,.27,.59,'#8d6944')
+        if m.facing(0,1)<.30:
+            m.box(0,-.54,.86,.52,.15,.48,'#b5905b')
+            m.box(0,-.62,1.23,.56,.08,.16,'#dfb67a')
+            m.box(0,-.68,1.12,.12,.06,.17,'#6f6250')
+            for x in [-.20,.20]:m.box(x,-.62,.90,.06,.055,.36,'#775c41')
+        if m.facing(0,1)>0:
+            for x in [-.27,.27]:
+                m.box(x,.29,.88,.095,.09,.48,'#79593f')
+                m.box(x,.35,1.15,.105,.055,.09,'#e2bc75')
+            m.box(0,.36,.92,.55,.065,.09,'#79593f')
+            m.box(0,.41,.92,.11,.04,.095,'#d5b779')
+        m.cyl(0,0,1.94,.48,.075,'#566e76',14)
+        m.ball(0,0,2.08,.40,.38,.18,'#667e82')
+        if m.facing(0,1)>0:m.box(.02,.35,1.96,.41,.15,.08,'#405b67')
     elif name=='archer':
         # Wool-green winter coat, russet hood, leather quiver and a curved bow.
         if m.facing(0,1)<.30:
@@ -215,8 +232,9 @@ if __name__=='__main__':
         ('helper','#429991','#d48a43','#ffce84'),
         ('guard','#476576','#2b5668','#e9ac55'),
         ('mechanic','#688c99','#e0ae39','#f3cd76'),
-        ('archer','#587c65','#925d4a','#d6ac6a')]:
-        for angle,suf in [(pi,'-north'),(pi/2,'-east')]+([(0,'')] if name in ('guard','mechanic','archer') else []):
+        ('archer','#587c65','#925d4a','#d6ac6a'),
+        ('freight','#bc8845','#667a7e','#ead2a1')]:
+        for angle,suf in [(pi,'-north'),(pi/2,'-east')]+([(0,'')] if name in ('guard','mechanic','archer','freight') else []):
             person(name,coat,cap,scarf,angle,suf)
     for angle,suf in [(0,''),(pi,'-north'),(pi/2,'-east')]:beast(angle,suf)
     for n in ['wall','gate']:

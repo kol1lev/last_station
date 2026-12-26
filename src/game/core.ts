@@ -46,7 +46,7 @@ export const sites: Site[] = [
   { id: "defense", name: "Приёмный перрон", ...POINTS.defense },
   { id: "train", name: "Депо", ...POINTS.train },
   { id: "siding", name: "Разъезд", ...POINTS.siding },
-  { id: "yardCart", name: "Дрезина", ...POINTS.yardCart },
+  { id: "yardCart", name: "Грузовой двор", ...POINTS.yardCart },
   {id:"archerTower",name:"Башня лучников",...ARCHER_TOWER},
   ...FORT_SITES,
 ];

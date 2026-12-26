@@ -13,6 +13,7 @@ import {
 import { B } from "./balance.ts";
 import { AlphaShift } from "./alpha.ts";
 import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_GROUPS, FORT_REVISION, WALL_HP, GATE_HP, mergedFortId, previousFortById, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
+import { migrateFreight,freightWalkable,freightSegmentClear,hireFreight,type FreightWorker } from "./freight.ts";
 import { Battle, ARCHER_CAP } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
@@ -275,6 +276,21 @@ export function restore(text: string): AlphaShift | undefined {
       }
       // Never heal the platform as a side-effect of the new wall layout.
       b.integrity=Math.min(b.maxHP,b.integrity);
+      if(b.cart){
+        const f=r.freight;
+        if(obj(f)&&finite(f.x,WORLD.left,WORLD.right)&&finite(f.y,WORLD.top,WORLD.bottom)&&
+          ["wood","scrap","store"].includes(String(f.stage))&&finite(f.wood,0,3)&&Number.isInteger(f.wood)&&
+          finite(f.scrap,0,3)&&Number.isInteger(f.scrap)&&finite(f.wait,0,1)){
+          const point={x:Number(f.x),y:Number(f.y)};
+          const route=Array.isArray(f.route)?f.route.slice(0,36).filter(p=>obj(p)&&finite(p.x,WORLD.left,WORLD.right)&&finite(p.y,WORLD.top,WORLD.bottom)).map(p=>({x:Number(p.x),y:Number(p.y)})):[];
+          if(freightWalkable(point)){
+            const points=[point,...route];
+            const safe=route.every((p,i)=>freightWalkable(p)&&freightSegmentClear(points[i],p));
+            b.freight={...point,stage:f.stage as FreightWorker["stage"],wood:Number(f.wood),scrap:Number(f.scrap),wait:Number(f.wait),route:safe?route:[],
+              ...(Number.isInteger(f.targetNode)&&finite(f.targetNode,0,1e7)?{targetNode:Number(f.targetNode)}:{})};
+          }else b.freight={...hireFreight(),stage:f.stage as FreightWorker["stage"],wood:Number(f.wood),scrap:Number(f.scrap)};
+        }else b.freight=migrateFreight(Math.max(0,Math.min(.999,b.cartPhase)));
+      }
       if(obj(r.structures))for(const id of STRUCTURE_IDS){
         const hp=r.structures[id];if(finite(hp,0,STRUCTURES[id].maxHp))b.structures[id]=Number(hp);
       }
@@ -493,7 +509,7 @@ export function restore(text: string): AlphaShift | undefined {
         m.construction.push({
           key: c.key,
           site: site.id,
-          label: c.label,
+          label: c.key==="cart"?"Грузчик":c.label,
           progress: paid,
           total,
           remaining,

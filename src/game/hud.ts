@@ -70,7 +70,7 @@ const actionIcons: Record<string, string> = {
   board: "guest",
   depart: "rail",
   inspect: "check",
-  cart: "cart",
+  cart: "crew",
 };
 const actionWords: Record<string, string> = {
   axe: "Топоры",
@@ -97,7 +97,7 @@ const actionWords: Record<string, string> = {
   board: "Посадка",
   depart: "Отъезд",
   inspect: "Обход",
-  cart: "Дрезина",
+  cart: "Грузчик",
 };
 export function actionDisplay(
   m: AlphaShift,

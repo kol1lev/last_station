@@ -9,6 +9,7 @@ import { FORT_SITES, fortById, nearestFort, type FortId } from "./perimeter.ts";
 import type {Battle} from "./battle.ts";
 import {PLATFORM_ATTACK_POINT,structureId,structurePoint,type StructureId} from "./structures.ts";
 import { RESOURCE_FACES } from "./resource-figures.ts";
+import { orbitTargets } from "./orbit.ts";
 import { isUpgrade, isArchery, UPGRADE_PADS } from "./upgrades.ts";
 import { WORLD, POINTS, SPAWN, EXPANSION, MINE } from "./layout";
 
@@ -26,6 +27,7 @@ const ART = {
   archerTower:[90,132,0x8f7956],"archer-tower-base":[90,132,0x9b8772],
   archer:[52,66,0x6a8f73],"archer-east":[52,66,0x6a8f73],"archer-north":[52,66,0x6a8f73],
   bow:[48,48,0xbda16b],
+  freight:[52,66,0xc29155],"freight-east":[52,66,0xc29155],"freight-north":[52,66,0xc29155],
   "wall-flat-140":[152,44,0x9e7650],"wall-flat-170":[182,44,0x9e7650],"gate-flat-80":[92,44,0x9e7650],
   "wall-side-210":[52,250,0x9e7650],"wall-side-49":[52,89,0x9e7650],"gate-side-76":[52,116,0x9e7650],
   "platform-bench": [76, 47, 0x926f51],
@@ -168,6 +170,11 @@ export class Diorama {
   private readonly directionPos=new WeakMap<Phaser.GameObjects.Image,Point>();
   private readonly fortViews=new Map<FortId,{fence:Phaser.GameObjects.Graphics; tiles:Phaser.GameObjects.Image[]}>();
   private readonly archerViews:Phaser.GameObjects.Image[]=[];
+  private readonly freightView:Phaser.GameObjects.Image;
+  private readonly freightCargo:Phaser.GameObjects.Graphics;
+  private orbitTime=-1;
+  private orbitOpacity={wood:0,coal:0,sword:0};
+
   private readonly swords:Phaser.GameObjects.Image[]=[];
   private readonly enemies = new Map<number, Phaser.GameObjects.Image>();
   private readonly floor: Phaser.GameObjects.Graphics;
@@ -295,6 +302,8 @@ export class Diorama {
       this.cartMeals.push(scene.add.graphics().setVisible(false));
     }
 
+    this.freightView=this.image("freight",0,0,.9).setVisible(false);
+    this.freightCargo=scene.add.graphics().setVisible(false);
     for(let i=0;i<3;i++)this.archerViews.push(this.image("archer",0,0,.87).setVisible(false));
     this.keeper = this.image("keeper", 0, 0, 0.94);
     this.handCargo = scene.add.graphics();
@@ -397,7 +406,7 @@ export class Diorama {
       .setDisplaySize(width * scale, height * scale);
     // Phaser 4.2.1 may corrupt overlapping transparent character quads in a
     // shared WebGL batch. Isolate the few moving characters; keep scenery batched.
-    if(this.scene.sys.game.renderer.type===Phaser.WEBGL&&(["guest","helper","beast","archer","mechanic"] as ArtKey[]).includes(name)){
+    if(this.scene.sys.game.renderer.type===Phaser.WEBGL&&(["guest","helper","beast","archer","mechanic","freight"] as ArtKey[]).includes(name)){
       const step=image.renderWebGLStep;
       image.renderWebGLStep=function(...args:Parameters<typeof step>){
         const nodes=args[0].renderNodes;
@@ -1098,13 +1107,14 @@ export class Diorama {
     kind: Ore,
     sz: number,
     gold: boolean,
+    opacity=1,
   ) {
     const cs = Math.cos(a) * sz,
       sn = Math.sin(a) * sz;
     const pt = (u: number, v: number) =>
       new Phaser.Math.Vector2(x + cs * u - sn * v, y + sn * u + cs * v);
     const face = (c: number, ps: number[][]) =>
-      g.fillStyle(c, 1).fillPoints(
+      g.fillStyle(c, opacity).fillPoints(
         ps.map(([u, v]) => pt(u, v)),
         true,
       );
@@ -1171,7 +1181,7 @@ export class Diorama {
 
     }
     const r = pt(14, -2);
-    g.fillStyle(gold ? 0xad7329 : 0x546971, 1).fillCircle(r.x, r.y, 1.15 * sz);
+    g.fillStyle(gold ? 0xad7329 : 0x546971, opacity).fillCircle(r.x, r.y, 1.15 * sz);
   }
   private renderTools(m: Shift, v: Extract) {
     const nodes = v.nodes ?? [],
@@ -1179,9 +1189,18 @@ export class Diorama {
       levels = v.toolLevels ?? { wood: 0, coal: 0 };
     const g = this.gear,
       t = m.age;
+    if(this.orbitTime>t||this.orbitTime<0)this.orbitOpacity={wood:0,coal:0,sword:0};
+    const elapsed=this.orbitTime<0||this.orbitTime>t?0:Math.min(.08,t-this.orbitTime);
+    this.orbitTime=t;
+    const active=orbitTargets(m.x,m.y,levels,m.sword,nodes,m.battle?.monsters??[],this.orbitOpacity);
+    for(const k of ["wood","coal","sword"] as const){
+      const target=active[k]?1:0,step=elapsed/.18;
+      this.orbitOpacity[k]=target?Math.min(1,this.orbitOpacity[k]+step):Math.max(0,this.orbitOpacity[k]-step);
+    }
     for (const kind of ["wood", "coal"] as const) {
-      const n = Math.min(3, levels[kind] ?? 0);
-      if (n) {
+      const alpha=this.orbitOpacity[kind],n = Math.min(2, levels[kind] ?? 0);
+
+      if (n&&alpha>.001) {
         const r = kind === "wood" ? 29 : 36,
           speed = kind === "wood" ? 3.8 : -3.3;
         for (let i = 0; i < n; i++) {
@@ -1195,7 +1214,7 @@ export class Diorama {
             g.lineStyle(
               1.6,
               kind === "wood" ? 0xffc472 : 0xb1edf0,
-              0.55 * (1 - j / 6),
+              alpha * 0.55 * (1 - j / 6),
             ).lineBetween(
               m.x + Math.cos(b) * r,
               m.y - 9 + Math.sin(b) * r * 0.54,
@@ -1203,20 +1222,20 @@ export class Diorama {
               m.y - 9 + Math.sin(c) * r * 0.54,
             );
           }
-          this.tool(g, x, y, a + Math.sign(speed) * 0.74, kind, 0.77, true);
+          this.tool(g, x, y, a + Math.sign(speed) * 0.74, kind, 0.77, true,alpha);
         }
       }
     }
-    // Fast luminous swords share the orbit of the upgraded hand tools, independently of gathering.
+    // The sword appears only when a living enemy is in the melee lead-in range.
     for(let i=0;i<this.swords.length;i++){
-      const im=this.swords[i];im.setVisible(i<m.sword);
-      if(i>=m.sword)continue;
+      const im=this.swords[i],alpha=this.orbitOpacity.sword;im.setVisible(i<m.sword&&alpha>.001).setAlpha(alpha);
+      if(i>=m.sword||alpha<=.001)continue;
       const a=t*10+i*Math.PI*2/m.sword, radius=43+m.sword*5;
       const x=m.x+Math.cos(a)*radius,y=m.y-12+Math.sin(a)*radius*.65;
       im.setPosition(x,y).setRotation(a+Math.PI*.25);
       for(let j=0;j<8;j++){
         const b=a-j*.12,c=b-.12;
-        g.lineStyle(2.5,0xbfeaf4,.65*(1-j/8)).lineBetween(m.x+Math.cos(b)*radius,m.y-12+Math.sin(b)*radius*.65,m.x+Math.cos(c)*radius,m.y-12+Math.sin(c)*radius*.65);
+        g.lineStyle(2.5,0xbfeaf4,alpha*.65*(1-j/8)).lineBetween(m.x+Math.cos(b)*radius,m.y-12+Math.sin(b)*radius*.65,m.x+Math.cos(c)*radius,m.y-12+Math.sin(c)*radius*.65);
       }
     }
     const lastHit=[...(m.battle?.hits??[])].reverse().find(h=>h.source==="player"&&m.battle!.aliveTime-h.time<.3);
@@ -1472,7 +1491,7 @@ export class Diorama {
       }
     }
   }
-  private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"mechanic"|"archer"|"beast",x:number,y:number){
+  private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"mechanic"|"archer"|"beast"|"freight",x:number,y:number){
     const old=this.directionPos.get(im);this.directionPos.set(im,{x,y});
     if(!old)return 0;
     const dx=x-old.x,dy=y-old.y,d=Math.hypot(dx,dy);
@@ -1722,6 +1741,7 @@ export class Diorama {
           .fillStyle(ratio>.3?0xd5aa58:0xc85c49).fillRoundedRect(site.x-20,site.y-41,40*ratio,4,2);
       }
     }
+    this.freightView.setVisible(false);this.freightCargo.clear().setVisible(false);
     for(const im of this.archerViews)im.setVisible(false);
     if (battle) {
       for(let i=0;i<this.archerViews.length;i++){
@@ -1760,30 +1780,18 @@ export class Diorama {
         this.signs.lineStyle(3,0xf36c50,pulse).strokeEllipse(p.x,p.y,163,63);
       }
       const ox=POINTS.hall.x-588,oy=POINTS.hall.y-210;
-      if (battle.cart) {
-        const phase = battle.cartPhase ?? 0;
-        const st = (id: Place) => sites.find((x) => x.id === id)!;
-        const path = [
-          st("store"),
-          st("wood"),
-          st("coal"),
-          st("yardCart"),
-          st("store"),
-        ];
-        const i = Math.min(3, Math.floor(phase * 4)),
-          f = phase * 4 - i;
-        const x = Phaser.Math.Linear(path[i].x, path[i + 1].x, f);
-        const y = Phaser.Math.Linear(path[i].y, path[i + 1].y, f);
-        this.detail
-          .fillStyle(0x364e57)
-          .fillCircle(x - 9, y + 2, 4)
-          .fillCircle(x + 10, y + 2, 4);
-        this.detail
-          .fillStyle(0xb3946a)
-          .fillRoundedRect(x - 15, y - 11, 30, 13, 3);
-        this.detail
-          .fillStyle(0x5a7179)
-          .fillRoundedRect(x - 10, y - 15, 20, 7, 2);
+      const freight=battle.freight,im=this.freightView,cargo=this.freightCargo;
+      if(freight&&battle.cart&&this.inView(freight.x,freight.y,90)){
+        const moving=this.direct(im,"freight",freight.x,freight.y)>.035;
+        const bob=moving?Math.abs(Math.sin(t*11))*2.2:0;
+        im.setVisible(true).setPosition(freight.x,freight.y-bob).setDepth(freight.y+3).setAngle(moving?Math.sin(t*11)*2:0);
+        cargo.setVisible(true).setDepth(freight.y+3.5);
+        this.floor.lineStyle(2,0xdcab66,.9).strokeEllipse(freight.x,freight.y,29,12);
+        for(const k of ["wood","scrap"] as const){
+          for(let i=0;i<freight[k];i++){
+            this.item(cargo,freight.x+(k==="wood"?-12:12),freight.y-18-i*4-bob,k,.58);
+          }
+        }
       }
       if ((battle.flash ?? 0) > 0) {
         const flash = battle.flash!;

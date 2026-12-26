@@ -1,3 +1,4 @@
+import { FREIGHT_LOAD,FREIGHT_SPEED,FREIGHT_STORE,hireFreight,freightPath,freightTarget,walkFreight } from "./freight.ts";
 import { FORT_SITES, fortById } from "./perimeter.ts";
 import { mechanicWorkPoint } from "./mechanic.ts";
 import {STRUCTURE_IDS,structureId,structurePoint} from "./structures.ts";
@@ -162,7 +163,7 @@ export class AlphaShift extends Shift {
     }
     if (id === "yardCart" && !b.cart) {
       let p = blueprints.cart;
-      a.push({ key: "cart", label: "Запустить дрезину · " + abbreviated(p) });
+      a.push({ key: "cart", label: "Нанять грузчика · " + abbreviated(p) });
     }
     return a;
   }
@@ -357,6 +358,41 @@ export class AlphaShift extends Shift {
     if(this.completeOrder(order)){w.trips++;w.mechanicTask=undefined;return;}
     if(order.remaining.wood+order.remaining.scrap===0){w.trips++;w.mechanicTask=undefined;}
   }
+  private stepFreight(dt:number){
+    const b=this.battle;if(!b?.cart||b.departure>=0)return;
+    const w=b.freight??(b.freight=hireFreight());
+    if(w.wait>0){w.wait=Math.max(0,w.wait-dt);return;}
+    const speed=FREIGHT_SPEED*(b.getStructure("yardCart").hp<=0?.55:1);
+    // Retain the exact current waypoint list during a trip. If a node was
+    // exhausted by the player or porter, choose another living node only
+    // after reaching the existing destination; there is no teleport.
+    if(w.route.length){walkFreight(w,dt,speed);return;}
+    const target=freightTarget(w,this.nodes);
+    if(!target){w.wait=.6;return;}
+    if(Math.hypot(target.point.x-w.x,target.point.y-w.y)>1){
+      w.targetNode=target.node;
+      w.route=freightPath(w,target.point);
+      if(!w.route.length)w.wait=.45;
+      else walkFreight(w,dt,speed);
+      return;
+    }
+    if(w.stage==="store"){
+      // Both stacks really arrived; no periodic shipment or remote credit.
+      for(const k of ["wood","scrap"] as const){if(w[k]>0){
+        this.stock[k]+=w[k];this.fly(k,w.x,w.y-26,POINTS.store.x,POINTS.store.y-15,w[k]);w[k]=0;
+      }}
+      b.cartTrips++;b.cartPhase=0;w.stage="wood";w.targetNode=undefined;w.wait=.45;
+      return;
+    }
+    const k=w.stage,n=this.gatherAt(w.x,w.y,k,1,53,false);
+    if(n>0){w[k]+=n;w.wait=.42;}
+    else{w.targetNode=undefined;w.wait=.42;}
+    if(w[k]>=FREIGHT_LOAD){
+      w.stage=k==="wood"?"scrap":"store";
+      w.targetNode=undefined;
+    }
+    b.cartPhase=(w.wood+w.scrap)/8;
+  }
   override tick(dt: number, dx: number, dy: number) {
     if (this.lost || this.done) return;
     dt = Math.min(0.08, dt);
@@ -373,6 +409,7 @@ export class AlphaShift extends Shift {
     super.tick(dt, dx, dy);
     let b = this.battle;
     if (this.done || this.lost || !b) return;
+    this.stepFreight(dt);
     b.melee(dt,this.x,this.y,this.sword);
     b.tick(
       dt,
@@ -384,10 +421,7 @@ export class AlphaShift extends Shift {
         }
         this.say(msg);
       },
-      () => {
-        this.stock.wood += 3;
-        this.stock.scrap += 3;
-      },
+      () => {},
     );
     if (b.failed) this.lost = true;
   }

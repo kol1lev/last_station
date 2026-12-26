@@ -1,5 +1,6 @@
 import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_REVISION, WALL_HP, GATE_HP, blankFort, fortContact, mergedFortId, fortById, insideFort, nearestFort, type Fort, type FortId, type FortKind } from "./perimeter.ts";
 
+import { hireFreight,type FreightWorker } from "./freight.ts";
 import { ARCHER_TOWER } from "./layout.ts";
 import { B } from "./balance.ts";
 import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
@@ -35,7 +36,7 @@ export const blueprints: Record<string, Defence> = {
   archer: {name:"Лучник",wood:0,scrap:0,coins:12},
   patch: { name: "Ремонт ограды", wood: 2, scrap: 1, coins: 0 },
   rebuild: { name: "Ремонт постройки", wood: 2, scrap: 1, coins: 0 },
-  cart: { name: "Грузовая дрезина", wood: 3, scrap: 2, coins: 14 },
+  cart: { name: "Грузчик", wood: 3, scrap: 2, coins: 14 },
 };
 export const trainParts = [
   "Стрелочный перевод",
@@ -54,6 +55,7 @@ export const ARCHER_CAP=3, ARCHER_RANGE=230, ARCHER_DAMAGE=12, ARCHER_INTERVAL=.
 export type Archer={id:number;x:number;y:number;cooldown:number;aimX?:number;aimY?:number};
 export type ArrowShot={x:number;y:number;toX:number;toY:number;time:number};
 const ARCHER_POSTS=[{x:1142,y:687},{x:1363,y:617},{x:1395,y:793}] as const;
+export const meleeRange=(level:number)=>level?55+level*7:40;
 export class Battle {
   fortLayoutVersion=FORT_REVISION;
   archerTower=false;
@@ -92,6 +94,7 @@ export class Battle {
   guards = 0;
   repair = 0;
   cart = false;
+  freight?:FreightWorker;
   cartPhase = 0;
   cartTrips = 0;
   departure = -1;
@@ -137,7 +140,7 @@ export class Battle {
   melee(dt:number,x:number,y:number,level:number) {
     this.meleeClock=Math.max(0,this.meleeClock-dt);
     if(this.meleeClock>0)return;
-    const range=level ? 55+level*7 : 40;
+    const range=meleeRange(level);
     const targets=this.monsters.filter(m=>m.hp>0 && Math.hypot(m.x-x,m.y-y)<=range)
       .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y));
     if(!targets.length)return;
@@ -210,7 +213,7 @@ export class Battle {
       return;
     }
     if(k==="patch")this.integrity=Math.min(this.maxHP,this.integrity+40);
-    else if(k==="cart")this.cart=true;
+    else if(k==="cart"&&!this.cart){this.cart=true;this.freight=hireFreight();}
   }
   beam() {
     if (this.lampCooldown > 0 || this.monsters.length === 0) return false;
@@ -247,7 +250,7 @@ export class Battle {
   tick(
     dt: number,
     onWave: (msg: string, reward: number) => void,
-    deliver: () => void,
+    _legacyDeliver: () => void,
   ) {
     if (this.won || this.failed) return;
     this.aliveTime += dt;
@@ -258,14 +261,6 @@ export class Battle {
       this.departure = Math.min(1, this.departure + dt / 9);
       if (this.departure === 1) this.won = true;
       return;
-    }
-    if (this.cart) {
-      this.cartPhase += dt / 28;
-      if (this.cartPhase >= 1) {
-        this.cartPhase -= 1;
-        this.cartTrips++;
-        deliver();
-      }
     }
     if (
       !this.engaged &&
