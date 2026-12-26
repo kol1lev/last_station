@@ -148,6 +148,16 @@ export class GameScene extends Phaser.Scene {
     const kb = this.input.keyboard;
     if (kb)
       this.keys = kb.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT") as typeof this.keys;
+    // A focused native range is a DOM control, not a movement target.
+    // Let the browser handle arrows, Home/End and PageUp/Down; Phaser's
+    // global keyboard capture would otherwise prevent their default action.
+    const volume=$<HTMLInputElement>("soundVolume");
+    const nativeRangeKeys=new Set(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown"]);
+    const nativeRangeKey=(e:KeyboardEvent)=>{if(nativeRangeKeys.has(e.key))e.stopPropagation();};
+    volume.addEventListener("keydown",nativeRangeKey);
+    volume.addEventListener("keyup",nativeRangeKey);
+    volume.addEventListener("focus",()=>{kb?.resetKeys();kb?.disableGlobalCapture();});
+    volume.addEventListener("blur",()=>{kb?.resetKeys();kb?.enableGlobalCapture();});
     this.diorama = new Diorama(this);
     const ready = () => !this.halted && !this.shift.done && !this.shift.lost;
     $("admitBadge").onclick = () => { if (ready()) this.showInfo({ site: "hall" }); };
@@ -215,6 +225,7 @@ export class GameScene extends Phaser.Scene {
       this.stick.reset();
     });
     $("again").onclick = () => {
+      volume.blur();
       this.metrics.finish(this.shift, "restart");
       clearShift();
       this.finishedSaved = false;
@@ -239,6 +250,7 @@ export class GameScene extends Phaser.Scene {
       this.renderInfo();
     };
     $("resume").onclick = () => {
+      volume.blur();
       this.halted = false;
       this.stationAudio.setActive(this.audioActive());this.stationAudio.unlock();
       this.renderUI();
@@ -246,6 +258,7 @@ export class GameScene extends Phaser.Scene {
     const toggle = () => {
       if (this.shift.done || this.shift.lost) return;
       this.halted = !this.halted;
+      if(!this.halted)volume.blur();
       this.stationAudio.setActive(this.audioActive());if(this.audioActive())this.stationAudio.unlock();
       this.shift.resetUpgradeHold();
       this.dest = undefined;
