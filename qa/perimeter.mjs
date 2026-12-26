@@ -4,7 +4,7 @@ import { Battle,blueprints } from '../src/game/battle.ts';
 import { isUpgrade } from '../src/game/upgrades.ts';
 import { sites } from '../src/game/core.ts';
 import { POINTS,WORLD } from '../src/game/layout.ts';
-import { FORT_SITES } from '../src/game/perimeter.ts';
+import { FORT_SITES, centralFort,CENTRAL_FORT_IDS } from '../src/game/perimeter.ts';
 import { serialize,restore } from '../src/game/save.ts';
 const fortIds=FORT_SITES.map(s=>s.id);
 function fresh(phase=3){let m=new AlphaShift();m.phase=phase;m.fixed=m.fuelled=true;m.stoveBuild={wood:2,scrap:1};m.heat=100;m.served=phase===1?0:15;m.queue=0;m.passengers=[];m.clock=0;m.bag={wood:500,coal:50,scrap:500};m.stock={wood:150,scrap:150,coal:100};m.coins=10000;if(phase===3){m.battle=new Battle();m.battle.rest=1000;}return m;}
@@ -23,7 +23,7 @@ const sx=FORT_SITES.map(s=>s.x),sy=FORT_SITES.map(s=>s.y),bbox=[Math.min(...sx),
 assert(bbox[1]-bbox[0]<.25*WORLD.width&&bbox[3]-bbox[2]<.3*WORLD.height,'compact defense should surround only station');
 assert(bbox[0]<POINTS.hall.x&&bbox[1]>POINTS.hall.x&&bbox[2]<POINTS.hall.y&&bbox[3]>POINTS.hall.y);
 console.log('bounding box',bbox,'world',WORLD.width,WORLD.height);
-const a=fresh(),p1=FORT_SITES.find(s=>a.actions(s.id).some(q=>q.key==='wall')),p2=FORT_SITES.find(s=>a.actions(s.id).some(q=>q.key==='gate'));assert(p1&&p2);
+const a=fresh(),p1=FORT_SITES.find(s=>centralFort(s.id)&&a.actions(s.id).some(q=>q.key==='wall')),p2=FORT_SITES.find(s=>a.actions(s.id).some(q=>q.key==='gate'));assert(p1&&p2);
 assert(!a.actions('defense').some(q=>['wall','gate','tower','guard'].includes(q.key)),'remote defenses remain purchasable');
 goto(a,'defense');a.purchase('wall');a.purchase('gate');assert(!a.construction.length);
 goto(a,p1);a.y+=26;goto(a,p2);a.y+=26;
@@ -39,7 +39,7 @@ function combat(sword,count,dist,hp=30){const m=fresh();m.sword=sword;Object.ass
 const far=combat(3,1,250),f0=far.battle.monsters[0].hp;tick(far,3);assert.equal(far.battle.monsters[0].hp,f0,'offscreen melee');
 const melee=combat(0,1,20,14);let start=melee.battle.monsters[0].hp;tick(melee,1.1);assert(!melee.battle.monsters.length||melee.battle.monsters[0].hp<start);tick(melee,6);assert.equal(melee.battle.monsters.length,0);
 const plain=combat(0,3,24,42),sword=combat(1,3,24,42);tick(plain,2);tick(sword,2);const left=m=>m.battle.monsters.reduce((a,b)=>a+b.hp,0);assert(left(sword)<left(plain),'orbit upgrade must improve damage');console.log('2s hp after raw and sword',left(plain),left(sword));
-for(const p of [p1,p2]){const s=fresh();for(let key of ['wall','gate','tower','guard'])if(s.actions(p.id).some(a=>a.key===key))buy(s,p,key);assert(s.battle.towers>0&&s.battle.guards>0);}
+for(const p of [p1,p2]){const s=fresh();for(let key of ['wall','gate','tower','guard'])if(s.actions(p.id).some(a=>a.key===key))buy(s,p,key);assert.equal(s.battle.towers,centralFort(p.id)?1:0);assert.equal(s.battle.guards,centralFort(p.id)?1:0);}
 for(const p of FORT_SITES){if(a.actions(p.id).some(o=>o.key==='wall'||o.key==='gate'))buy(a,p,a.actions(p.id).find(q=>q.key==='wall'||q.key==='gate').key);if(a.actions(p.id).some(o=>o.key==='tower'))buy(a,p,'tower');if(a.actions(p.id).some(o=>o.key==='guard'))buy(a,p,'guard');}
 console.log('PASS independent perimeter, localized purchases, partial save, swords, bag and combat');
 // Attack against the perimeter itself, not decorative remote bonuses.

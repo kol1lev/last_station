@@ -1,4 +1,4 @@
-import { FORT_SITES, fortById } from "./perimeter.ts";
+import { FORT_SITES, fortById, centralFort } from "./perimeter.ts";
 import { mechanicWorkPoint } from "./mechanic.ts";
 import {STRUCTURE_IDS,structureId,structurePoint} from "./structures.ts";
 import { walkWorker, type Worker, type MechanicTask } from "./crew.ts";
@@ -58,7 +58,7 @@ export class AlphaShift extends Shift {
       return "Посадка идёт! Защити пассажиров от последней волны.";
     if (b.embarkable)
       return "Путь свободен: отправь эвакуационный поезд из депо.";
-    if (!b.towers) return "Метель близко! Построй тепловую башню на участке периметра.";
+    if (!b.towers) return "Метель близко! Построй тепловую башню на одной из четырёх центральных стен.";
     if (b.integrity < 45) return this.crew.some(w=>w.job==="mechanic")?"Перрон повреждён. Механик чинит его из запасов склада.":"Перрон повреждён. Найми механика в мастерской.";
     if (b.repair < trainParts.length)
       return "Восстанови «" + trainParts[b.repair] + "» в депо.";
@@ -132,6 +132,9 @@ export class AlphaShift extends Shift {
     if(fort){
       const local=b.getFort(fort.id);
       for(const key of [fort.kind,"tower","guard","patch"] as const){
+        // No new advanced purchase on non-central sections. A genuinely paid
+        // legacy order may finish, and old completed defenses stay active.
+        if((key==="tower"||key==="guard")&&!centralFort(fort.id)&&!(this.orderAt(fort.id,key)?.progress??0))continue;
         const enabled=key==="patch" ? b.localRepairable(fort.id) || !!this.orderAt(fort.id,key) : !local[key];
         if(!enabled)continue;
         const p=blueprints[key];

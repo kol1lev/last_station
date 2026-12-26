@@ -25,6 +25,9 @@ export class Shift extends CoreShift {
   private padClock = 0;
   private padLatched = false;
   private padCompleted = false;
+  private heldPadX?:number;
+  private heldPadY?:number;
+  private heldPadRadius?:number;
   get pads() {
     const out: {
       site: Place;
@@ -121,20 +124,32 @@ export class Shift extends CoreShift {
   private upgradeReady(site:Place,key:string) {
     return this.padLatched&&this.heldPad===site+":"+key;
   }
+  private completedAtHeldTile(){
+    if(!this.padCompleted||this.heldPadX===undefined||this.heldPadY===undefined||!this.heldPadRadius||!this.heldPad)return false;
+    const key=this.heldPad.slice(this.heldPad.indexOf(":")+1);
+    return this.padContains({x:this.heldPadX,y:this.heldPadY,radius:this.heldPadRadius,key});
+  }
   resetUpgradeHold(){
     const p=this.purchasePadAt();
     // A completed purchase must not silently repeat after pause on the same tile.
-    if(p&&this.heldPad===p.site+":"+p.key&&this.padLatched&&this.padCompleted)return;
+    if(this.completedAtHeldTile()||p&&this.heldPad===p.site+":"+p.key&&this.padLatched&&this.padCompleted)return;
     this.padClock=0;this.padLatched=false;this.padCompleted=false;
   }
   private visitPad(dt:number,moving=false) {
     const p=this.purchasePadAt();
     if(!p){
-      this.heldPad=undefined;this.padClock=0;this.padLatched=false;this.padCompleted=false;return;
+      if(this.completedAtHeldTile())return;
+      this.heldPad=undefined;this.heldPadX=this.heldPadY=this.heldPadRadius=undefined;this.padClock=0;this.padLatched=false;this.padCompleted=false;return;
     }
     const identity=p.site+":"+p.key,upgrade=isUpgrade(p.key);
     if(this.heldPad!==identity){
-      this.heldPad=identity;this.padClock=0;this.padLatched=false;this.padCompleted=false;
+      // After completion, a different price/key may appear on the very same
+      // normal plot (wall→tower→guard). That does not constitute a new visit.
+      const samePhysical=this.padCompleted&&this.heldPad?.startsWith(p.site+":")&&
+        this.heldPadX===p.x&&this.heldPadY===p.y&&this.heldPadRadius===p.radius;
+      this.heldPad=identity;this.heldPadX=p.x;this.heldPadY=p.y;this.heldPadRadius=p.radius;
+      if(samePhysical)return;
+      this.padClock=0;this.padLatched=false;this.padCompleted=false;
     }
     if(upgrade&&moving){this.resetUpgradeHold();return;}
     if(this.padCompleted)return;
@@ -154,8 +169,11 @@ export class Shift extends CoreShift {
     const legacyCompleted=completed===undefined&&p&&(
       p.key==="pack"?this.pack>0:p.key==="axe"?this.toolLevels.wood>0:
       p.key==="pick"?this.toolLevels.coal>0:p.key==="sword"?this.sword>0:false);
-    if(p&&held===p.site+":"+p.key&&latched===true&&(completed===true||legacyCompleted)&&!this.orderAt(p.site,p.key)){
-      this.heldPad=String(held);this.padLatched=true;this.padCompleted=true;this.padClock=0;
+    const sameLegacyNormal=p&&completed===true&&typeof held==="string"&&held.startsWith(p.site+":")&&
+      !isUpgrade(p.key)&&!isUpgrade(held.slice(held.indexOf(":")+1));
+    if(p&&(held===p.site+":"+p.key||sameLegacyNormal)&&latched===true&&(completed===true||legacyCompleted)&&!this.orderAt(p.site,p.key)){
+      this.heldPad=p.site+":"+p.key;this.heldPadX=p.x;this.heldPadY=p.y;this.heldPadRadius=p.radius;
+      this.padLatched=true;this.padCompleted=true;this.padClock=0;
     }
   }
   costFor(key: string) {
@@ -192,11 +210,12 @@ export class Shift extends CoreShift {
   /** The exact rendered purchase square is a distinct interaction area.
    * Using service proximity here would select another nearby site, latch
    * without an order, and keep a stationary player stuck forever. */
+  private padContains(p:{x:number;y:number;radius:number;key:string}){
+    const dx=Math.abs(p.x-this.x),dy=Math.abs(p.y-this.y),r=p.radius;
+    return isUpgrade(p.key)?dx/(r*1.28)+dy/(r*.7)<=1.015:Math.hypot(dx,dy)<=r;
+  }
   purchasePadAt(){
-    return this.pads.filter(p=>{
-      const dx=Math.abs(p.x-this.x),dy=Math.abs(p.y-this.y),r=p.radius;
-      return isUpgrade(p.key)?dx/(r*1.28)+dy/(r*.7)<=1.015:Math.hypot(dx,dy)<=r;
-    }).sort((a,b)=>Math.hypot(a.x-this.x,a.y-this.y)-Math.hypot(b.x-this.x,b.y-this.y)||
+    return this.pads.filter(p=>this.padContains(p)).sort((a,b)=>Math.hypot(a.x-this.x,a.y-this.y)-Math.hypot(b.x-this.x,b.y-this.y)||
       Number(isUpgrade(b.key))-Number(isUpgrade(a.key))||a.site.localeCompare(b.site))[0];
   }
   upgradePadAt() {const p=this.purchasePadAt();return p&&isUpgrade(p.key)?p:undefined;}

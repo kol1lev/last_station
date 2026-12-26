@@ -91,7 +91,7 @@ function capture(name) {
   writeFileSync(dir + "/" + name + ".json", serialize(m));
 }
 const phase3time = Math.round(m.age);
-visit("fort-2");
+visit("fort-4");
 purchase("tower");
 purchase("guard");
 purchase("wall");
@@ -111,12 +111,12 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
     visit("workshop");purchase("mechanic");
   }
   if (
-    b.towers < 5 && !b.monsters.length &&
+    b.towers < 4 && !b.monsters.length &&
     m.stock.wood >= 2 &&
     m.stock.scrap >= 3 &&
     m.coins >= 12
   ) {
-    visit(["fort-17","fort-7","fort-13","fort-3"].find(id=>!b.getFort(id).tower));
+    visit(["fort-17","fort-7","fort-14"].find(id=>!b.getFort(id).tower));
     purchase("tower");
   }
   if (m.sword<3&&!b.monsters.length&&m.coins>=m.costFor("sword").coins){purchase("sword");}

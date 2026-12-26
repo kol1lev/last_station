@@ -99,9 +99,9 @@ console.log(
   undefended.outcome,
   Math.round(undefended.age),
 );
-act("fort-2", "tower");
-act("fort-2", "guard");
-act("fort-2", "wall");
+act("fort-4", "tower");
+act("fort-4", "guard");
+act("fort-4", "wall");
 act("workshop","sword");
 let last = -1;
 let saveChecked = false;
@@ -148,8 +148,8 @@ while (!m.done && !m.lost && m.age < 1500) {
     if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
   if (m.sword<3 && !b.monsters.length && m.coins >= m.costFor("sword").coins) {act("workshop","sword");continue;}
-  if (b.towers < 5 && !b.monsters.length && m.canAfford(blueprints.tower)) {
-    act(["fort-17","fort-7","fort-13","fort-3"].find(id=>!b.getFort(id).tower), "tower");
+  if (b.towers < 4 && !b.monsters.length && m.canAfford(blueprints.tower)) {
+    act(["fort-17","fort-7","fort-14"].find(id=>!b.getFort(id).tower), "tower");
     continue;
   }
   if (!b.cart && !b.monsters.length && m.canAfford(blueprints.cart)) {

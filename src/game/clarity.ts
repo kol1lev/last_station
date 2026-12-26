@@ -1,4 +1,4 @@
-import { fortById } from "./perimeter.ts";
+import { centralFort,fortById } from "./perimeter.ts";
 import { B } from "./balance.ts";
 import {structureId} from "./structures.ts";
 import { sites, type Place } from "./core.ts";
@@ -162,7 +162,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
   let info:Info = fort ? {
     title:"Бастион · "+fort.name,
     body:"Купи укрепления на этой площадке. Твари атакуют именно свой участок ограды.",
-    effect:"Башня и дозорный атакуют тварей рядом. Разрушенный участок можно починить.",
+    effect:centralFort(fort.id)?"Центральная стена: здесь можно добавить башню и дозорного.":"На этом участке строится ограда; башни и дозорные доступны на центральных четырёх стенах.",
     recipeTitle:"Стройка",
   } : { ...defaultInfo[id]! };
   if(fort && m.battle){const f=m.battle.getFort(fort.id); if(f.maxHp)info.body="Прочность участка: "+Math.ceil(f.hp)+"/"+f.maxHp+". "+info.body;}

@@ -375,12 +375,7 @@ def terrain():
    line(' '.join(groups[w]),c,w+extra)
  a.append('</g>')
  a.append('<g transform="translate(340 240)">')
- for x,y,w in [(280,496,32),(356,691,27),(514,924,29),(1335,965,27),(1608,906,26),(1580,582,29)]:
-  # Wood handrail/stake at turns, with cross-slats.
-  line(f'M{x-w} {y+3}l{w*2} 0','#788b7e',4)
-  for t in range(-w,w+1,10):
-   poly([(x+t-3,y+5),(x+t-3,y-11),(x+t,y-13),(x+t+3,y-10),(x+t+3,y+5)],'#b69a76')
-   line(f'M{x+t-2} {y-10}l4 -2','#f2f6ec',2)
+ # No decorative railings inside harvesting districts (actual fort walls are runtime objects).
  a.append('<g transform="translate(200 130)">')
  # Start at x=970 world, beyond the NW quarry's eastern rim (x947);
  # the 30px-wide ballast retains clearance while the platform starts at x971.
@@ -413,12 +408,6 @@ def terrain():
   tile(x,y,w,d,5,'#edf4e5','#819fa8');tile(x,y,w-4,d-1,2,'#bbcfc7' if n not in [0,1] else '#cdc6a9','#afc2ba')
   for i in range(1,7):
    t=i/7;line(f'M{x-w+w*t:.1f} {y-d*t:.1f}l{w:.1f} {d:.1f}','#e0eee0',1)
- def fence(x,y,count,dx,dy):
-  for k in range(count-1):
-   xx=x+k*dx;yy=y+k*dy;line(f'M{xx} {yy-8}l{dx} {dy}','#837c70',4)
-  for k in range(count):
-   xx=x+k*dx;yy=y+k*dy;poly([(xx-3,yy),(xx-3,yy-17),(xx,yy-20),(xx+4,yy-17),(xx+4,yy)],'#999d8c');line(f'M{xx-2} {yy-16}l2 -2 2 .5','#f6fff5',2.5)
- fence(575,298,5,10,4.1);fence(856,300,6,10,3.1);fence(1065,414,6,10,4);fence(306,540,6,10,-4);fence(860,767,6,10,-4.1)
  for x,y in [(610,406),(828,420),(720+70,503),(656,525),(875,485),(612,613),(844,544),(603,315),(874,327),(1122,368),(1037,502),(890,651),(544,727),(397,641),(327,285),(511,267),(825,211)]:sign(x,y)
  # Peripheral landscape details will be drawn in world coordinates.
  for x,y in [(187,445),(269,531),(282,638),(376,794),(543,568),(610,477),(827,376),(857,531),(1080,628),(1287,680),(1321,464),(1027,318),(1190,253)]:

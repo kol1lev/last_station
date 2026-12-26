@@ -34,6 +34,10 @@ export function oldFortCenter(id:string,revision=3) {
  return {x:s.axis==="x"?b.left+(index+.5)/6*(b.right-b.left):s.side==="east"?b.right:b.left,
  y:s.axis==="y"?b.top+(index+.5)/4*(b.bottom-b.top):s.side==="south"?b.bottom:b.top};
 }
+/** Only the four walls nearest their side's geometric midpoint accept new
+ * tower or guard orders. Existing purchased equipment remains in place. */
+export const CENTRAL_FORT_IDS:readonly FortId[]=["fort-4","fort-7","fort-14","fort-17"];
+export const centralFort=(id:string):boolean=>CENTRAL_FORT_IDS.includes(id as FortId);
 export const insideFort=(x:number,y:number)=>x>=left&&x<=right&&y>=top&&y<=bottom;
 export function nearestFort(x:number,y:number){return FORT_SITES.reduce((a,b)=>(b.x-x)**2+(b.y-y)**2<(a.x-x)**2+(a.y-y)**2?b:a); }
 export const fortById=(id?:string)=>FORT_SITES.find(s=>s.id===id);

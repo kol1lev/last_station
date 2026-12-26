@@ -11,7 +11,7 @@ import {
 } from "./layout.ts";
 import { B } from "./balance.ts";
 import { AlphaShift } from "./alpha.ts";
-import { FORT_SITES, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
+import { FORT_SITES, blankFort, fortById, oldFortCenter, insideFort, nearestFort, centralFort, type FortId, type FortKind } from "./perimeter.ts";
 import { Battle } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
@@ -370,6 +370,8 @@ export function restore(text: string): AlphaShift | undefined {
           m.actions(site.id).some((a) => a.key === c.key) ||
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
           (c.key==="rebuild"&&m.phase===3&&structureId(site.id)) ||
+          (m.phase===3&&(c.key==="tower"||c.key==="guard")&&!!fortById(site.id)&&
+            !centralFort(site.id)&&Number(c.progress)>0&&!m.battle?.getFort(fortById(site.id)!.id)[c.key]) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
         const repriced=c.key==="bottomless"&&!m.bottomless&&[80,150].includes(Number(c.total)) || c.key==="pack"&&m.pack<2&&!m.bottomless&&Number(c.total)===8;
         if (
