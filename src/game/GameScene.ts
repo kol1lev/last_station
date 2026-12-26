@@ -65,6 +65,7 @@ export class GameScene extends Phaser.Scene {
       // The underlying world remains at its fresh age; no hidden timer,
       // queued interaction, new save or audio can start before the CTA.
       this.input.keyboard?.disableGlobalCapture();this.stationAudio.setActive(false);
+      this.metrics.prepareEntry();
       const art=$<HTMLImageElement>("introArt");
       if(!art.getAttribute("src")){
         const embedded=(globalThis as typeof globalThis&{__STATION_ART__?:Record<string,string>}).__STATION_ART__;
@@ -87,7 +88,7 @@ export class GameScene extends Phaser.Scene {
     this.stationAudio.reset(this.shift);
     this.stationAudio.setActive(this.audioActive());
     if(trusted)this.stationAudio.unlock(true);
-    this.setEntry(false);this.metrics.begin(this.shift,false);
+    this.setEntry(false);this.metrics.confirmEntry(trusted);this.metrics.begin(this.shift,false);
     // Mark the user's actual start immediately, even before the first normal
     // autosave, so reload never repeats the welcome for this active run.
     persist(this.shift);

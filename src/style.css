@@ -1659,7 +1659,7 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 @media(max-height:490px) and (orientation:landscape){.intro-layout{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(15px,env(safe-area-inset-bottom));gap:5px}#introTitle{font-size:clamp(29px,5vw,43px)}.intro-bottom{gap:9px}#introStory{font-size:clamp(14px,2.1vw,18px);line-height:1.23}#introStart{font-size:19px;min-height:44px;padding:8px 30px}}
 @media(prefers-reduced-motion:reduce){#intro .intro-snow{animation:none}}
 
-/* Optional, unchecked analytics permission is shown only on configured web
+/* Optional analytics selection is shown only on configured web
    builds; it is independent of gameplay, volume and the Start button. */
 .analytics-option{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px 6px;font-size:11px;font-weight:700;line-height:1.18}
 .analytics-option label{display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
@@ -1669,3 +1669,7 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 .dialog .analytics-option{margin:3px 0 10px;color:#345d61}
 .dialog #exportAnalytics{font-size:11px;margin:0 0 6px;padding:5px 9px}
 @media(max-height:490px) and (orientation:landscape){.intro-bottom .analytics-option{font-size:10px;margin-top:-3px}.dialog .analytics-option{margin:2px 0 5px}}
+
+/* Both consent choices have the same prominent Start button size. Only the
+   explicit label changes, and the wider wording fits narrow phones. */
+.intro-bottom:has([data-analytics-consent]:not([hidden])) #introStart{width:min(100%,300px);max-width:100%;padding-inline:12px;font-size:clamp(17px,4.8vw,20px);white-space:nowrap}

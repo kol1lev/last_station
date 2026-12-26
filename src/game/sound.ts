@@ -225,19 +225,21 @@ function createEffect(ctx:AudioContext,kind:SoundKind):AudioBuffer {
   b.getChannelData(0).set(pcm);return b;
 }
 function windSamples(rate:number):Float32Array {
-  const n=Math.ceil(rate*5),a=new Float32Array(n),random=rng(0x851ca29);
+  // A stationary filtered noise bed; the long period avoids repeated audible
+  // gusts and reduces platform decoder wrap transitions. Pre-roll removes
+  // the filter's startup ramp. The final overlap ends at the sample directly
+  // preceding the first sample of the next loop (not a fade to silence).
+  const n=Math.ceil(rate*12),seam=Math.ceil(rate*.25),raw=new Float32Array(n+seam),random=rng(0x851ca29);
   let slow=0,fast=0;
-  for(let i=0;i<n;i++){
+  for(let i=-Math.ceil(rate*.25);i<raw.length;i++){
     const r=random();
     slow+=.004*(r-slow);fast+=.055*(r-fast);
-    a[i]=cap((fast-slow)*1.75+slow*.8,-.65,.65);
+    if(i>=0)raw[i]=cap((fast-slow)*1.75+slow*.8,-.65,.65);
   }
-  // Blend the tail into the head and use a shared endpoint to avoid audible
-  // loop clicks. No tones, chords, or musical pulses.
-  const seam=Math.ceil(rate*.035),end=(a[0]+a[n-1])*.5;
-  for(let i=0;i<seam;i++){
-    const f=i/seam;a[i]=end*(1-f)+a[i]*f;
-    const j=n-1-i;a[j]=end*(1-f)+a[j]*f;
+  const a=raw.slice(seam);
+  for(let j=0;j<seam;j++){
+    const angle=(j+.5)/seam*Math.PI/2;
+    a[n-seam+j]=raw[n+j]*Math.cos(angle)+raw[j]*Math.sin(angle);
   }
   return a;
 }
@@ -278,6 +280,8 @@ class StationMediaSound {
   private windReady=false;
   private fxReady=false;
   private windPending=false;
+  private windAuthorized=false;
+  private lastWindRetry=-Infinity;
   private windFailed=false;
   private fxBusy=false;
   private fxKind?:SoundKind;
@@ -304,6 +308,7 @@ class StationMediaSound {
     this.ambient.addEventListener("pause",()=>{if(this.ambient.paused)this.windReady=false;});
     this.ambient.addEventListener("error",()=>{this.windReady=false;this.windPending=false;this.windFailed=true;});
     this.effect.addEventListener("ended",()=>{this.fxBusy=false;this.fxKind=undefined;});
+    this.effect.addEventListener("pause",()=>{if(this.effect.paused){this.fxBusy=false;this.fxKind=undefined;}});
     this.effect.addEventListener("error",()=>{this.fxReady=false;this.fxBusy=false;});
   }
   private pause(el:HTMLAudioElement):void {try{el.pause();}catch{}}
@@ -314,7 +319,16 @@ class StationMediaSound {
     this.windToken++;this.windReady=false;this.windPending=false;this.windFailed=false;
     this.pause(this.ambient);this.stopEffects();
   }
-  private windLevel():number{return this.phase===3?.32:this.phase===2?.23:.18;}
+  // Keep the mobile wind at one quiet level throughout all phases; changing
+  // the encoded source at a phase boundary would interrupt iOS playback.
+  private windLevel():number{return .065;}
+  recoverWind():void {
+    if(!this.enabled||!this.windAuthorized||!this.ambient.paused||this.windPending||this.windFailed||this.fxBusy)return;
+    const now=performance.now();
+    if(now-this.lastWindRetry<1000)return;
+    this.lastWindRetry=now;
+    this.sync(this.enabled,this.volume,this.phase);
+  }
   private windUrl():string {
     this.windPCM??=windSamples(MEDIA_RATE);
     return wavData(this.windPCM,this.windLevel()*this.volume);
@@ -341,17 +355,17 @@ class StationMediaSound {
     this.enabled=active&&volume>0;this.volume=volume;this.phase=phase;
     if(!this.enabled){this.stop();return;}
     if(oldVolume!==volume)this.stopEffects();
-    const key=phase+":"+Math.round(volume*100);
+    const key=String(Math.round(volume*100));
     if(key!==this.windKey){
       this.windToken++;this.pause(this.ambient);this.windReady=false;this.windPending=false;this.windFailed=false;
       this.windKey=key;this.ambient.src=this.windUrl();
     }
-    if((this.ambient.paused||!this.windReady)&&(!this.windPending||gesture)&&(!this.windFailed||gesture)){
+    if((this.ambient.paused||!this.windReady)&&(!this.windPending||gesture)&&(!this.windFailed||gesture)&&(!this.windAuthorized||!this.fxBusy||forcePrimer)){
       const token=++this.windToken;this.windPending=true;this.windFailed=false;
       const ok=()=>{
         if(token!==this.windToken)return;
         this.windPending=false;
-        if(this.enabled&&!this.ambient.paused){this.windReady=true;this.windFailed=false;}else{this.windReady=false;if(!this.enabled)this.pause(this.ambient);}
+        if(this.enabled&&!this.ambient.paused){this.windReady=true;this.windFailed=false;this.windAuthorized=true;}else{this.windReady=false;if(!this.enabled)this.pause(this.ambient);}
       };
       const fail=()=>{
         if(token!==this.windToken)return;
@@ -411,6 +425,7 @@ export class StationSound {
   private unlocked=false;
   private unsupported=false;
   private attemptedWeb=false;
+  private webHasRun=false;
   private transportToken=0;
   private resumePendingAt=-Infinity;
   private primeSource?:AudioBufferSourceNode;
@@ -427,7 +442,7 @@ export class StationSound {
     this.stopEffects();this.stopWind();this.stopPrime();
     try{this.master?.disconnect();}catch{}
     this.context=undefined;this.master=undefined;this.windBuffer=undefined;this.buffers.clear();this.unlocked=false;
-    this.resumePendingAt=-Infinity;
+    this.resumePendingAt=-Infinity;this.webHasRun=false;
     if(old){old.onstatechange=null;try{void old.close().catch(()=>{});}catch{}}
   }
   private createContext():boolean {
@@ -452,7 +467,7 @@ export class StationSound {
       c.onstatechange=()=>{
         if(this.context!==c)return;
         if(c.state==="running"){
-          this.resumePendingAt=-Infinity;
+          this.webHasRun=true;this.resumePendingAt=-Infinity;
           if(this.canPlay()){
             if(this.master)this.master.gain.value=this.prefs.volume;
             this.startWind();this.updateWind();
@@ -499,7 +514,7 @@ export class StationSound {
     // iPhone Chrome also uses WebKit. Prefer the independent media-element
     // path there from the very first tap; an explicit blocked-context retry
     // can switch other devices to it as well, never running both engines.
-    if(typeof Audio!=="undefined"&&(appleMobile()||this.unsupported||forcePrimer&&this.attemptedWeb&&state!=="running")){
+    if(typeof Audio!=="undefined"&&(appleMobile()||this.unsupported||forcePrimer&&this.attemptedWeb&&state!=="running"&&(!this.webHasRun||state==="interrupted"||state==="closed"||Number.isFinite(this.resumePendingAt)&&performance.now()-this.resumePendingAt>1200))){
       try{
         this.releaseContext();
         this.media=new StationMediaSound();this.unlocked=true;
@@ -541,6 +556,7 @@ export class StationSound {
     this.setActive(active);
     if(m.phase!==this.phase){this.phase=m.phase;if(this.media)this.syncTransport();else this.updateWind();}
     if(this.media){
+      this.media.recoverWind();
       const cues=this.events.observe(m,this.canPlay()&&this.media.effectsReady);
       const best=cues.sort((a,b)=>priority[b.kind]-priority[a.kind]||b.gain-a.gain)[0];
       if(best&&this.canPlay())this.media.play(best);
@@ -584,7 +600,7 @@ export class StationSound {
     }
     const afterResume=()=>{
       if(this.context!==c||!this.canPlay()||c.state!=="running")return;
-      this.resumePendingAt=-Infinity;master.gain.value=this.prefs.volume;
+      this.webHasRun=true;this.resumePendingAt=-Infinity;master.gain.value=this.prefs.volume;
       this.startWind();this.updateWind();
     };
     if(c.state==="running")afterResume();
@@ -598,9 +614,13 @@ export class StationSound {
       });}catch{this.resumePendingAt=-Infinity;}
     }
   }
-  private windLevel():number{return this.phase===3?.16:this.phase===2?.093:.068;}
+  private windLevel():number{return this.phase===3?.065:this.phase===2?.043:.029;}
   private updateWind():void {
-    if(this.wind)this.wind.gain.gain.value=this.windLevel();
+    if(this.wind){
+      const gain=this.wind.gain.gain,c=this.context;
+      if(c&&typeof gain.setTargetAtTime==="function")gain.setTargetAtTime(this.windLevel(),c.currentTime,.35);
+      else gain.value=this.windLevel();
+    }
   }
   private startWind():void {
     const c=this.context,master=this.master;

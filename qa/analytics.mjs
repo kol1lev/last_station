@@ -86,3 +86,14 @@ const failure=fakeHost(),blockedTag=new MetricaTransport(id,failure.host);blocke
 const oldCounter=fakeHost(h.store),different=new MetricaTransport(id+1,oldCounter.host);assert(!different.allowed,'consent does not silently apply to another counter');
 assert.deepEqual(track('worker_hired',{run_id:r1.runId,phase:2,game_seconds:3,role:'unexpected person',email:'x'}).properties,{});
 console.log('PASS analytics consent opt-in, delayed init, eight whitelisted gameplay goals, sanitized URL, revoke/destruct/no replay, counter scope, SDK failure, resumed outcome dedupe and new worker roles');
+
+// Unknown is distinct from a saved refusal. A suggestion must not authorize
+// collection; an explicit false decision persists even if already inactive.
+const freshPref=fakeHost(),unknown=new MetricaTransport(id,freshPref.host);
+assert.equal(unknown.savedChoice,undefined);assert(!unknown.allowed);assert.equal(freshPref.store.has(CONSENT_KEY),false);
+unknown.prepareEntry();unknown.send(track('run_start',{run_id:r1.runId,phase:1,game_seconds:0}));assert.equal(freshPref.scripts.length,0);
+unknown.setConsent(false);assert.equal(unknown.savedChoice,false);assert.equal(JSON.parse(freshPref.store.get(CONSENT_KEY)).allowed,false);
+const declinedReload=new MetricaTransport(id,fakeHost(freshPref.store).host);assert.equal(declinedReload.savedChoice,false);assert(!declinedReload.allowed);
+const oldChoice=new MetricaTransport(id,h.host);assert.equal(oldChoice.savedChoice,true);assert(oldChoice.allowed);
+const oldCount=h.calls.length;t.prepareEntry();send('first_guest');assert.equal(h.calls.length,oldCount);t.begin();send('first_guest');assert.equal(h.calls.length,oldCount+1);
+console.log('PASS explicit unknown/declined/allowed preferences and no event during a new welcome');

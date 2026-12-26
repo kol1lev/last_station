@@ -1,5 +1,5 @@
 import type { AlphaShift } from "./game/alpha.ts";
-export const VERSION = "0.7.94-alpha";
+export const VERSION = "0.7.95-alpha";
 export const EVENT_NAMES=["run_start","stove_repaired","first_guest","phase_enter","worker_hired","wave_cleared","train_departed","run_end"] as const;
 export type EventName=typeof EVENT_NAMES[number];
 type EndReason="evacuated"|"station_lost"|"cold"|"restart";
@@ -11,6 +11,7 @@ type EventProperties={
 type CommonParams={run_id:string;game_seconds:number;phase:number};
 export type StationEvent=CommonParams&{event:EventName;version:string;game_version:string;properties:Record<string,string|number>};
 type Sink=(e:StationEvent)=>void;
+type EntryControls={prepare:()=>void;confirm:(trusted:boolean)=>void;begin:(resumed:boolean)=>void};
 const PROPERTY_KEYS:Record<EventName,readonly string[]>={run_start:[],stove_repaired:[],first_guest:[],phase_enter:["from","to"],worker_hired:["role"],wave_cleared:["wave"],train_departed:["waves","guests"],run_end:["reason","served"]};
 const ROLES=new Set(["porter","stoker","cook","mechanic","archer","freight"]);
 const REASONS=new Set(["evacuated","station_lost","cold","restart"]);
@@ -40,8 +41,10 @@ const snap=(m:AlphaShift):Snapshot=>({
 export class StationMetrics {
   private prev?:Snapshot;
   private endSent=false;
-  private readonly sink?:Sink;private readonly onBegin?:()=>void;
-  constructor(sink?:Sink,onBegin?:()=>void){this.sink=sink;this.onBegin=onBegin;}
+  private readonly sink?:Sink;private readonly onBegin?:(resumed:boolean)=>void;private readonly entry?:EntryControls;
+  constructor(sink?:Sink,onBegin?:(resumed:boolean)=>void,entry?:EntryControls){this.sink=sink;this.onBegin=onBegin;this.entry=entry;}
+  prepareEntry(){this.entry?.prepare();}
+  confirmEntry(trusted:boolean){this.entry?.confirm(trusted);}
   private emit<K extends EventName>(m:AlphaShift,event:K,properties:EventProperties[K]){
     track(event,{run_id:m.runId,game_seconds:Math.floor(m.age),phase:m.phase,...properties},this.sink);
   }
@@ -49,7 +52,7 @@ export class StationMetrics {
     this.endSent=resumed&&(m.done||m.lost);
     if(!this.sink)return;
     this.prev=snap(m);
-    try{this.onBegin?.();}catch{}
+    try{this.onBegin?.(resumed);}catch{}
     if(!resumed)this.emit(m,"run_start",{});
   }
   observe(m:AlphaShift){
@@ -92,17 +95,25 @@ export class MetricaTransport {
   private pending:StationEvent[]=[];
   private ownedStub?:YmFunction;
   private consent=false;
+  private choice:boolean|undefined;
   readonly id:number;private readonly host:MetricaHost;
   constructor(id:number,host:MetricaHost){
     this.id=id;this.host=host;
-    try{const stored=JSON.parse(host.localStorage.getItem(CONSENT_KEY)??"null");this.consent=stored?.counter_id===id&&stored?.notice_version===NOTICE_REVISION&&stored?.allowed===true;}catch{}
+    try{
+      const stored=JSON.parse(host.localStorage.getItem(CONSENT_KEY)??"null");
+      if(stored?.counter_id===id&&stored?.notice_version===NOTICE_REVISION&&typeof stored?.allowed==="boolean")this.choice=stored.allowed;
+      this.consent=this.choice===true;
+    }catch{}
     host[`disableYaCounter${id}`]=!this.consent;
   }
   get allowed(){return this.consent;}
+  /** Undefined means no explicit decision yet, not permission to collect. */
+  get savedChoice(){return this.choice;}
+  prepareEntry(){this.readyToCollect=false;}
   begin(){this.readyToCollect=true;this.start();}
   setConsent(allowed:boolean){
-    if(this.consent===allowed)return;
-    this.consent=allowed;this.host[`disableYaCounter${this.id}`]=!allowed;
+    if(this.choice===allowed)return;
+    this.choice=allowed;this.consent=allowed;this.host[`disableYaCounter${this.id}`]=!allowed;
     try{this.host.localStorage.setItem(CONSENT_KEY,JSON.stringify({counter_id:this.id,notice_version:NOTICE_REVISION,allowed}));}catch{}
     if(allowed){this.failed=false;this.start();return;}
     // An early revoke must also discard unsent events, not queue them for a
@@ -148,16 +159,37 @@ export class MetricaTransport {
     try{this.host.ym?.(this.id,"reachGoal",row.event,data);}catch{/* Offline/ad-block must not affect the game. */}
   }
 }
-function bindControls(transport:MetricaTransport|undefined,rows:StationEvent[]|undefined){
+function bindControls(transport:MetricaTransport|undefined,rows:StationEvent[]|undefined):EntryControls|undefined{
   const boxes=[...document.querySelectorAll<HTMLElement>("[data-analytics-consent]")];
-  for(const box of boxes){
-    box.hidden=!transport;if(!transport)continue;
-    const input=box.querySelector<HTMLInputElement>("input[type=checkbox]")!;
-    input.checked=transport.allowed;
-    input.addEventListener("change",(event)=>{
-      if(!event.isTrusted){input.checked=transport.allowed;return;}
+  const cta=document.querySelector<HTMLButtonElement>("#introStart");
+  const introBox=boxes.find(box=>box.closest("#intro"));
+  const introInput=introBox?.querySelector<HTMLInputElement>("input[type=checkbox]");
+  const pauseInputs=boxes.filter(box=>box!==introBox).map(box=>box.querySelector<HTMLInputElement>("input[type=checkbox]")!);
+  // A suggested selection is NOT consent. Before the first trusted Start,
+  // no permission is stored, no SDK initialized, and no event sent.
+  let draft=transport?.savedChoice??true,entryConfirmed=false;
+  const updateDraft=()=>{
+    if(introInput)introInput.checked=draft;
+    if(cta)cta.textContent=transport?(draft?"Начать со статистикой":"Начать без статистики"):"Начать";
+  };
+  const syncPause=()=>{for(const input of pauseInputs)input.checked=transport?.allowed??false;};
+  for(const box of boxes)box.hidden=!transport;
+  if(transport){
+    updateDraft();syncPause();
+    if(introInput)introInput.addEventListener("change",event=>{
+      if(!event.isTrusted){updateDraft();return;}
+      draft=introInput.checked;
+      // Rejecting the suggestion is a real preference. Remember refusal
+      // immediately and revoke earlier authorization if applicable. A positive
+      // draft still needs the clearly named Start button to confirm it.
+      if(!draft)transport.setConsent(false);
+      updateDraft();syncPause();
+    });
+    for(const input of pauseInputs)input.addEventListener("change",event=>{
+      if(!event.isTrusted){syncPause();return;}
       transport.setConsent(input.checked);
-      for(const other of boxes)other.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked=transport.allowed;
+      if(input.checked)transport.begin();
+      draft=transport.savedChoice??false;updateDraft();syncPause();
     });
   }
   const exportButton=document.querySelector<HTMLButtonElement>("#exportAnalytics");
@@ -166,6 +198,12 @@ function bindControls(transport:MetricaTransport|undefined,rows:StationEvent[]|u
     const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:"application/json"})),a=document.createElement("a");
     a.href=url;a.download="last-station-local-metrics.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
   };}
+  if(!transport)return;
+  return {
+    prepare:()=>{entryConfirmed=false;transport.prepareEntry();draft=transport.savedChoice??true;updateDraft();syncPause();},
+    confirm:(trusted:boolean)=>{if(!trusted)return;entryConfirmed=true;transport.setConsent(draft);syncPause();},
+    begin:(resumed:boolean)=>{if(resumed||entryConfirmed)transport.begin();},
+  };
 }
 export function metricsForPage(){
   const local=new URLSearchParams(location.search).get("metrics")==="local",dev=!!import.meta.env?.DEV;
@@ -173,7 +211,7 @@ export function metricsForPage(){
   const transport=!local&&!standalone&&COUNTER_ID>0&&/^https?:$/.test(location.protocol)?new MetricaTransport(COUNTER_ID,window as MetricaHost):undefined;
   const rows:StationEvent[]|undefined=local?[]:undefined;
   if(rows)Object.defineProperty(window,"stationEvents",{configurable:true,get:()=>rows.map(e=>({...e,properties:{...e.properties}}))});
-  bindControls(transport,rows);
+  const entry=bindControls(transport,rows);
   if(!rows&&!transport&&!dev)return new StationMetrics();
-  return new StationMetrics(e=>{if(rows){rows.push(e);if(rows.length>256)rows.shift();}transport?.send(e);},()=>transport?.begin());
+  return new StationMetrics(e=>{if(rows){rows.push(e);if(rows.length>256)rows.shift();}transport?.send(e);},resumed=>entry?.begin(resumed),entry);
 }

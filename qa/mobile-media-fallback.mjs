@@ -84,6 +84,33 @@ assert.equal(first[0].gestureId,first[1].gestureId,"both media elements must pri
 strike(s);await settle();
 assert(logs.some(e=>e.id===fx.id&&!e.inGesture&&e.peak>100&&e.samples>1000),"a real wood strike must play on the reused authorized media element");
 assert.equal(FakeMedia.instances.length,2,"no dynamically allocated voice per hit");
+// Routine gameplay input and phase changes must not restart a healthy bed.
+const windSource=wind.src,windPlays=logs.filter(e=>e.id===wind.id).length;
+for(let i=0;i<15;i++){tap(()=>s.unlock());s.observe(m,true);}
+m.phase=2;s.observe(m,true);m.phase=3;s.observe(m,true);await settle();
+assert.equal(wind.src,windSource,"phase change cannot replace the wind file");
+assert.equal(logs.filter(e=>e.id===wind.id).length,windPlays,"ordinary input and phase transitions do not play/restart wind");
+const wav=Buffer.from(windSource.split(",")[1],"base64"),pcm=[];
+for(let i=44;i<wav.length;i+=2)pcm.push(wav.readInt16LE(i)/32768);
+assert.equal(pcm.length,12*22050);
+const rms=a=>Math.sqrt(a.reduce((sum,v)=>sum+v*v,0)/a.length),halfSecond=11025;
+const windows=Array.from({length:24},(_,i)=>rms(pcm.slice(i*halfSecond,(i+1)*halfSecond)));
+assert(Math.min(...windows)>0.7*Math.max(...windows),"stationary bed, no cyclic dropouts");
+assert(rms(pcm)<.013,"quiet media ambience");
+const seamDelta=Math.abs(pcm[0]-pcm.at(-1));
+assert(seamDelta<.005,"crossfade has no sharp boundary discontinuity");
+console.log("PASS stable wind source, no gesture/phase churn, 12s PCM RMS",rms(pcm).toFixed(5),"window range",Math.min(...windows).toFixed(5),Math.max(...windows).toFixed(5),"seam delta",seamDelta.toFixed(5));
+// Model iOS media interruption: don’t fight the active SFX for output; resume
+// once it is done, then keep playing rather than retrying each frame.
+wind.pause();s.observe(m,true);
+assert(wind.paused,"wind retry waits until current effect finishes");
+fx.finish();s.observe(m,true);await settle();
+assert(!wind.paused,"unexpected pause recovers after SFX finishes");
+const healed=logs.filter(e=>e.id===wind.id).length;
+for(let i=0;i<25;i++)s.observe(m,true);
+assert.equal(logs.filter(e=>e.id===wind.id).length,healed);
+m.phase=1;s.observe(m,true);
+
 fx.finish();
 s.setMuted(true);assert(wind.paused&&fx.paused);
 const mutedCount=logs.length;strike(s);assert.equal(logs.length,mutedCount);
