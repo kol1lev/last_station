@@ -4,7 +4,7 @@ import { POINTS } from "./layout.ts";
 import { harvestRadius, type HarvestResource } from "./harvest.ts";
 import type { Place } from "./core.ts";
 import { roles } from "./crew.ts";
-export type TutorialStage="wood"|"metal"|"repair"|"coal"|"fuel"|"hall"|"upgrade"|"cook"|"stoker"|"earn-cook"|"earn-stoker"|"sword"|"earn-sword";
+export type TutorialStage="wood"|"metal"|"repair"|"coal"|"fuel"|"hall"|"upgrade"|"cook"|"stoker"|"earn-cook"|"earn-stoker"|"sword"|"earn-sword"|"train";
 export type TutorialPoint={x:number;y:number};
 export type TutorialGoal={stage:TutorialStage;site:Place;point:TutorialPoint;destination:TutorialPoint;nodeId?:number;dropId?:number;action?:string;title:string;rows:{icon:string;current:number;needed:number}[];hint:string;reach:number;strength:number};
 const UPGRADE_SECONDS=14;
@@ -84,12 +84,22 @@ export function tutorialGoal(m:AlphaShift):TutorialGoal|undefined{
     const point={x:pad.x,y:pad.y};return{stage:"sword",site:"workshop",point,destination:point,action:"sword",title:"Меч",rows:[progress],hint:"К мастерской",reach:pad.radius,strength:1};
   }
   if(m.phase===2){
-    const job=!m.crew.some(w=>w.job==="cook")?"cook":!m.crew.some(w=>w.job==="stoker")?"stoker":undefined;
-    if(!job)return;
+    const job=!m.trainPrerequisites.cook?"cook":!m.trainPrerequisites.stoker?"stoker":undefined;
     // Keep the rescue and earning route viable; if the stove is almost cold,
-    // first show the real coal/fuel objective, then resume the missing hire.
+    // first show the real coal/fuel objective, then resume the missing hire or build.
     if(!m.fuelled||m.heat<18)return fuelGoal(m);
-    return hireGoal(m,job);
+    if(job)return hireGoal(m,job);
+    if(m.trainUnlocked){
+      const pad=m.pads.find(p=>p.site==="train"&&p.key==="repair"),cost=m.costFor("repair");
+      if(!pad||!cost)return;
+      const point={x:pad.x,y:pad.y},order=m.orderAt("train","repair");
+      const rows=([['wood','logs'],['scrap','metal'],['coal','coal']] as const).map(([k,icon])=>{
+        const needed=cost[k]??0,paid=needed-(order?.remaining[k]??needed),stock=k==="coal"?Math.max(0,m.stock.coal-B.trainCoalReserve):m.stock[k];
+        return row(icon,paid+m.bag[k]+stock,needed);
+      });
+      return {stage:"train",site:"train",point,destination:point,action:"repair",title:"Рама поезда",rows,hint:"Собери первую часть",reach:pad.radius,strength:1};
+    }
+    return;
   }
   if(m.tutorialDone)return;
   if(!m.fixed){

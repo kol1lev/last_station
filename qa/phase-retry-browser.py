@@ -97,9 +97,18 @@ with sync_playwright() as p:
     enter2=wait_phase(pg,2);print("phase2 boundary",flush=True);assert enter2["checkpoint"]["kind"]=="entry"
     assert json.loads(enter2["checkpoint"]["snapshot"])["state"]["coins"]==18
     next_admission(23,130,40)
+    pg.wait_for_function("()=>__stationGame.scene.getScene('GameScene').shift.served>=24")
+    assert pg.evaluate("()=>__stationGame.scene.getScene('GameScene').shift.phase===2&&!__stationGame.scene.getScene('GameScene').shift.battle")
+    # Actual purchase holds for both staff. Position changes arrange the QA
+    # fixture only; the production payment and completion path does the work.
+    for job in ['cook','stoker']:
+        pg.evaluate("""job=>{const m=__stationGame.scene.getScene('GameScene').shift,p=m.pads.find(p=>p.key===job);m.x=p.x;m.y=p.y;m.resetUpgradeHold();m.queue=0;m.passengers=[];m.clock=0;}""",job)
+        pg.wait_for_function("job=>__stationGame.scene.getScene('GameScene').shift.crew.some(w=>w.job===job)",arg=job,timeout=60000)
+    assert pg.evaluate("()=>{const m=__stationGame.scene.getScene('GameScene').shift;return m.phase===2&&m.trainUnlocked&&!m.battle}")
+    before=pg.evaluate("""()=>{const m=__stationGame.scene.getScene('GameScene').shift,p=m.pads.find(p=>p.site==='train'&&p.key==='repair');m.x=p.x;m.y=p.y;m.resetUpgradeHold();m.bag={wood:0,scrap:0,coal:0};m.stock={wood:28,scrap:26,coal:30};m.crew.forEach(w=>w.wait=1000);m.heat=100;m.queue=0;m.passengers=[];m.clock=0;return m.coins;}""")
     enter3=wait_phase(pg,3);print("phase3 boundary",flush=True);entry3=json.loads(enter3["checkpoint"]["snapshot"])["state"]
-    assert entry3["battle"]["wave"]==0 and entry3["battle"]["rest"]==35 and entry3["battle"]["aliveTime"]==0
-    assert entry3["coins"]==58 and entry3["stock"]=={"wood":10,"scrap":10,"coal":3}
+    assert entry3["battle"]["wave"]==0 and entry3["battle"]["repair"]==1 and entry3["battle"]["rest"]==35 and entry3["battle"]["aliveTime"]==0
+    assert entry3["coins"]==before+12 and entry3["stock"]=={"wood":10,"scrap":10,"coal":6}
     pg.evaluate("()=>{const m=__stationGame.scene.getScene('GameScene').shift;m.coins=999;m.stock.wood=99;m.pack=2}")
     failed3=lose(pg)
     pg.reload();scene_ready(pg);pg.locator("#retryPhase").wait_for(state="visible")

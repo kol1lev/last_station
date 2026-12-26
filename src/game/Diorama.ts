@@ -971,6 +971,15 @@ export class Diorama {
         g.lineStyle(1.15*sz,0x375967).lineBetween(x-2.3*sz,y+1*sz,x-2.3*sz,y+6*sz)
           .lineBetween(x+2.3*sz,y+1*sz,x+2.3*sz,y+6*sz);
       }
+    } else if(k==="meal"){
+      // A warm canteen bowl, distinct from the stoker's flame.
+      g.fillStyle(0x496b70).fillEllipse(x,y+5*sz,13*sz,4*sz)
+        .fillStyle(0x6b9da0).fillEllipse(x,y+1*sz,13*sz,8*sz)
+        .fillStyle(0xefd6a1).fillEllipse(x,y-1*sz,12*sz,4.5*sz)
+        .lineStyle(1.3*sz,0x9b744b).lineBetween(x-2*sz,y-6*sz,x-2*sz,y-3*sz).lineBetween(x+2*sz,y-7*sz,x+2*sz,y-4*sz);
+    } else if(k==="fire"){
+      g.fillStyle(0xe46a30).fillTriangle(x-6*sz,y+3*sz,x+1*sz,y-8*sz,x+6*sz,y+3*sz).fillEllipse(x,y+3*sz,12*sz,9*sz)
+        .fillStyle(0xffd76e).fillTriangle(x-3*sz,y+5*sz,x+1*sz,y-2*sz,x+3*sz,y+5*sz).fillEllipse(x,y+4*sz,6*sz,5*sz);
     } else if (k === "lock") {
       g.lineStyle(2.1 * sz, 0x446773).strokeRoundedRect(
         x - 3.5 * sz,
@@ -1510,7 +1519,7 @@ export class Diorama {
     // ground. Keep the target's actual model, stack and purchase icon intact.
     const isResource=goal.nodeId!==undefined||goal.dropId!==undefined;
     const atHall=goal.stage==="hall"||goal.stage.startsWith("earn-");
-    const atPad=["upgrade","cook","stoker","sword"].includes(goal.stage);
+    const atPad=["upgrade","cook","stoker","sword","train"].includes(goal.stage);
     const radius=atHall?36:atPad?27:goal.stage==="repair"||goal.stage==="fuel"?40:isResource?30:32;
     if(this.inView(p.x,p.y,90)){
       const g=this.floor,y=p.y+3,w=radius*2,h=radius*.64;

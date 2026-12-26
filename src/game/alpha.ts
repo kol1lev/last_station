@@ -41,15 +41,17 @@ export class AlphaShift extends Shift {
   override get title(): string {
     return this.phase < 3 ? super.title : "03 / ПОСЛЕДНИЙ РЕЙС";
   }
-  protected override completeDispatch() {
-    if(this.phase!==2||this.battle)return;
+  /** Invoked only by the successfully paid first train construction order. */
+  private beginDefenseAfterFrame() {
+    if(!this.trainUnlocked||this.battle)return;
     this.phase = 3;
     this.battle = new Battle();
+    this.battle.repair=1;
     this.stock.wood += 6;
     this.stock.scrap += 5;
     this.coins += 12;
     this.say(
-      "Глава III · В депо есть аварийный запас. Построй башню лучников слева от перрона!",
+      "Глава III · Рама поезда готова! В депо есть аварийный запас. Защити вокзал!",
     );
   }
   override visible() {
@@ -114,7 +116,7 @@ export class AlphaShift extends Shift {
   }
   protected override price(key: string): MoneyCost | undefined {
     const b = this.battle;
-    if (!b) return super.price(key);
+    if (!b) return key==="repair"&&this.trainUnlocked?partCost(0):super.price(key);
     if (key === "repair" && b.repair < trainParts.length)
       return partCost(b.repair);
     if(key==="archerTower"&&!b.archerTower)return blueprints[key];
@@ -138,7 +140,11 @@ export class AlphaShift extends Shift {
   }
   override actions(id?: Place) {
     let b = this.battle;
-    if (!b) return super.actions(id);
+    if (!b) {
+      const a=super.actions(id);
+      if(id==="train"&&this.trainUnlocked){const p=partCost(0);a.push({key:"repair",label:"Собрать: "+p.name+" · "+abbreviated(p)});}
+      return a;
+    }
     if (b.departure >= 0) return [];
     let a = super.actions(id).filter((v) => v.key !== "dispatch");
     if (this.inspection && id === this.inspection)
@@ -184,7 +190,10 @@ export class AlphaShift extends Shift {
   }
   protected override performPurchase(key: string, site?: Place) {
     let b = this.battle;
-    if (!b) return super.performPurchase(key,site);
+    if (!b) {
+      if(key==="repair"&&site==="train"&&this.trainUnlocked){this.beginDefenseAfterFrame();return;}
+      return super.performPurchase(key,site);
+    }
     if (key === "inspect") {
       b.inspectedWave = b.wave;
       this.stock.scrap += 2;

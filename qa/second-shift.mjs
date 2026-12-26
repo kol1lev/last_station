@@ -59,9 +59,11 @@ let start = { ...m.crew[0] };
 wait(2);
 assert.notEqual(m.crew[0].x, start.x);
 serveUntil(()=>m.served>=24,400);
-assert(m.served === 24);
+assert(m.served >= 24);assert(!m.trainUnlocked);
+visit("canteen");purchase("cook");
+assert(m.trainUnlocked);
 assert(m.stock.wood >= 2);
-assert(m.done);
+assert(!m.done && m.phase===2);
 assert(!m.actions("train").some(a=>a.key==="dispatch"));
 console.log(
   "phase 2 passed; crew routes, stock, faster arrivals, depot access at",

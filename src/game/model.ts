@@ -21,6 +21,12 @@ export class Shift extends CoreShift {
   zoneSelection?: { site: Place; key: string };
   private buildClock = 0;
   private unloadBatch?:Record<Source,number>;
+  /** A ready crew and 24 rescued residents unlock the depot, not the siege. */
+  get trainPrerequisites(){
+    const guests=Math.min(B.unlockTrainGuests,this.served),cook=this.crew.some(w=>w.job==="cook"),stoker=this.crew.some(w=>w.job==="stoker");
+    return {guests,cook,stoker,ready:guests>=B.unlockTrainGuests&&cook&&stoker};
+  }
+  get trainUnlocked(){return this.phase===2&&this.trainPrerequisites.ready;}
   readonly padStateVersion=2;
   private heldPad?: string;
   private padClock = 0;
@@ -92,14 +98,11 @@ export class Shift extends CoreShift {
             needed: B.firstGuests,
           },
         ];
-      if (id === "train")
-        return [
-          {
-            icon: "guest",
-            current: Math.min(B.unlockTrainGuests, this.served),
-            needed: B.unlockTrainGuests,
-          },
-        ];
+      if (id === "train") {
+        const req=this.trainPrerequisites;
+        return [{icon:"guest",current:req.guests,needed:B.unlockTrainGuests},
+          ...(this.phase===2?[{icon:"meal",current:Number(req.cook),needed:1},{icon:"fire",current:Number(req.stoker),needed:1}]:[])];
+      }
       return [];
     }
     const pad = this.pads.find((p) => p.site === id && !isUpgrade(p.key));
@@ -315,17 +318,11 @@ export class Shift extends CoreShift {
   }
   override get goal() {
     if (this.phase === 1) return super.goal;
-    if (this.crew.length === 0)
-      return "Вокзал ожил! Найми кочегара у печи, чтобы не гас огонь.";
-    if (!this.crew.some(w=>w.job==="stoker"))return "Найми кочегара у печи для автоматической подачи угля.";
-    if (!this.crew.some(w=>w.job==="porter"))return "Найми носильщика на складе для поставок припасов.";
-    return (
-      "До начала обороны: согрей " +
-      this.served +
-      " / " +
-      B.unlockTrainGuests +
-      " пассажиров."
-    );
+    const req=this.trainPrerequisites;
+    if(!req.cook)return "Для открытия депо найми повара в столовой.";
+    if(!req.stoker)return "Для открытия депо найми кочегара у печи.";
+    if(!req.ready)return "До открытия депо: согрей "+req.guests+" / "+B.unlockTrainGuests+" работяг.";
+    return "Депо открыто! Собери первую часть поезда, чтобы начать оборону.";
   }
   override visible() {
     return this.phase === 1
@@ -333,7 +330,7 @@ export class Shift extends CoreShift {
       : sites.filter(
           (s) =>
             s.id !== "defense" && s.id!=="archerTower" && !fortById(s.id) &&
-            (s.id !== "train" || this.served >= B.unlockTrainGuests),
+            (s.id !== "train" || this.trainUnlocked),
         );
   }
   override actions(id?: Place) {
@@ -466,10 +463,8 @@ export class Shift extends CoreShift {
       this.say("Выгружаю припасы на склад");
       return;
     }
-    if (key === "dispatch") {
-      this.completeDispatch();
-      return;
-    }
+    // Retired dispatch action cannot bypass actual train assembly.
+    if (key === "dispatch") return;
     if(key==="porter2"){
       if(this.phase<2||this.crew.filter(w=>w.job==="porter").length!==1)return;
       const w=hire("porter");w.x+=26;w.y+=12;this.crew.push(w);
@@ -506,10 +501,6 @@ export class Shift extends CoreShift {
       if(!this.bag.coal&&!this.bag.wood&&!this.bag.scrap)this.unloadBatch=undefined;
     }
   }
-  protected completeDispatch() {
-    this.done = true;
-    this.say("Линия открыта!");
-  }
   override onService() {
     if (this.phase === 1 && this.served >= B.firstGuests) {
       this.phase = 2;
@@ -519,7 +510,6 @@ export class Shift extends CoreShift {
         "Глава II · поезд привёз брикеты (+"+B.phase2Heat+" тепла). Открыты вакансии!",
       );
     }
-    if(this.phase===2&&this.served>=B.unlockTrainGuests)this.completeDispatch();
   }
   override get ending() {
     return this.lost
@@ -590,9 +580,8 @@ export class Shift extends CoreShift {
   protected stepMechanic(_w:Worker,_dt:number){}
   protected automatedWorkFactor(_w:Worker){return 1;}
   override tick(dt: number, dx: number, dy: number) {
-    // Existing phase-II saves which already crossed the new threshold enter
-    // the next phase once, on resuming simulation, without an old train tile.
-    if(!this.done&&!this.lost&&this.phase===2&&this.served>=B.unlockTrainGuests)this.completeDispatch();
+    // Phase II remains peaceful even when all depot prerequisites are met.
+    // Only the actual completed first train construction starts phase III.
     const x0=this.x,y0=this.y;
     if(this.near()?.id!=="store")this.unloadBatch=undefined;
     super.tick(dt, dx, dy);

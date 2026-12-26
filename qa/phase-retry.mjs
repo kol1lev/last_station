@@ -40,16 +40,18 @@ assert(m.serve());assert.equal(m.phase,2);
 const cp2=capturePhaseCheckpoint(m,cp);assert.equal(cp2.phase,2);assert.notEqual(cp2.snapshot,cp.snapshot);
 metrics.observe(m);const state2=restore(cp2.snapshot);assert.equal(state2.coins,24);assert.equal(state2.heat,84);
 m.tick(.05,0,0);assert.strictEqual(capturePhaseCheckpoint(m,cp2),cp2,"Later ticks cannot overwrite entry");
-// Development fixture reaches the real 24th admission, initializes physical battle.
+// Development fixture reaches the real 24th admission, then pays the first physical train part.
 m.x=POINTS.hall.x+18;m.y=POINTS.hall.y+20;m.age=188.5;m.heat=97;m.clock=4;
 m.served=B.unlockTrainGuests-1;m.queue=3;m.passengers=[{id:21,x:POINTS.hall.x+32,y:POINTS.hall.y+27,state:"wait"},{id:22,x:POINTS.hall.x+57,y:POINTS.hall.y+27,state:"wait"},{id:23,x:POINTS.hall.x+32,y:POINTS.hall.y+50,state:"wait"}];
-m.coins=80;m.bag={wood:4,coal:3,scrap:2};m.stock={wood:15,scrap:8,coal:12};m.pack=1;m.toolLevels={wood:1,coal:1};
+m.coins=80;m.bag={wood:4,coal:3,scrap:2};m.stock={wood:40,scrap:32,coal:42};m.pack=1;m.toolLevels={wood:1,coal:1};
 m.tutorialDone=true;m.tutorialUpgradeAt=41.25;m.tutorialUpgradeBaseline=2;m.tutorialSwordDone=false;
-m.crew=[hire("porter"),hire("stoker"),hire("cook")];m.crew[0].x+=21;m.crew[0].y+=18;m.crew[0].load=2;m.crew[0].cargo="wood";m.crew[0].returning=true;m.crew[1].wait=.42;
+m.crew=[hire("porter"),hire("stoker"),hire("cook")];m.crew[0].x+=21;m.crew[0].y+=18;m.crew[0].load=2;m.crew[0].cargo="wood";m.crew[0].returning=true;m.crew[1].wait=.42;m.crew.forEach(w=>w.wait=100);
 const node=m.nodes[3];node.hp=0;node.regrow=5.25;m.drops=[{id:node.id,resource:node.resource,x:node.x+12,y:node.y+9,count:4}];metrics.observe(m);
-assert(m.serve());assert.equal(m.phase,3);assert(m.battle);assert.equal(m.battle.rest,B.openingAlarmSec);
+assert(m.serve());assert.equal(m.phase,2);assert(!m.battle&&m.trainUnlocked);
+const framePad=m.pads.find(p=>p.key==="repair");Object.assign(m,{x:framePad.x,y:framePad.y});
+for(let i=0;i<400&&!m.battle;i++)tick(m);assert.equal(m.phase,3);assert.equal(m.battle.repair,1);assert.equal(m.battle.rest,B.openingAlarmSec);
 const cp3=capturePhaseCheckpoint(m,cp2);metrics.observe(m);
-const entry3=restore(cp3.snapshot);assert.equal(entry3.coins,98);assert.deepEqual(entry3.stock,{wood:21,scrap:13,coal:12});assert.equal(entry3.battle.wave,0);
+const entry3=restore(cp3.snapshot);assert.equal(entry3.coins,98);assert.deepEqual(entry3.stock,{wood:26,scrap:18,coal:21});assert.equal(entry3.battle.wave,0);
 assert.equal(entry3.battle.rest,35);assert.equal(entry3.battle.aliveTime,0);
 assert.equal(entry3.tutorialDone,true);assert.equal(entry3.tutorialUpgradeAt,41.25);assert.equal(entry3.tutorialUpgradeBaseline,2);assert.equal(entry3.tutorialSwordDone,false);
 persist(m,cp3);reload=readShiftSession();assert.equal(reload.checkpoint.snapshot,cp3.snapshot);
@@ -79,8 +81,9 @@ assert.equal(rows.filter(e=>e.event==="first_guest"&&e.run_id!==oldId).length,0)
 
 // The transition inside a real simulation tick does not consume even a
 // fraction of the opening alarm before the phase-III camera tour.
-const boundary=Object.assign(new AlphaShift(),{phase:2,fixed:true,fuelled:true,heat:100,served:B.unlockTrainGuests,queue:0,passengers:[]});
-tick(boundary,.05);assert.equal(boundary.phase,3);assert.equal(boundary.battle.rest,B.openingAlarmSec);assert.equal(boundary.battle.aliveTime,0);
+const boundary=Object.assign(new AlphaShift(),{phase:2,fixed:true,fuelled:true,heat:100,served:B.unlockTrainGuests,queue:0,passengers:[],crew:[hire("cook"),hire("stoker")],stock:{wood:24,scrap:21,coal:30}});
+boundary.crew.forEach(w=>w.wait=100);tick(boundary,.05);assert(boundary.trainUnlocked&&boundary.phase===2&&!boundary.battle);
+const boundaryPad=boundary.pads.find(p=>p.key==="repair");Object.assign(boundary,{x:boundaryPad.x,y:boundaryPad.y});for(let i=0;i<400&&!boundary.battle;i++)tick(boundary,.05);assert.equal(boundary.phase,3);assert.equal(boundary.battle.repair,1);assert.equal(boundary.battle.rest,B.openingAlarmSec);assert.equal(boundary.battle.aliveTime,0);
 const boundaryCheckpoint=capturePhaseCheckpoint(boundary);
 assert.equal(restore(boundaryCheckpoint.snapshot).battle.rest,B.openingAlarmSec);
 tick(boundary,.05);assert(boundary.battle.rest<B.openingAlarmSec);

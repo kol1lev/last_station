@@ -58,7 +58,7 @@ export const resourceInfo: Record<ResourceInfo, Info> = {
   guests: {
     title: "Пассажиры",
     body: "Ожидают у северного вокзала.",
-    effect: "5 принятых открывают рабочие здания; при 24 автоматически начнётся оборона.",
+    effect: "5 принятых открывают рабочие здания; 24 работяги, повар и кочегар открывают строительство поезда.",
   },
 };
 const defaultInfo: Partial<Record<Place, Info>> = {
@@ -155,7 +155,7 @@ const actionEffect: Record<string, string> = {
   rebuild: "Ремонт возвращает до 45 прочности отдельной постройки. Нужны две доски и металл.",
   cart: "Грузчик физически собирает 3 доски и 3 металла из настоящих ресурсов и доставляет их на склад.",
   repair: "Для сборки нужны доски, металл и уголь: вноси их на площадке депо или через механика со склада. Монеты не нужны. Последние "+B.trainCoalReserve+" угля общего склада остаются печи; свой уголь можно принести прямо к поезду.",
-  dispatch: "Открывает третью фазу и подготовку последнего рейса.",
+  dispatch: "После открытия депо собери первую часть поезда — начнётся оборона.",
   board: "Начинает посадку сразу после сборки 5/5; через 8 секунд можно отправить поезд. Волны продолжаются до отправления.",
   depart: "Отправляет пассажиров в безопасную зону.",
   deposit: "Материалы из сумки перейдут на склад.",
@@ -180,11 +180,15 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
   if (!m.visible().some((s) => s.id === id)) {
     info.body =
       id === "train"
-        ? "Прими 24 пассажира: автоматически начнётся оборона."
+        ? "Прими 24 работяг, найми повара и кочегара, затем собери первую часть поезда."
         : id === "defense" || id === "siding" || id === "yardCart" || id==="archerTower"
-          ? "Откроется в третьей фазе, после приёма 24 пассажиров."
+          ? "Откроется в третьей фазе после сборки первой части поезда."
           : "Откроется после приёма 5 пассажиров.";
     info.recipeTitle = "Открытие";
+  } else if(id==="train"&&m.phase===2){
+    info.body="Депо открыто. Собери ходовую раму поезда: после полной оплаты начнётся оборона.";
+    info.effect="До завершения этой части волн нет. Подготовь ресурсы и команду заранее.";
+    info.recipeTitle="Первая часть поезда";
   } else if (id === "stove") {
     if (m.fixed) {
       info.body = m.fuelled
@@ -231,7 +235,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
     if((action==="pack"||action==="bottomless")&&id==="hall")info.body="Площадка рюкзака доступна сразу. Стой на ней, пока заполнится индикатор."
     if(action==="stokerBoost"&&id==="stove")info.body="После найма кочегара отдельная площадка улучшения доступна в третьей фазе. Стой на ней до заполнения индикатора."
     if(action==="cookCart"&&id==="canteen")info.body="Площадка улучшения повара доступна в третьей фазе после найма. Стой на ней, пока заполнится индикатор."
-    info.effect = actionEffect[action];
+    info.effect = action==="repair"&&id==="train"&&m.phase===2?"Внеси доски, металл и уголь на площадке. После полной сборки начнётся оборона.":actionEffect[action];
     const p = m.orderAt(id, action),
       cost = m.costFor(action);
     if (!p && !m.actions(id).some((a) => a.key === action)) {
@@ -334,7 +338,7 @@ export function nextStep(m: AlphaShift): { target: Place; text: string } {
           ? "Печь · найми кочегара"
           : target === "store"
             ? "Склад · найми носильщика"
-            : "Вокзал · прими " + m.served + "/"+B.unlockTrainGuests,
+            : "Вокзал · прими " + Math.min(m.served,B.unlockTrainGuests) + "/"+B.unlockTrainGuests+" работяг для депо",
     };
   return {
     target,

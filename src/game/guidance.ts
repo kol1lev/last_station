@@ -21,8 +21,8 @@ export function targetFor(m: Shift): Place {
     if (m.inspection) return m.inspection;
     return "hall";
   }
-  if (!m.crew.some((w) => w.job === "stoker") && m.coins >= 15) return "stove";
-  if (!m.crew.some(w=>w.job==="porter")&&m.coins>=10)return "store";
+  // Once the two mandatory roles are hired, finish the actual resident
+  // prerequisite; optional porters are never mistaken for a gate condition.
   return "hall";
 }
 export function stopLabel(place: Place) {

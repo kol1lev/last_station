@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 import {PhaseCue,CUE_DEVELOPMENT_SEC,CUE_SIEGE_SEC} from "../src/game/phase-cue.ts";
 import {AlphaShift} from "../src/game/alpha.ts";
 import {restore,serialize} from "../src/game/save.ts";
+import {hire} from "../src/game/crew.ts";
 const m=Object.assign(new AlphaShift(),{fixed:true,fuelled:true,heat:100,served:4,queue:1,passengers:[{id:1,x:1292,y:719,state:"wait"}],stoveBuild:{wood:2,scrap:1}});
 const cue=new PhaseCue();cue.reset(m.phase);
 assert.equal(cue.update(m.phase,10).kind,undefined);assert(m.serve());assert.equal(m.phase,2);const state=serialize(m);
@@ -13,8 +14,9 @@ assert.equal(CUE_DEVELOPMENT_SEC,4.8);assert.equal(CUE_SIEGE_SEC,2.4);
 f=cue.update(m.phase,23.6);assert.equal(f.kind,"development");assert.equal(f.strength,1);
 f=cue.update(m.phase,24.5);assert.equal(f.kind,"development");assert(f.strength>0&&f.strength<1);
 f=cue.update(m.phase,20+CUE_DEVELOPMENT_SEC+.1);assert.equal(f.kind,undefined);assert.equal(serialize(m),state);
-// A genuine 24th admission creates the second cue without any model mutation.
-m.served=23;m.queue=1;m.passengers=[{id:2,x:1292,y:719,state:"wait"}];assert(m.serve());assert.equal(m.phase,3);
+// A genuine 24th admission plus staff unlocks the first physical part; only
+// the completed ledger creates the second presentation cue.
+m.crew=[hire("cook"),hire("stoker")];m.crew.forEach(w=>w.wait=100);m.served=23;m.queue=1;m.passengers=[{id:2,x:1292,y:719,state:"wait"}];assert(m.serve());assert.equal(m.phase,2);m.stock={wood:24,scrap:21,coal:30};const pad=m.pads.find(p=>p.key==="repair");Object.assign(m,{x:pad.x,y:pad.y});for(let i=0;i<400&&!m.battle;i++)m.tick(.05,0,0);assert.equal(m.phase,3);assert.equal(m.battle.repair,1);
 f=cue.update(m.phase,24);assert.equal(f.kind,"siege");assert.equal(f.strength,0);
 f=cue.update(m.phase,24.4);assert.equal(f.strength,1);
 f=cue.update(m.phase,24+CUE_SIEGE_SEC-.3);assert(f.strength>0&&f.strength<1);

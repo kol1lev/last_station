@@ -109,7 +109,20 @@ admitUntil(()=>m.coins>=18);
 
 admitUntil(()=>m.coins>=20);
 act("store","porter2");
-admitUntil(()=>m.phase===3,400);assert.equal(m.phase,3);
+admitUntil(()=>m.trainUnlocked,400);assert(m.trainUnlocked&&m.phase===2&&!m.battle);
+// Build a genuine first chassis while there are still no waves. Prepare
+// bag and tool capacity in the safe phase, then pay the exact material ledger.
+if(m.coins<58)admitUntil(()=>m.coins>=58,240);
+while(m.pack<2&&!m.lost&&m.coins>=4)act("hall","pack");
+if(m.coins<50)admitUntil(()=>m.coins>=50,240);
+if(!m.bottomless&&m.coins>=50)act("hall","bottomless");
+for(let i=0;i<80&&m.phase===2&&!m.lost;i++){
+ if(m.heat<48)refuel(84);
+ const due=m.orderAt("train","repair")?.remaining??partCost(0),missing=["coal","wood","scrap"].find(k=>(due[k]??0)>m.bag[k]+Math.max(0,m.stock[k]-(k==="coal"?6:0)));
+ if(missing){collectForDepot(missing,m.bottomless?Math.max(40,due[missing]+8):12);continue;}
+ const pad=m.pads.find(p=>p.site==="train"&&p.key==="repair");go(pad);until(()=>m.phase===3,14);
+}
+assert.equal(m.phase,3);assert.equal(m.battle.repair,1);assert.equal(m.battle.rest,35);
 snap("phase3");
 const phase3time=Math.round(m.age);
 const undefended = restore(serialize(m));

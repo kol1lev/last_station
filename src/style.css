@@ -1720,3 +1720,9 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 #app[data-siege-tour] #pause{visibility:visible;pointer-events:auto}
 @media(max-height:490px) and (orientation:landscape){.siege-tour-strip{bottom:max(8px,env(safe-area-inset-bottom));padding:3px 5px}.siege-tour-steps>span{width:34px;height:34px}.siege-tour-steps svg,.siege-tour-steps .icon{width:26px;height:26px}#skipSiegeTour{min-height:38px}}
 @media(prefers-reduced-motion:reduce){#siegeTourFocus{transition:none}}
+
+/* The two mandatory professions are explicit, not a generic crew counter. */
+.phase-role{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;min-width:0;font-size:10px;line-height:1.15;padding:1px 3px;border-radius:4px;background:#fff2dc;color:#844a32}
+.phase-role .icon{width:12px;height:12px;flex:none}
+.phase-role[data-ready="true"]{background:#e6f5da;color:#226849}
+.phase-role b{font-weight:900}
