@@ -458,6 +458,13 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         }
         if(obj(c)&&(c.site==="store"||c.site==="hall")&&(c.key==="pack"||c.key==="bottomless"))c.site="hall";
         if(obj(c)){
+          // Backpack capacity was bought with 4 (older 8) coins per step.
+          // Keep acquired levels; return only real prepaid coins once and
+          // let the player deliberately start the new material recipe.
+          if(c.key==="pack"&&c.site==="hall"&&m.pack<2&&!m.bottomless&&[4,8].includes(Number(c.total))){
+            if(obj(c.remaining)&&(c.remaining.coal??0)===0)refundOrder(c,{wood:0,scrap:0,coins:Number(c.total)});
+            continue;
+          }
           // The first tool order used to be nine coins. A partly paid
           // obsolete order returns those actual coins once; don't convert
           // currencies or auto-start a different material purchase on reload.
@@ -529,7 +536,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
             continue;
           }
         }
-        const repriced=c.key==="bottomless"&&!m.bottomless&&[80,150].includes(Number(c.total)) || c.key==="pack"&&m.pack<2&&!m.bottomless&&Number(c.total)===8;
+        const repriced=c.key==="bottomless"&&!m.bottomless&&[80,150].includes(Number(c.total));
         if (
           !valid ||
           !cost ||

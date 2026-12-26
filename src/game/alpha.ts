@@ -112,6 +112,9 @@ export class AlphaShift extends Shift {
   protected override actionPreviouslyCompleted(key:string){
     if(key==="archer")return (this.battle?.archers.length??0)>0;
     if(key==="repair")return (this.battle?.repair??0)>0;
+    // A completed repair kit can repeat only when pads() still offers the
+    // same genuinely damaged structure. Fully repaired objects disappear.
+    if(key==="patch"||key==="rebuild")return !!this.battle;
     return super.actionPreviouslyCompleted(key);
   }
   protected override price(key: string): MoneyCost | undefined {

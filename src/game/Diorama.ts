@@ -1494,6 +1494,15 @@ export class Diorama {
         else if(priceIcon.texture.key!==tex(priceAsset))priceIcon.setTexture(tex(priceAsset));
       }
       priceIcon?.setVisible(show);
+      // Backpack tiers now require two actual materials. Their small strip
+      // stays attached to this tile, not the nearby admission meter.
+      if(p.key==="pack"&&cost&&keys.length>1&&(close||!!order)){
+        const captions=keys.map(k=>{const need=costAmount(cost,k),paid=order?need-costAmount(order.remaining,k):0;return{k,text:order?paid+"/"+need:String(need)};});
+        const widths=captions.map(c=>34+Math.ceil(this.labelWidth(c.text,11))),w=widths.reduce((a,b)=>a+b,0),cy=y+23;
+        g.fillStyle(0x285849,.94).fillRoundedRect(x-w/2,cy-10,w,20,5);
+        let px=x-w/2;
+        captions.forEach((c,i)=>{this.emblem(g,px+10,cy,c.k==="coins"?"coin":c.k,.83);this.figure("pack-price."+identity+"."+i,px+widths[i]/2+6,cy,c.text,"#fff7d1",11);px+=widths[i];});
+      }
       if(show&&priceKey&&cost){
         const st=sites.find(s=>s.id===p.site)!,dir=p.x<st.x?-1:1;
         tag.setPosition(x+(isTool?0:dir*11),y+(isTool?23:18));

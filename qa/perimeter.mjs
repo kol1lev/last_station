@@ -11,9 +11,12 @@ function fresh(phase=3){let m=new AlphaShift();m.phase=phase;m.fixed=m.fuelled=t
 const tick=(m,sec)=>{for(let i=0;i<sec*20;i++)m.tick(.05,0,0)};
 function goto(m,site){const p=typeof site==='string'?sites.find(s=>s.id===site):site;assert(p);Object.assign(m,{x:p.x,y:p.y});return p;}
 function buy(m,s,key){m.heat=100;goto(m,s);assert(m.actions(s.id??s).some(a=>a.key===key),JSON.stringify({site:s,key,actions:m.actions(s.id??s)}));const p=m.costFor(key);let a=m.bag.wood+m.stock.wood,b=m.bag.scrap+m.stock.scrap,c=m.coins;
- if(isUpgrade(key)){tick(m,.1);goto(m,m.pads.find(p=>p.key===key));m.purchase(key);tick(m,.95);}
+ if(isUpgrade(key)){tick(m,.1);goto(m,m.pads.find(p=>p.key===key));m.purchase(key);for(let i=0;i<100&&!m.orderAt(s.id??s,key);i++)m.tick(.05,0,0);}
  else m.purchase(key);assert(m.orderAt(s.id??s,key)||!p);
- for(let i=0;i<180&&m.orderAt(s.id??s,key);i++)m.tick(.05,0,0);
+ // Observe exactly one completed purchase. With immediate resource-only
+ // repeats, a fixed wait could legitimately begin the next upgrade.
+ const order=m.orderAt(s.id??s,key);
+ for(let i=0;i<180&&m.orderAt(s.id??s,key)===order&&order;i++)m.tick(.05,0,0);
  assert(!m.orderAt(s.id??s,key),'unfinished '+key);if(p){assert.equal(c-m.coins,p.coins);assert.equal(a-(m.bag.wood+m.stock.wood),p.wood);assert.equal(b-(m.bag.scrap+m.stock.scrap),p.scrap)}return p;}
 function eqsave(m){const n=restore(serialize(m));assert(n);assert.equal(n.bottomless,m.bottomless);assert.equal(n.sword,m.sword);assert.deepEqual(n.bag,m.bag);if(m.battle){assert.deepEqual(n.battle.forts,m.battle.forts);assert.equal(n.battle.walls,m.battle.walls);assert.equal(n.battle.gates,m.battle.gates)}return n;}
 

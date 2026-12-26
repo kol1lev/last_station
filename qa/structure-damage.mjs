@@ -43,17 +43,15 @@ assert.deepEqual(resumed.stock,{wood:0,scrap:0,coal:0});
 assert.deepEqual(resumed.bag,m.bag);assert.equal(resumed.battle.integrity,resumed.battle.maxHP);
 const legacy=JSON.parse(serialize(fresh()));delete legacy.state.battle.structures;
 const old=restore(JSON.stringify(legacy));assert(old);for(const id of STRUCTURE_IDS)assert.equal(old.battle.getStructure(id).hp,STRUCTURES[id].maxHp);
-for(const phase of [1,2,3])for(const pack of [0,1])for(let paid=0;paid<8;paid++){
- const old=JSON.parse(serialize(fresh(phase,pack)));old.state.x=POINTS.hall.x;old.state.y=POINTS.hall.y;
- old.state.construction=[{site:"store",key:"pack",label:"Рюкзак +2",remaining:{wood:0,scrap:0,coins:8-paid},total:8,progress:paid,playerApproved:true}];
- let q=restore(JSON.stringify(old));assert(q);assert.equal(q.costFor("pack").coins,4);
- const money=100+Math.max(0,paid-4);assert.equal(q.coins,money);
+for(const phase of [1,2,3])for(const pack of [0,1])for(const total of [4,8])for(let paid=0;paid<total;paid++){
+ const old=JSON.parse(serialize(fresh(phase,pack)));old.state.x=1192;old.state.y=756;
+ old.state.construction=[{site:"store",key:"pack",label:"Рюкзак +2",remaining:{wood:0,scrap:0,coins:total-paid},total,progress:paid,playerApproved:true}];
+ let q=restore(JSON.stringify(old));assert(q);assert.equal(q.costFor("pack").coins,0);const money=100+paid;assert.equal(q.coins,money);assert(!q.orderAt("hall","pack"));
  tick(q,.5);assert.equal(q.pack,pack);q=restore(serialize(q));assert.equal(q.coins,money);
- const p=q.pads.find(x=>x.key==="pack");Object.assign(q,{x:p.x,y:p.y});
- tick(q,.5);assert.equal(q.pack,pack);assert.equal(q.coins,money);
- for(let i=0;i<60&&q.pack===pack;i++)tick(q,.05);assert.equal(q.pack,pack+1);assert.equal(q.coins,money-Math.max(0,4-paid));
+ const p=q.pads.find(x=>x.key==="pack"),recipe=q.costFor("pack");q.stock={wood:recipe.wood,scrap:recipe.scrap,coal:0};Object.assign(q,{x:p.x,y:p.y});
+ tick(q,.15);assert(q.orderAt("hall","pack").progress>0);for(let i=0;i<100&&q.pack===pack;i++)tick(q,.05);assert.equal(q.pack,pack+1);assert.equal(q.coins,money);
 }
-console.log("PASS independent building damage, actual platform-only global HP, local mechanic ledger/save, all 48 cheaper legacy ordinary pack orders");
+console.log("PASS independent building damage, actual platform-only global HP, local mechanic ledger/save, all 72 old 4/8-coin backpack refunds and material purchases");
 
 // Every structure can be encountered along at least one actual spawn route.
 const routes=new Battle();routes.wave=3;const offered=new Set();

@@ -7,7 +7,7 @@ import { roles } from "./crew.ts";
 export type TutorialStage="wood"|"metal"|"repair"|"coal"|"fuel"|"hall"|"upgrade"|"cook"|"stoker"|"earn-cook"|"earn-stoker"|"sword"|"earn-sword"|"train"|"objective";
 export type TutorialPoint={x:number;y:number};
 export type TutorialGoal={stage:TutorialStage;site:Place;point:TutorialPoint;destination:TutorialPoint;nodeId?:number;dropId?:number;action?:string;title:string;rows:{icon:string;current:number;needed:number}[];hint:string;reach:number;strength:number};
-const UPGRADE_SECONDS=14;
+const UPGRADE_SECONDS=60;
 const clamp01=(n:number)=>Math.max(0,Math.min(1,n));
 const distance=(m:TutorialPoint,p:TutorialPoint)=>Math.hypot(m.x-p.x,m.y-p.y);
 const HALL_APPROACH={x:POINTS.hall.x,y:POINTS.hall.y+34};
@@ -64,7 +64,12 @@ export function paymentGoal(m:AlphaShift,site:Place,key:string,stage:TutorialSta
   if(missing){
     const [k]=missing;
     if(k==="coins")return hallGoal(m,stage,title,rows,"Монеты с работяг");
-    if(m.bag[k]>=m.capacityFor(k)&&m.visible().some(s=>s.id==="store")){
+    if(m.bag[k]>=m.capacityFor(k)){
+      // Before the warehouse opens, use the paid tile itself to free the
+      // relevant pocket. This is genuine partial payment, never an overflow.
+      if(!m.visible().some(s=>s.id==="store")){
+        const point={x:pad.x,y:pad.y};return{stage,site,point,destination:point,action:key,title,rows,hint:"Внеси материалы",reach:pad.radius,strength:1};
+      }
       const point=POINTS.store;return{stage,site:"store",point,destination:point,title,rows,hint:"Разгрузи рюкзак",reach:B.reach-5,strength:1};
     }
     const goal=resourceGoal(m,k,stage,available(k),remaining[k]??0);
@@ -74,7 +79,7 @@ export function paymentGoal(m:AlphaShift,site:Place,key:string,stage:TutorialSta
 }
 const upgradeCount=(m:AlphaShift)=>m.pack+Number(m.bottomless)+m.toolLevels.wood+m.toolLevels.coal+m.sword;
 function availableUpgrade(m:AlphaShift){
-  return m.pads.filter(p=>["pack","axe","pick","sword"].includes(p.key)).map(p=>({p,cost:m.costFor(p.key),order:m.orderAt(p.site,p.key)})).filter(x=>x.cost&&m.canAfford(x.order?.remaining??x.cost)).sort((a,b)=>Number(b.p.key==="pack")-Number(a.p.key==="pack")||distance(m,a.p)-distance(m,b.p))[0];
+  return m.pads.filter(p=>["pack","axe","pick","sword"].includes(p.key)).map(p=>({p,cost:m.costFor(p.key),order:m.orderAt(p.site,p.key)})).filter(x=>x.cost&&(x.p.key==="pack"||m.canAfford(x.order?.remaining??x.cost))).sort((a,b)=>Number(b.p.key==="pack")-Number(a.p.key==="pack")||distance(m,a.p)-distance(m,b.p))[0];
 }
 /** The tutorial is progress-derived; only its completed first-phase hint and
  * first-guest grace time are persisted. Never enters or advances gameplay. */
@@ -128,13 +133,10 @@ export function tutorialGoal(m:AlphaShift):TutorialGoal|undefined{
     if(!m.fuelled||m.heat<34)return fuelGoal(m);
     return hallGoal(m,"hall","Вокзал",[row("fire",m.admission.current,m.admission.minimum),row("guest",m.served,1)],"На перрон");
   }
+  if(!m.fuelled||m.heat<18)return fuelGoal(m);
   const u=availableUpgrade(m);if(!u)return;
-  const point={x:u.p.x,y:u.p.y},cost=u.cost!,elapsed=m.tutorialUpgradeAt<0?0:Math.max(0,m.age-m.tutorialUpgradeAt);
+  const elapsed=m.tutorialUpgradeAt<0?0:Math.max(0,m.age-m.tutorialUpgradeAt);
   const title=u.p.key==="pack"?"Рюкзак":u.p.key==="axe"?"Топор":u.p.key==="pick"?"Кирка":"Меч";
-  const prices:(TutorialGoal["rows"][number])[]=[];
-  for(const [key,icon] of [["wood","logs"],["scrap","metal"],["coal","coal"],["coins","coin"]] as const){
-    const needed=cost[key]??0;if(!needed)continue;
-    const paid=needed-(u.order?.remaining[key]??needed),available=key==="coins"?m.coins:m.bag[key]+m.stock[key];prices.push(row(icon,available+paid,needed));
-  }
-  return{stage:"upgrade",site:u.p.site,point,destination:point,action:u.p.key,title,rows:prices,hint:"Стой на плитке",reach:u.p.radius,strength:clamp01((UPGRADE_SECONDS-elapsed)/2)};
+  const goal=paymentGoal(m,u.p.site,u.p.key,"upgrade",title,u.cost?.coins?"Стой на плитке":"Внеси материалы");
+  return goal?{...goal,strength:clamp01((UPGRADE_SECONDS-elapsed)/2)}:undefined;
 }

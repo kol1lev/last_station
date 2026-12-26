@@ -18,19 +18,20 @@ for(let pack=0;pack<=2;pack++)for(const [x,y] of [[0,0],[-30,18],[31,0],[-40,0],
 }
 for(const key of ["axe","pick","sword","pack","bottomless"]){
  const m=fresh();m.stock={wood:20,scrap:20,coal:20};if(key==="bottomless")m.pack=2;
- const p=m.pads.find(p=>p.key===key),s=POINTS[p.site],cost=m.costFor(key),payment=cost.coins?"coins":cost.wood?"wood":"scrap";
- const paid=(v)=>payment==="coins"?v.coins:v.stock[payment]+v.bag[payment];
+ const p=m.pads.find(p=>p.key===key),s=POINTS[p.site],cost=m.costFor(key),coin=cost.coins>0;
+ // Sum only materials included in this exact stage's price.
+ const paid=v=>Object.keys(cost).filter(k=>cost[k]>0).reduce((sum,k)=>sum+(k==="coins"?v.coins:v.stock[k]+v.bag[k]),0);
  assert(Math.hypot(p.x-s.x,p.y-s.y)>=45+p.radius);
  at(m,s);m.purchase(key);tick(m,.1);assert(!m.orderAt(p.site,key));
- at(m,p);const coins=m.coins,beforeHold=paid(m);m.purchase(key);tick(m,.5);assert.equal(m.coins,coins);assert.equal(paid(m),beforeHold);assert(!m.orderAt(p.site,key));tick(m,.6);
- const pending=m.orderAt(p.site,key);assert(pending&&pending.progress>0);
- const already=pending.progress;
- at(m,s);tick(m,2);
- assert.equal(m.orderAt(p.site,key).progress,already);
- const saved=restore(serialize(m));assert(saved);
- tick(saved,2);assert.equal(saved.orderAt(p.site,key).progress,already);
- at(saved,p);const before=paid(saved),beforeCoins=saved.coins;tick(saved,.5);assert.equal(paid(saved),before);for(let i=0;i<200&&saved.orderAt(p.site,key);i++)tick(saved,.05);
- assert(!saved.orderAt(p.site,key));assert.equal(before-paid(saved),cost[payment]-already);if(payment!=="coins")assert.equal(saved.coins,beforeCoins);
+ at(m,p);const coins=m.coins,beforeHold=paid(m);m.purchase(key);
+ if(coin){tick(m,.5);assert.equal(m.coins,coins);assert.equal(paid(m),beforeHold);assert(!m.orderAt(p.site,key));tick(m,.6);}
+ else {tick(m,.15);assert.equal(m.coins,coins);assert(paid(m)<beforeHold);assert.equal(m.purchaseHoldProgress,0);}
+ const pending=m.orderAt(p.site,key);assert(pending&&pending.progress>0);const already=pending.progress;
+ at(m,s);tick(m,2);assert.equal(m.orderAt(p.site,key).progress,already);
+ const saved=restore(serialize(m));assert(saved);tick(saved,2);assert.equal(saved.orderAt(p.site,key).progress,already);
+ at(saved,p);const before=paid(saved),beforeCoins=saved.coins;if(coin){tick(saved,.5);assert.equal(paid(saved),before);}else{tick(saved,.15);assert(paid(saved)<before);}
+ for(let i=0;i<200&&saved.orderAt(p.site,key);i++)tick(saved,.05);
+ assert(!saved.orderAt(p.site,key));assert.equal(before-paid(saved),Object.values(cost).reduce((a,b)=>a+b,0)-already);if(!coin)assert.equal(saved.coins,beforeCoins);
 }
 for(const quantity of [3,1000000001]){
  const m=fresh();m.bottomless=true;m.bag={wood:quantity,coal:quantity,scrap:quantity};

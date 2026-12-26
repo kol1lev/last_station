@@ -128,7 +128,7 @@ function payTool(key,resource){
      if(candidates.length)go(candidates[0],m);
    }
    assert(m.bag[resource]>=goal,`actual harvest goal ${resource}: ${m.bag[resource]}/${goal}`);
-   go(pad(),m);wait(2,m);
+   go(pad(),m);for(let j=0;j<150&&!have()&&m.bag[resource]>0;j++)wait(1/60,m);
  }
  assert.equal(have(),1);
 }

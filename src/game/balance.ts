@@ -12,7 +12,7 @@ export const B = {
   purchaseSec: 0.12,
   upgradeHoldSec: .9,
   upgradeRadius:26,
-  packPrice:4,
+  packRecipes:[{wood:3,scrap:2},{wood:6,scrap:4}] as const,
   firstAxeWood:10,
   firstPickScrap:8,
   bottomlessPrice:50,

@@ -121,11 +121,17 @@ export class Shift extends CoreShift {
     }
     return out;
   }
-  private holdSeconds(key:string){return needsLongHold(key)?B.upgradeHoldSec:.48;}
+  private holdSeconds(p:{site:Place;key:string}){
+    const due=this.orderAt(p.site,p.key)?.remaining??this.price(p.key);
+    // Resource transfer has its normal per-unit cadence, but no extra
+    // purchase countdown. A mixed order still waits while coins remain.
+    if(due&&costAmount(due,"coins")===0)return 0;
+    return needsLongHold(p.key)?B.upgradeHoldSec:.48;
+  }
   get purchaseHoldProgress() {
     const p=this.purchasePadAt();
     if(!p||manualPadAction(p.key)||this.heldPad!==p.site+":"+p.key||this.padCompleted)return 0;
-    return this.padLatched?1:Math.min(1,this.padClock/this.holdSeconds(p.key));
+    const hold=this.holdSeconds(p);return hold<=0?0:this.padLatched?1:Math.min(1,this.padClock/hold);
   }
   get upgradeHoldProgress(){return this.purchaseHoldProgress;}
   private upgradeReady(site:Place,key:string) {
@@ -164,19 +170,23 @@ export class Shift extends CoreShift {
       const samePhysical=this.padCompleted&&this.sameHeldTile(p);
       const firstTrainRepair=samePhysical&&this.heldPad==="train:dispatch"&&identity==="train:repair";
       const firstArcherHire=samePhysical&&this.heldPad==="archerTower:archerTower"&&identity==="archerTower:archer";
-      // Keep the actual previous completed identity, not the newly appeared
-      // unrelated key. Otherwise the next tick would consider it a repeat!
-      if(samePhysical&&!firstTrainRepair&&!firstArcherHire)return;
+      const prior=this.heldPad?.slice(this.heldPad.indexOf(":")+1);
+      // A genuinely completed physical repair may reveal the next service at
+      // this exact location. Start its own fresh payment clock, rather than
+      // forcing the player to step away. Other unrelated transitions still
+      // require deliberate selection; manual boarding/departure stay manual.
+      const afterRepair=samePhysical&&(prior==="patch"||prior==="rebuild"||prior==="repair");
+      if(samePhysical&&!firstTrainRepair&&!firstArcherHire&&!afterRepair)return;
       this.rearmPad(p);
     }
     if(manualPadAction(p.key))return;
-    if(needsLongHold(p.key)&&moving){this.resetUpgradeHold();return;}
+    if(this.holdSeconds(p)>0&&needsLongHold(p.key)&&moving){this.resetUpgradeHold();return;}
     if(this.padCompleted){
       if(!repeatPadAction(p.key)||!this.price(p.key)||!this.actionPreviouslyCompleted(p.key))return;
       this.rearmPad(p);
     }
     if(this.padLatched&&this.orderAt(p.site,p.key))return;
-    const hold=this.holdSeconds(p.key);
+    const hold=this.holdSeconds(p);
     this.padClock=Math.min(hold,this.padClock+dt);
     if(this.padClock+1e-9<hold)return;
     // Exactly one fully timed order starts, then payment continues while
@@ -214,7 +224,7 @@ export class Shift extends CoreShift {
       if(lv===0)return key==="axe"?bill(0,B.firstAxeWood):bill(0,0,B.firstPickScrap);
       if (lv < toolPrice.length) return bill(toolPrice[lv]);
     }
-    if (key === "pack") return bill(B.packPrice);
+    if(key==="pack"&&this.pack<2&&!this.bottomless){const p=B.packRecipes[this.pack];return bill(0,p.wood,p.scrap);}
     if (key === "bottomless") return bill(B.bottomlessPrice);
     if(key==="stokerBoost"&&this.phase===3&&!this.stokerBoost&&this.crew.some(w=>w.job==="stoker"))return bill(B.stokerBoostPrice);
     if(key==="cookCart"&&this.phase===3&&!this.cookCart&&this.crew.some(w=>w.job==="cook"))return bill(B.cookCartPrice);
@@ -264,9 +274,14 @@ export class Shift extends CoreShift {
   private supplyOrder(dt: number) {
     const pad=this.purchasePadAt(),upgrade=pad&&isUpgrade(pad.key)?pad:undefined,site=this.purchaseSite();
     // Unfinished upgrades never draw a single coin outside their own pad.
-    const eligible=(v:Construction)=>v.playerApproved!==false && ((v.key!=="mechanic"&&v.key!=="mechanic2")||this.phase>=3) && (isUpgrade(v.key)
-      ? !!upgrade && v.site===upgrade.site && v.key===upgrade.key && this.upgradeReady(v.site,v.key)
-      : !upgrade && v.site===site?.id && (!v.padOnly||pad?.site===v.site&&pad.key===v.key&&this.upgradeReady(v.site,v.key)));
+    const eligible=(v:Construction)=>{
+      if(v.playerApproved===false||((v.key==="mechanic"||v.key==="mechanic2")&&this.phase<3))return false;
+      const exact=!!pad&&pad.site===v.site&&pad.key===v.key&&this.upgradeReady(v.site,v.key);
+      // Material-only work starts on its exact rendered square. A click near
+      // a building can select the order but cannot drain supplies off-tile.
+      if(isUpgrade(v.key)||v.padOnly||costAmount(v.remaining,"coins")===0)return exact;
+      return !upgrade&&v.site===site?.id;
+    };
     let c=this.construction.find(v=>eligible(v)&&v.key===this.zoneSelection?.key)??this.construction.find(eligible);
     if (!c) {
       this.buildClock = 0;
@@ -355,7 +370,7 @@ export class Shift extends CoreShift {
       });
 
     if (id === "hall" && this.pack < 2 && !this.bottomless)
-      a.push({ key: "pack", label: "Рюкзак +2 · "+B.packPrice+" жет." });
+      a.push({key:"pack",label:"Рюкзак +2 · "+B.packRecipes[this.pack].wood+" дос. / "+B.packRecipes[this.pack].scrap+" мет."});
     if (id === "hall" && this.pack >= 2 && !this.bottomless)
       a.push({ key: "bottomless", label: "Бездонный рюкзак · "+B.bottomlessPrice+" жет." });
     if(this.phase===3&&id==="stove"&&!this.stokerBoost&&this.crew.some(w=>w.job==="stoker"))

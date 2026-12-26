@@ -7,7 +7,14 @@ let m=new AlphaShift(),seen=[];
 const initial=tutorialGoal(m),near=m.nodes.filter(n=>n.resource==='wood'&&n.hp>0).sort((a,b)=>Math.hypot(a.x-m.x,a.y-m.y)-Math.hypot(b.x-m.x,b.y-m.y))[0];assert.equal(initial.nodeId,near.id);assert(Math.hypot(initial.point.x-initial.destination.x,initial.point.y-initial.destination.y)<initial.reach);
 for(const stage of ['wood','metal','repair','coal','fuel','hall','upgrade']){
  let g=tutorialGoal(m);assert.equal(g?.stage,stage);seen.push(stage);move(m,g.destination);
- if(stage==='upgrade'){assert.equal(g.action,'pack');assert.equal(g.rows[0].needed,4);until(m,()=>m.pack===1);assert(m.tutorialDone);break;}
+ if(stage==='upgrade'){
+  assert.equal(g.title,'Рюкзак');assert.deepEqual(g.rows.map(r=>r.needed),[3,2]);
+  for(let i=0;i<12&&m.pack===0;i++){
+   const q=tutorialGoal(m);assert(q&&q.stage==='upgrade');move(m,q.destination);
+   until(m,()=>m.pack>0||tutorialGoal(m)?.site!==q.site||tutorialGoal(m)?.action!==q.action,20);
+  }
+  assert.equal(m.pack,1);assert(m.tutorialDone);break;
+ }
  until(m,()=>tutorialGoal(m)?.stage!==stage);
  if(stage==='wood')assert(m.bag.wood>=2);
  if(stage==='metal')assert(m.bag.scrap>=1);
@@ -16,9 +23,10 @@ for(const stage of ['wood','metal','repair','coal','fuel','hall','upgrade']){
  if(stage==='fuel')assert(m.fuelled);
  if(stage==='hall'){assert.equal(m.served,1);assert.equal(m.coins,B.passengerPay);}
 }
-assert(!tutorialGoal(m));assert(restore(serialize(m)).tutorialDone);assert.equal(m.coins,2);console.log('PASS actual unobstructed tutorial stages',seen.join('→'),'game seconds',m.age.toFixed(2));
+assert(!tutorialGoal(m));assert(restore(serialize(m)).tutorialDone);assert.equal(m.coins,6);console.log('PASS actual unobstructed tutorial stages',seen.join('→'),'game seconds',m.age.toFixed(2));
 // Leave the lesson without buying; it fades and permanently completes.
-let skip=new AlphaShift();Object.assign(skip,{fixed:true,fuelled:true,served:1,coins:6,heat:90});advanceTutorial(skip);assert.equal(tutorialGoal(skip).stage,'upgrade');skip.age+=13;assert(tutorialGoal(skip).strength<1);skip.age+=2;advanceTutorial(skip);assert(skip.tutorialDone);assert(!tutorialGoal(restore(serialize(skip))));
+let skip=new AlphaShift();Object.assign(skip,{fixed:true,fuelled:true,served:1,coins:6,heat:90});advanceTutorial(skip);assert.equal(tutorialGoal(skip).stage,'upgrade');skip.age+=59;assert(tutorialGoal(skip).strength<1);skip.age+=2;advanceTutorial(skip);assert(skip.tutorialDone);assert(!tutorialGoal(restore(serialize(skip))));
+let cold=new AlphaShift();Object.assign(cold,{fixed:true,fuelled:true,served:1,coins:6,heat:12,bag:{coal:1,wood:0,scrap:0}});advanceTutorial(cold);assert.equal(tutorialGoal(cold).stage,'fuel');
 let legacy=JSON.parse(serialize(skip));delete legacy.state.tutorialDone;delete legacy.state.tutorialUpgradeAt;delete legacy.state.tutorialUpgradeBaseline;assert(restore(JSON.stringify(legacy)).tutorialDone);
 // Phase two: exact real cook then stoker pads; missing coins directs toward
 // the earning platform; phase III only sword and no forced gameplay action.

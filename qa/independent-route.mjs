@@ -113,7 +113,8 @@ admitUntil(()=>m.trainUnlocked,400);assert(m.trainUnlocked&&m.phase===2&&!m.batt
 // Build a genuine first chassis while there are still no waves. Prepare
 // bag and tool capacity in the safe phase, then pay the exact material ledger.
 if(m.coins<58)admitUntil(()=>m.coins>=58,240);
-while(m.pack<2&&!m.lost&&m.coins>=4)act("hall","pack");
+for(let i=0;i<50&&m.pack<2&&!m.lost;i++){if(m.heat<50)refuel(84);improveTool("pack","hall");}
+assert.equal(m.pack,2);
 if(m.coins<50)admitUntil(()=>m.coins>=50,240);
 if(!m.bottomless&&m.coins>=50)act("hall","bottomless");
 for(let i=0;i<80&&m.phase===2&&!m.lost;i++){
@@ -183,13 +184,13 @@ while (!m.done && !m.lost && m.age < 2400) {
   // capacity improvements and a pick before adopting the three-meal cart;
   // this is a normal paid progression route, not an injected economy state.
   if(process.env.STATION_COOK_CART==="1"&&b.archers.length>=2&&!b.monsters.length){
-    if(m.pack<2&&m.coins>=m.costFor("pack").coins){act("hall","pack");continue;}
+    if(m.pack<2&&improveTool("pack","hall"))continue;
     if(m.toolLevels.coal===0&&improveTool("pick","coal"))continue;
     if(process.env.STATION_STOKER_BOOST==="1"&&!m.stokerBoost&&m.coins>=m.costFor("stokerBoost").coins){act("stove","stokerBoost");snap("stokerBoost");continue;}
     if(!m.cookCart&&m.coins>=m.costFor("cookCart").coins){act("canteen","cookCart");snap("cookCart");continue;}
   }
   if(!b.monsters.length&&b.archers.length>=2&&b.repair<5){
-    if(m.pack<2&&m.coins>=4){act("hall","pack");continue;}
+    if(m.pack<2&&improveTool("pack","hall"))continue;
     if(m.toolLevels.coal<2&&improveTool("pick","coal"))continue;
     if(m.toolLevels.wood<1&&improveTool("axe","wood"))continue;
     if(!m.bottomless&&m.coins>=50){act("hall","bottomless");continue;}
