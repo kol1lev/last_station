@@ -273,6 +273,7 @@ export class GameScene extends Phaser.Scene {
       this.introOpen=true;this.stationAudio.setActive(false);
       this.phaseCue.reset(this.shift.phase);
       delete $("app").dataset.phaseCue;
+      $("phaseBanner").hidden=true;
       $("app").style.removeProperty("--phase-cue-strength");
       this.dest = undefined;
       this.stick.reset();
@@ -697,6 +698,9 @@ export class GameScene extends Phaser.Scene {
     const app=$("app");
     if(cue.kind){if(app.dataset.phaseCue!==cue.kind)app.dataset.phaseCue=cue.kind;}
     else if(app.dataset.phaseCue)delete app.dataset.phaseCue;
+    const banner=$("phaseBanner");
+    const bannerHidden=cue.kind!=="development";
+    if(banner.hidden!==bannerHidden)banner.hidden=bannerHidden;
     const strength=cue.strength.toFixed(2);
     if(app.style.getPropertyValue("--phase-cue-strength")!==strength)app.style.setProperty("--phase-cue-strength",strength);
     this.diorama.render(

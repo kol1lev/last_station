@@ -662,6 +662,7 @@ export class Diorama {
     this.renderPlayer(m, moving);
     this.renderTools(m, extract);
     this.renderFeedback(m);
+    this.renderDevelopmentGlow(cue);
     this.renderWeather(m,cue);
     this.renderTransfers(m);
     this.purchasePads(m,cue);
@@ -1501,24 +1502,27 @@ export class Diorama {
       uy = dy / d,
       nx = -uy,
       ny = ux,
-      reach = Math.min(58, d - 19),
+      strong = m.phase === 1,
+      pulse = strong ? 1.65 + (this.reducedMotion ? 0 : .04*Math.sin(m.age*3)) : 1,
+      reach = strong ? Math.min(68,d-12) : Math.min(58,d-19),
       g = this.goalArrow;
     const wx = m.x + ux * reach,
       wy = m.y + uy * reach;
     for (let j = 0; j < 2; j++) {
-      let x = wx - ux * j * 8,
-        y = wy - uy * j * 8;
-      g.lineStyle(5, 0x8a653e, 0.54)
+      let x = wx - ux * j * 8*pulse,
+        y = wy - uy * j * 8*pulse;
+      const arm=6*pulse,half=4*pulse,shadow=1.2*pulse;
+      g.lineStyle(5*pulse,strong?0x6e4729:0x8a653e,strong?.93:.54)
         .beginPath()
-        .moveTo(x - ux * 6 + nx * 4, y - uy * 6 + ny * 4 + 1.2)
-        .lineTo(x, y + 1.2)
-        .lineTo(x - ux * 6 - nx * 4, y - uy * 6 - ny * 4 + 1.2)
+        .moveTo(x - ux * arm + nx * half, y - uy * arm + ny * half + shadow)
+        .lineTo(x, y + shadow)
+        .lineTo(x - ux * arm - nx * half, y - uy * arm - ny * half + shadow)
         .strokePath();
-      g.lineStyle(3.1, 0xffc851, j === 0 ? 0.99 : 0.71)
+      g.lineStyle(3.1*pulse,strong?0xffd262:0xffc851,j===0?.99:strong?.91:.71)
         .beginPath()
-        .moveTo(x - ux * 6 + nx * 4, y - uy * 6 + ny * 4)
+        .moveTo(x - ux * arm + nx * half, y - uy * arm + ny * half)
         .lineTo(x, y)
-        .lineTo(x - ux * 6 - nx * 4, y - uy * 6 - ny * 4)
+        .lineTo(x - ux * arm - nx * half, y - uy * arm - ny * half)
         .strokePath();
     }
     const cam = this.scene.cameras.main,
@@ -1526,8 +1530,9 @@ export class Diorama {
     if (!m.near() && !view.contains(to.x, to.y) && d > 90) {
       if (id === "wood" || id === "coal" || id==="scrap") {
         const g = this.goalArrow;
-        this.badge(g, wx + nx * 13, wy + ny * 13, 0x486c72, 7);
-        this.tool(g, wx + nx * 13 - 2, wy + ny * 13 + 2, -0.63, id, 0.28, true);
+        const offset=strong?21:13;
+        this.badge(g, wx+nx*offset, wy+ny*offset, 0x486c72,strong?9:7);
+        this.tool(g, wx+nx*offset-2, wy+ny*offset+2,-0.63,id,strong?.34:.28,true);
       }
     }
   }
@@ -1935,6 +1940,33 @@ export class Diorama {
           radius * 2.8,
           radius * 1.85,
         );
+    }
+  }
+
+  private renderDevelopmentGlow(cue:PhaseCueFrame) {
+    if(cue.kind!=="development"||cue.strength<=0)return;
+    const {x,y}=POINTS.hall;
+    if(!this.inView(x,y,245))return;
+    const a=cue.strength;
+    // Soft pools of warm light underneath the newly lit station. Not gameplay
+    // heat: this presentation-only welcome spreads once and fades smoothly.
+    this.floor.fillStyle(0xffbb5c,.15*a).fillEllipse(x,y-3,218,119);
+    this.floor.fillStyle(0xffd78a,.21*a).fillEllipse(x,y-3,160,88);
+    if(this.reducedMotion)return;
+    const p=clamp(cue.elapsed/2.7),ease=1-Math.pow(1-p,2);
+    if(p<1){
+      const width=98+ease*270,height=width*.57,alpha=(1-p)*a;
+      this.floor.lineStyle(9,0xffb756,.18*alpha).strokeEllipse(x,y-3,width,height);
+      this.floor.lineStyle(3,0xffe19b,.9*alpha).strokeEllipse(x,y-3,width,height);
+    }
+    // Eight small sparks celebrate the first passengers, rather than a screen
+    // overlay, and only live close to the station for a brief moment.
+    for(let i=0;i<8;i++){
+      const life=clamp((cue.elapsed-.14-i*.055)/2.0);
+      if(life<=0||life>=1)continue;
+      const angle=i*2.39996323,r=40+life*54;
+      const px=x+Math.cos(angle)*r,py=y-55+Math.sin(angle)*r*.38-life*32;
+      this.detail.fillStyle(0xffe9b7,(1-life)*a*.85).fillCircle(px,py,2.2+1.1*(1-life));
     }
   }
 

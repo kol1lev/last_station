@@ -1,6 +1,6 @@
 /** Presentation-only, one transient visual cue per real forward transition.
  * The simulation owns the phase; this class never advances it or changes saves. */
-export const CUE_DEVELOPMENT_SEC=1.7,CUE_SIEGE_SEC=2.4;
+export const CUE_DEVELOPMENT_SEC=4.8,CUE_SIEGE_SEC=2.4;
 export type PhaseCueKind="development"|"siege";
 export type PhaseCueFrame={kind?:PhaseCueKind;elapsed:number;strength:number;reveal:number};
 const smooth=(v:number)=>{const x=Math.max(0,Math.min(1,v));return x*x*(3-2*x);};
