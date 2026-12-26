@@ -1,3 +1,4 @@
+import { B } from "./balance.ts";
 import { sites, type Place } from "./core.ts";
 import type { AlphaShift } from "./alpha.ts";
 import { targetFor } from "./guidance.ts";
@@ -22,6 +23,7 @@ export const materialName: Record<string, string> = {
   guest: "Пассажиры",
   crew: "Рабочие",
   repair: "Ремонт",
+  fire: "Тепло",
 };
 export const resourceInfo: Record<ResourceInfo, Info> = {
   wood: {
@@ -47,7 +49,7 @@ export const resourceInfo: Record<ResourceInfo, Info> = {
   heat: {
     title: "Тепло",
     body: "Уголь в работающей печи пополняет запас.",
-    effect: "Приём расходует 8 тепла. Без печи или топлива вход закрыт.",
+    effect: `Для входа нужно ${B.passengerHeat + B.admissionReserve} тепла, за пассажира уходит ${B.passengerHeat}. Печь должна гореть.`,
   },
   guests: {
     title: "Пассажиры",
@@ -82,7 +84,7 @@ const defaultInfo: Record<Place, Info> = {
   hall: {
     title: "Вокзал",
     body: "Прими ожидающих пассажиров, когда печь работает.",
-    effect: "Один пассажир: −8 тепла, +6 монет.",
+    effect: "", // Filled from the admission rule below.
   },
   workshop: {
     title: "Мастерская",
@@ -167,13 +169,18 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
       info.recipeTitle = "Топливо";
     }
   } else if (id === "hall") {
-    info.body = m.admission.ready
-      ? "Приём открыт. Подойди к входу."
-      : m.admission.reason === "repair"
-        ? "Пока закрыт: сначала восстанови печь."
-        : m.admission.reason === "cold"
-          ? "Пока закрыт: отнеси уголь в печь."
-          : "Пока нет готовых пассажиров. Подожди очередь.";
+    const a = m.admission;
+    info.body = ({
+      ready: "Подойди ко входу. Сейчас можно принять: " + a.slots + ".",
+      repair: "Сначала почини печь, затем принеси уголь.",
+      fuel: "Печь исправна, но не горит. Принеси в неё уголь.",
+      cold: "Тепла не хватает. Подложи уголь в печь.",
+      empty: "Пока никто не подошёл. Дождись пассажира.",
+    })[a.reason];
+    info.effect = `Для входа нужно ${a.minimum} тепла. За человека уходит ${a.cost}, а не ${a.minimum}.`;
+    info.recipeTitle = "Запас / минимум";
+    info.rows = [{ icon: "fire", current: a.current, needed: a.minimum }];
+    return info;
   } else if (id === "wood" || id === "coal") {
     if (m.toolLevels[id === "wood" ? "wood" : "coal"] > 0)
       info.body =

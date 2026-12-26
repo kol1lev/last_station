@@ -14,7 +14,7 @@ export function taskDisplay(m: AlphaShift): string {
       badge("logs", m.stoveBuild.wood + "/2", "Доски для ремонта") +
       badge("metal", m.stoveBuild.scrap + "/1", "Металл для ремонта")
     );
-  if (!m.fuelled || m.heat < 10)
+  if (!m.fuelled || m.heat < m.admission.minimum)
     return (
       '<span class="task-word">Топка</span>' +
       badge("coal", m.bag.coal, "Принеси уголь в печь") +

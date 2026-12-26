@@ -806,18 +806,6 @@ body:has(#modal:not([hidden])) #plan {
   width: 32px;
   height: 32px;
 }
-#admitBadge {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: #a44d42;
-  color: #fffcf1;
-  box-shadow: 0 2px 0 #853c30;
-}
-#admitBadge[data-ready="true"] {
-  background: #4e9b68;
-  box-shadow: 0 2px 0 #377b50;
-}
 #stock {
   display: none;
 }
@@ -1189,68 +1177,32 @@ body:has(#modal:not([hidden])) #plan {
 .action-word {
   display: none !important;
 }
+/* World-anchored entrance plate. The touch target is taller than its artwork. */
 #admitBadge {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px 5px;
+  position:absolute; left:0; top:0; z-index:2; width:102px; height:42px;
+  display:grid; place-items:center; padding:0; background:none; color:#193d4b;
+  --gate:#925620; --gate-tint:#fff2cd; font:800 14px/1 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums; white-space:nowrap;
 }
-#admitBadge .icon {
-  width: 13px;
-  height: 13px;
-  background: #fff7dd;
-  border: 0;
-}
-#admitBadge[data-reason="empty"] {
-  background: #7296a3;
-  box-shadow: 0 2px #527482;
-}
-#admitBadge .icon.cold {
-  clip-path: polygon(
-    45% 0,
-    55% 0,
-    55% 39%,
-    90% 17%,
-    96% 25%,
-    64% 48%,
-    100% 48%,
-    100% 58%,
-    65% 58%,
-    93% 84%,
-    87% 93%,
-    55% 67%,
-    55% 100%,
-    45% 100%,
-    45% 67%,
-    13% 93%,
-    7% 84%,
-    35% 58%,
-    0 58%,
-    0 48%,
-    36% 48%,
-    4% 25%,
-    10% 17%,
-    45% 39%
-  );
-}
-#admitBadge .icon.clock {
-  border-radius: 50%;
-  border: 2px solid #fff;
-  background: conic-gradient(#fff 0 25%, transparent 25%);
-}
-#admitBadge .icon.repair {
-  clip-path: polygon(
-    0 0,
-    70% 0,
-    96% 22%,
-    75% 40%,
-    52% 29%,
-    20% 100%,
-    0 85%,
-    34% 18%,
-    0 32%
-  );
-}
+#admitBadge[data-reason="ready"] { --gate:#226849; --gate-tint:#e8f8d9 }
+#admitBadge[data-reason="cold"] { --gate:#9e4039; --gate-tint:#fff1e9 }
+#admitBadge[data-reason="empty"] { --gate:#556d7b; --gate-tint:#f0f4f4 }
+.admitPlate { position:relative; display:flex; align-items:center; justify-content:center; gap:2px;
+  height:26px; width:100%; border-radius:8px; border:2px solid var(--gate);
+  background:#fffbed; box-shadow:0 2px 0 #29475555; }
+.admitPlate:after { content:""; position:absolute; left:48%; bottom:-6px;
+  width:7px; height:7px; transform:rotate(45deg); background:#fffbed;
+  border-right:2px solid var(--gate); border-bottom:2px solid var(--gate); }
+.admitPlate svg { width:12px; height:15px; flex:none }
+.admitPlate .gateStatus { background:var(--gate); color:#fff; border-radius:50%;
+  width:16px; height:16px; padding:2px; margin-right:1px; }
+.gateStatus > * { display:none }
+#admitBadge[data-reason="ready"] .ready, #admitBadge[data-reason="repair"] .repair,
+#admitBadge[data-reason="cold"] .cold, #admitBadge[data-reason="fuel"] .fuel,
+#admitBadge[data-reason="empty"] .empty { display:block }
+.admitGuest { display:flex; align-items:center; gap:1px; margin-left:2px; padding:1px 2px;
+  border-radius:4px; color:var(--gate); background:var(--gate-tint); }
+.admitGuest svg { width:10px; }
 #controlTip {
   opacity: 0.57;
 }

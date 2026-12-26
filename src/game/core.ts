@@ -123,20 +123,21 @@ export class CoreShift {
     const readyPassengers = this.passengers.filter(
       (p) => p.state === "wait",
     ).length;
+    const cost = B.passengerHeat, minimum = cost + B.admissionReserve;
     const reason = !this.fixed
       ? "repair"
-      : !this.fuelled || this.heat < 10
-        ? "cold"
-        : !readyPassengers
-          ? "empty"
-          : "ready";
+      : !this.fuelled ? "fuel"
+      : this.heat < minimum ? "cold"
+      : !readyPassengers ? "empty"
+      : "ready";
     return {
       ready: reason === "ready",
       reason,
       queue: this.queue,
+      current: Math.floor(this.heat), minimum, cost,
       slots:
         reason === "ready"
-          ? Math.min(readyPassengers, Math.floor((this.heat - 2) / 8))
+          ? Math.min(readyPassengers, Math.floor((this.heat - B.admissionReserve) / cost))
           : 0,
     } as const;
   }

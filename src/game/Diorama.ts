@@ -76,12 +76,6 @@ type Extract = {
   nodes?: NodeView[];
   strikes?: StrikeView[];
   toolLevels?: Record<Ore, number>;
-  admission?: {
-    ready: boolean;
-    reason: "cold" | "empty" | "ready" | "repair";
-    queue: number;
-    slots: number;
-  };
 };
 type BattleView = {
   monsters: Array<Point & { id: number; hp: number; maxHp: number }>;
@@ -137,7 +131,6 @@ export class Diorama {
   private readonly detail: Phaser.GameObjects.Graphics;
   private readonly weather: Phaser.GameObjects.Graphics;
   private readonly reward: Phaser.GameObjects.Text;
-  private readonly queueLabel: Phaser.GameObjects.Text;
   private readonly handCargo: Phaser.GameObjects.Graphics;
   private readonly goalTag: Phaser.GameObjects.Text;
   private readonly goalArrow: Phaser.GameObjects.Graphics;
@@ -280,17 +273,6 @@ export class Diorama {
       .setOrigin(0.5)
       .setDepth(1790)
       .setVisible(false);
-    this.queueLabel = scene.add
-      .text(0, 0, "", {
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "14px",
-        fontStyle: "bold",
-        color: "#243f4d",
-        backgroundColor: "#e7eee1",
-        padding: { x: 5, y: 2 },
-      })
-      .setOrigin(0.5, 0)
-      .setDepth(1625);
     this.goalArrow = scene.add.graphics().setDepth(1760);
     this.goalTag = scene.add
       .text(0, 0, "", {
@@ -317,7 +299,6 @@ export class Diorama {
     // Rasterize at twice the logical pixel density to keep letters sharp under camera zoom.
     for (const text of [
       this.reward,
-      this.queueLabel,
       this.goalTag,
       this.orderTag,
       ...this.padLabels.values(),
@@ -1527,71 +1508,13 @@ export class Diorama {
         .setDepth(y + 1)
         .setAngle(Math.sin(m.age * 2 + i) * 0.9);
     }
-    // A semaphore attached to the entrance explains availability without covering
-    // the queue or the player's face. Shape is redundant with colour for accessibility.
-    const admission = (m as Shift & Extract).admission;
-    const near = Math.hypot(m.x - hall.x, m.y - hall.y) < 154;
-    const portrait = this.scene.scale.width < this.scene.scale.height;
-    const sx = hall.x + (portrait ? 60 : 93),
-      sy = hall.y - 46,
-      ready = admission?.ready ?? false;
-    this.queueLabel
-      .setVisible(!evacuating && near)
-      .setPosition(sx + 14, sy - 5);
-    if (!evacuating) {
-      const g = this.signs,
-        c = ready
-          ? 0x16825f
-          : admission?.reason === "empty"
-            ? 0x6c8392
-            : 0xbe6148;
-      g.lineStyle(2.8, 0x38606b, 1).lineBetween(sx, sy + 3, sx, sy + 11);
-      this.badge(g, sx, sy, c, 10);
-      if (ready) {
-        g.lineStyle(2.1, 0xf4ffe3)
-          .beginPath()
-          .moveTo(sx - 4, sy)
-          .lineTo(sx - 1.4, sy + 3)
-          .lineTo(sx + 4.2, sy - 3.1)
-          .strokePath();
-        for (let q = 0; q < 2; q++) {
-          const yy = hall.y + 9 + q * 6;
-          g.lineStyle(1.5, 0x55bf81, 0.8)
-            .beginPath()
-            .moveTo(hall.x - 4, yy + 1.8)
-            .lineTo(hall.x, yy - 1)
-            .lineTo(hall.x + 4, yy + 1.8)
-            .strokePath();
-        }
-      } else if (admission?.reason === "cold") {
-        for (let i = 0; i < 6; i++) {
-          const th = (i * Math.PI) / 3,
-            x1 = sx + Math.cos(th) * 5.5,
-            y1 = sy + Math.sin(th) * 5.5;
-          g.lineStyle(1.1, 0xf4ffff).lineBetween(sx, sy, x1, y1);
-          const bx = sx + Math.cos(th) * 3,
-            by = sy + Math.sin(th) * 3;
-          g.lineBetween(
-            bx,
-            by,
-            bx + Math.cos(th - 0.65) * 2.5,
-            by + Math.sin(th - 0.65) * 2.5,
-          );
-        }
-      } else if (admission?.reason === "repair") {
-        g.lineStyle(2.1, 0xfff0ce)
-          .lineBetween(sx - 3.3, sy + 4, sx + 2.0, sy - 2.8)
-          .lineBetween(sx - 0.6, sy - 4, sx + 4.2, sy - 0.6);
-      } else {
-        g.lineStyle(1.6, 0xf0f7ee)
-          .strokeCircle(sx, sy, 4.6)
-          .lineBetween(sx, sy, sx, sy - 2.7)
-          .lineBetween(sx, sy, sx + 2.5, sy + 1.1);
+    if (!evacuating && m.admission.ready) {
+      for (let q = 0; q < 2; q++) {
+        const yy = hall.y + 9 + q * 6;
+        this.signs.lineStyle(1.5, 0x55bf81, 0.8).beginPath()
+          .moveTo(hall.x - 4, yy + 1.8).lineTo(hall.x, yy - 1)
+          .lineTo(hall.x + 4, yy + 1.8).strokePath();
       }
-      const n = String(
-        ready ? (admission?.slots ?? 0) : (admission?.queue ?? m.queue),
-      );
-      if (this.queueLabel.text !== n) this.queueLabel.setText(n);
     }
   }
 

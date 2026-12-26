@@ -89,7 +89,7 @@ go("stove", m);
 until(() => m.fixed, m, 5);
 go("hall", m);
 wait(1.5, m);
-assert.equal(m.admission.reason, "cold");
+assert.equal(m.admission.reason, "fuel");
 assert.equal(m.coins, 0);
 assert.equal(m.served, 0);
 snap("admission denied without fuel", m);

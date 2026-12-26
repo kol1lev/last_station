@@ -15,6 +15,7 @@ export const B = {
   rushCold: 0.6,
   coalHeat: 18,
   passengerHeat: 8,
+  admissionReserve: 2, // The stove must retain this much heat after one admission.
   passengerPay: 6,
   capacity: 3,
   crewSpeed: 54,

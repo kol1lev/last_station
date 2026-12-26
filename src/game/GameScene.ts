@@ -8,7 +8,7 @@ import {
   type ResourceInfo,
 } from "./clarity.ts";
 import { B } from "./balance.ts";
-import { WORLD, SPAWN } from "./layout.ts";
+import { WORLD, SPAWN, POINTS } from "./layout.ts";
 import { taskDisplay, actionDisplay } from "./hud.ts";
 import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
@@ -125,6 +125,7 @@ export class GameScene extends Phaser.Scene {
       this.keys = kb.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT") as typeof this.keys;
     this.diorama = new Diorama(this);
     const ready = () => !this.halted && !this.shift.done && !this.shift.lost;
+    $("admitBadge").onclick = () => { if (ready()) this.showInfo({ site: "hall" }); };
     this.stick = new FloatingStick(
       this.game.canvas,
       $("stick"),
@@ -256,9 +257,37 @@ export class GameScene extends Phaser.Scene {
       .setZoom(Math.max(0.65, z))
       .startFollow(this.diorama.actor, true, 0.1, 0.1, reveal ? -40 : 0, 28);
   }
+  private placeAdmissionBadge() {
+    const el = $("admitBadge"), m = this.shift, cam = this.cameras.main,
+      view = cam.worldView, z = cam.zoom, w = cam.width, h = cam.height;
+    // Anchor to the entrance, not the HUD; never pin a distant station at screen edges.
+    const doorX = (POINTS.hall.x - view.left) * z, doorY = (POINTS.hall.y - view.top) * z;
+    if (!view.width || doorX < 0 || doorX > w || doorY < 24 || doorY > h - 12 ||
+        this.halted || m.done || m.lost || m.battle?.boarding ||
+        (m.battle?.departure ?? -1) >= 0) {
+      el.hidden = true;
+      return;
+    }
+    const pad = 6, bw = 102, bh = 42;
+    const x = Math.max(pad, Math.min(w - bw - pad, doorX + 22 * z - bw / 2));
+    // On a short screen the HUD occupies the top corners, not the centre.
+    const top = x < 89 || x + bw > w - 174 ? 72 : pad;
+    let y = Math.min(h - bh - 6, doorY - 60 * z - bh / 2);
+    if (y < top && doorY < top + bh) { el.hidden = true; return; }
+    y = Math.max(top, y);
+    // Keep the avatar's head clear even if the keeper walks behind the gate sign.
+    const px = (m.x - view.left) * z, py = (m.y - view.top - 34) * z;
+    if (px >= x - 12*z && px <= x + bw + 12*z && py >= y - 10*z && py <= y + bh + 12*z)
+      y = Math.max(top, y - bh - 7);
+    el.hidden = false;
+    const transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+    if (el.style.transform !== transform) el.style.transform = transform;
+  }
   private renderUI() {
     let m = this.shift;
     let site = m.near();
+    const admission = m.admission;
+    this.placeAdmissionBadge();
     let summary = [
       m.title,
       m.goal,
@@ -266,14 +295,14 @@ export class GameScene extends Phaser.Scene {
       m.coins,
       m.served,
       m.queue,
-      Math.ceil(m.heat),
+      admission.current,
       m.bag.wood,
       m.bag.scrap,
       m.bag.coal,
       m.toolLevels.wood,
       m.toolLevels.coal,
-      m.admission.reason,
-      m.admission.slots,
+      admission.reason,
+      admission.slots,
       m.stoveBuild.wood,
       m.stoveBuild.scrap,
       m.construction.map((c) => c.key + ":" + c.progress),
@@ -298,29 +327,17 @@ export class GameScene extends Phaser.Scene {
     $("axeLevel").textContent = "+" + m.toolLevels.wood;
     $("pickLevel").hidden = m.toolLevels.coal === 0;
     $("pickLevel").textContent = "+" + m.toolLevels.coal;
-    const admission = m.admission;
-    $("admitBadge").dataset.ready = String(admission.ready);
-    $("admitBadge").dataset.reason = admission.reason;
-    $("admitBadge").innerHTML =
-      '<i class="icon ' +
-      (admission.ready
-        ? "check"
-        : admission.reason === "cold"
-          ? "cold"
-          : admission.reason === "empty"
-            ? "clock"
-            : "repair") +
-      '"></i>' +
-      (admission.ready ? "<b>" + admission.slots + "</b>" : "");
-    $("admitBadge").title = admission.ready
-      ? "Есть тепло и пассажиры в очереди"
-      : admission.reason === "cold"
-        ? "Подложи уголь в печь"
-        : admission.reason === "empty"
-          ? "Пассажир пока не подошёл"
-          : "Сначала почини печь";
-
-    $("warmth").textContent = Math.ceil(m.heat) + "%";
+    const badge = $("admitBadge");
+    badge.dataset.reason = admission.reason;
+    $("admitHeat").textContent = admission.current + "/" + admission.minimum;
+    $("admitSlots").textContent = String(admission.slots);
+    const why = {
+      repair: "Сначала почини печь.", fuel: "Принеси уголь в исправную печь.",
+      cold: "Недостаточно тепла.", empty: "Пока никто не подошёл.", ready: "Приём открыт."
+    }[admission.reason];
+    badge.title = `Вокзал. ${why} Тепло: ${admission.current} из необходимых ${admission.minimum}. Расход за человека: ${admission.cost}. Можно принять: ${admission.slots}.`;
+    badge.setAttribute("aria-label", badge.title);
+    $("warmth").textContent = admission.current + "%";
     $("heatTrack").firstElementChild?.setAttribute(
       "style",
       "width:" + m.heat + "%",
@@ -335,8 +352,6 @@ export class GameScene extends Phaser.Scene {
     $("app").dataset.active = Number(
       m.age > 5 || m.bag.wood + m.bag.coal + m.bag.scrap > 0 || m.served > 0,
     ).toString();
-    $("admitBadge").hidden = !m.fixed && site?.id !== "hall";
-    $("admitBadge").setAttribute("aria-label", $("admitBadge").title);
     $("warmth").parentElement!.dataset.ignited = String(m.fixed && m.fuelled);
     $("warmth").parentElement!.title =
       m.fixed && m.fuelled
