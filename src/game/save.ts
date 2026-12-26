@@ -10,6 +10,7 @@ import {
 import { AlphaShift } from "./alpha.ts";
 import { FORT_SITES, blankFort, fortById, oldFortCenter, type FortId, type FortKind } from "./perimeter.ts";
 import { Battle } from "./battle.ts";
+import { sites, type Place } from "./core.ts";
 import { roles, hire, type Job } from "./crew.ts";
 const KEY = "sever.station.shift.v1";
 const finite = (v: unknown, a = 0, b = 1e7) =>
@@ -116,6 +117,14 @@ export function restore(text: string): AlphaShift | undefined {
         : worker.returning && worker.job !== "cook"
           ? 2
           : 0;
+      if(worker.job==="mechanic"&&m.phase===3&&obj(w.mechanicTask)){
+        const t=w.mechanicTask;
+        const site=sites.find(s=>s.id===t.site)?.id;
+        const valid=site && (t.key==="repair"&&site==="train"&&Number.isInteger(t.part)&&finite(t.part,0,4)
+          || t.key==="patch"&&(site==="defense"||!!fortById(site))&&t.part===-1);
+        if(valid&&finite(t.clock,0,1)&&typeof t.working==="boolean")
+          worker.mechanicTask={site:site as Place,key:t.key as "repair"|"patch",part:Number(t.part),clock:Number(t.clock),working:t.working};
+      }
       return worker;
     });
     if (m.phase === 3) {
@@ -288,6 +297,7 @@ export function restore(text: string): AlphaShift | undefined {
     }
     if (Array.isArray(v.construction)) {
       for (const c of v.construction.slice(0, 100)) {
+        if(obj(c)&&c.site==="hall"&&(c.key==="pack"||c.key==="bottomless"))c.site="store";
         if(obj(c)&&c.site==="defense"&&["wall","gate","tower","guard"].includes(String(c.key))&&m.battle){
           const k=c.key as FortKind;
           const loc=FORT_SITES.find(s=>(k==="tower"||k==="guard"||s.kind===k)&&!m.battle!.getFort(s.id)[k]&&!m.construction.some(o=>o.site===s.id&&o.key===k));
@@ -298,17 +308,18 @@ export function restore(text: string): AlphaShift | undefined {
           typeof c.key !== "string" ||
           typeof c.label !== "string" ||
           c.label.length > 100 ||
-          !m.visible().some((s) => s.id === c.site) ||
+          !(m.visible().some((s) => s.id === c.site)||(c.site==="store"&&(c.key==="pack"||c.key==="bottomless"))) ||
           !obj(c.remaining) ||
           !finite(c.progress, 0, 1000) ||
           !finite(c.total, 1, 1000)
         )
           continue;
-        const site = m.visible().find((s) => s.id === c.site)!;
+        const site = sites.find((s) => s.id === c.site)!;
         const cost = m.costFor(c.key);
         const valid =
           m.actions(site.id).some((a) => a.key === c.key) ||
-          (c.key === "patch" && site.id === "defense" && m.phase === 3);
+          (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
+          (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
         if (
           !valid ||
           !cost ||
@@ -346,6 +357,7 @@ export function restore(text: string): AlphaShift | undefined {
           progress: Number(c.progress),
           total: Number(c.total),
           remaining,
+          ...(typeof c.playerApproved==="boolean"?{playerApproved:c.playerApproved}:{}),
         });
       }
     }

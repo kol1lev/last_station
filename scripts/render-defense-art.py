@@ -75,6 +75,20 @@ def person(name,coat,cap,scarf,angle,suffix):
     m.ball(0,0,2.01,.46,.405,.31,cap);m.cyl(0,0,1.93,.458,.115,shade(cap,.82),14)
     if name=='keeper':
         if m.facing(0,1)>0:m.box(.02,.37,1.95,.43,.16,.10,ink);m.ball(.02,.382,2.07,.10,.04,.10,'#ffd66b')
+    elif name=='mechanic':
+        # Steel-grey insulated coveralls, broad yellow hard hat and tool belt.
+        m.cyl(0,0,1.94,.53,.07,'#e9b945',14)
+        m.ball(0,0,2.12,.45,.39,.22,'#d9a72d')
+        m.box(0,.11,2.26,.13,.49,.07,'#f7d66a')
+        for x in [-.32,.32]:m.box(x,.25,.76,.21,.15,.24,'#8d5d3b')
+        if m.facing(0,1)>0:
+            m.box(0,.34,.88,.49,.08,.34,'#547d87')
+            m.box(0,.40,1.10,.34,.04,.055,'#d4b869')
+        # Open-ended spanner held low at the side.
+        m.box(.61,.15,.72,.12,.12,.40,'#798f9b')
+        m.box(.61,.14,1.09,.32,.12,.105,'#8ba8b4')
+        for vx in [-.105,.105]:
+            m.box(.61+vx,.14,1.19,.095,.12,.16,'#bfd3d8')
     elif name=='guard':
         if m.facing(0,1)>0:
             m.box(0,.33,.94,.58,.14,.38,'#577d88')
@@ -181,8 +195,9 @@ if __name__=='__main__':
         ('keeper','#ed7133','#274e65','#ffe095'),
         ('guest','#758fb3','#8e607a','#ffe1a7'),
         ('helper','#429991','#d48a43','#ffce84'),
-        ('guard','#476576','#2b5668','#e9ac55')]:
-        for angle,suf in [(pi,'-north'),(pi/2,'-east')]+([(0,'')] if name=='guard' else []):
+        ('guard','#476576','#2b5668','#e9ac55'),
+        ('mechanic','#688c99','#e0ae39','#f3cd76')]:
+        for angle,suf in [(pi,'-north'),(pi/2,'-east')]+([(0,'')] if name in ('guard','mechanic') else []):
             person(name,coat,cap,scarf,angle,suf)
     for angle,suf in [(0,''),(pi,'-north'),(pi/2,'-east')]:beast(angle,suf)
     for n in ['wall','gate']:

@@ -19,6 +19,8 @@ export type Construction = {
   progress: number;
   total: number;
   remaining: MoneyCost;
+  /** Mechanic-created orders need explicit player approval before personal payment. */
+  playerApproved?: boolean;
 };
 export type Passenger = {
   id: number;

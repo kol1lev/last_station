@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { AlphaShift } from "../src/game/alpha.ts";
+import { Battle, partCost } from "../src/game/battle.ts";
+import { hire } from "../src/game/crew.ts";
+import { POINTS } from "../src/game/layout.ts";
+import { FORT_SITES } from "../src/game/perimeter.ts";
+import { restore,serialize } from "../src/game/save.ts";
+const tick=(m,t)=>{for(let i=0;i<Math.ceil(t*20);i++)m.tick(.05,0,0)};
+const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y});
+function fresh(phase=3){
+ const m=new AlphaShift();m.phase=phase;m.fixed=m.fuelled=true;m.heat=100;m.coins=250;m.served=15;m.passengers=[];m.queue=0;m.clock=0;
+ m.stock={wood:0,scrap:0,coal:0};m.bag={wood:100,scrap:100,coal:0};
+ if(phase===3){m.battle=new Battle();m.battle.rest=1000;}
+ return m;
+}
+const old=fresh(2);
+assert(!old.actions("workshop").some(a=>a.key==="mechanic"));
+old.construction=[{site:"workshop",key:"mechanic",label:"Механик",remaining:{wood:0,scrap:0,coins:12},progress:6,total:18}];
+let legacy=restore(serialize(old));assert(legacy.orderAt("workshop","mechanic"));
+at(legacy,POINTS.workshop);tick(legacy,3);assert.equal(legacy.coins,250);assert.equal(legacy.orderAt("workshop","mechanic").progress,6);
+assert(!legacy.pads.some(p=>p.key==="mechanic"));
+legacy.phase=3;legacy.battle=new Battle();legacy.battle.rest=1000;legacy.purchase("mechanic");tick(legacy,2);
+assert.equal(legacy.coins,238);assert.equal(legacy.crew.filter(w=>w.job==="mechanic").length,1);
+let m=fresh();m.crew=[hire("mechanic")];const f=FORT_SITES[2];
+m.battle.build(f.kind,f.id);m.battle.integrity=m.battle.maxHP;
+m.battle.getFort(f.id).hp=0;const bag={...m.bag},coins=m.coins;
+tick(m,3);assert.deepEqual(m.bag,bag);assert.equal(m.coins,coins);assert.equal(m.battle.getFort(f.id).hp,0);
+m.stock.wood=2;m.stock.scrap=1;
+tick(m,4);assert(m.crew[0].mechanicTask);assert.equal(m.battle.getFort(f.id).hp,0,"remote repair");
+m=restore(serialize(m));assert(m.crew[0].mechanicTask);
+tick(m,18);assert.equal(m.battle.getFort(f.id).hp,60);assert.equal(m.stock.wood,0);assert.equal(m.stock.scrap,0);assert.equal(m.coins,coins);assert.deepEqual(m.bag,bag);
+let train=fresh();train.crew=[hire("mechanic")];train.battle.integrity=train.battle.maxHP;
+const cost=partCost(0);train.stock.wood=cost.wood;train.stock.scrap=cost.scrap;
+tick(train,20);let pending=train.orderAt("train","repair");assert(pending&&pending.remaining.wood===0&&pending.remaining.scrap===0&&pending.remaining.coins===cost.coins);
+assert.equal(train.battle.repair,0);assert.equal(train.coins,250);
+train=restore(serialize(train));assert.equal(train.orderAt("train","repair").playerApproved,false);
+at(train,POINTS.train);tick(train,2);assert.equal(train.coins,250,"station center should not pay coins");
+train.purchase("repair");tick(train,2);assert.equal(train.battle.repair,1);assert.equal(train.coins,250-cost.coins);
+const carrying=fresh(2),w=hire("mechanic");w.cargo="scrap";w.load=2;w.returning=true;carrying.crew=[w];
+tick(carrying,4);assert.equal(carrying.stock.scrap,0);assert.equal(w.load,2);
+carrying.phase=3;carrying.battle=new Battle();carrying.battle.integrity=100;carrying.battle.rest=1000;
+let c=restore(serialize(carrying));tick(c,12);assert.equal(c.crew[0].load,0);assert.equal(c.stock.scrap,2);
+c=restore(serialize(c));tick(c,12);assert.equal(c.stock.scrap,2);
+console.log("PASS late mechanic hire, legacy payment and load, physical patch travel, strict stock spending, save and coin-safe train assistance");

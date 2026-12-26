@@ -33,12 +33,15 @@ export class Shift extends CoreShift {
       progress: number;
       total: number;
     }[] = [];
-    for (const s of this.visible()) {
-      const choices = this.actions(s.id).filter(a=>this.price(a.key)||["dispatch","board","depart"].includes(a.key));
-      const local=this.construction.filter(c=>c.site===s.id);
+    const visible=this.visible();
+    const shop=sites.find(s=>s.id==="store")!;
+    for(const s of visible.includes(shop)?visible:[...visible,shop]){
+      const active=visible.includes(s);
+      const choices = this.actions(s.id).filter(a=>(active||isUpgrade(a.key))&&(this.price(a.key)||["dispatch","board","depart"].includes(a.key)));
+      const local=this.construction.filter(c=>c.site===s.id&&(c.key!=="mechanic"||this.phase>=3));
       const add=(key:string,label:string,dx:number,dy:number)=>{
         const pending=this.orderAt(s.id,key),cost=this.price(key);
-        out.push({site:s.id,key,label,x:s.x+dx,y:s.y+dy,radius:19,
+        out.push({site:s.id,key,label,x:s.x+dx,y:s.y+dy,radius:isUpgrade(key)?B.upgradeRadius:19,
           progress:pending?.progress??0,total:pending?.total??(cost?units(cost):0)});
       };
       // Every upgrade has one deliberately separated physical location.
@@ -46,7 +49,7 @@ export class Shift extends CoreShift {
         const p=UPGRADE_PADS[a.key]; add(a.key,a.label,p.dx,p.dy);
       }
       const pending=local.find(c=>!isUpgrade(c.key));
-      const normal=pending ?? choices.find(a=>!isUpgrade(a.key));
+      const normal=active?(pending ?? choices.find(a=>!isUpgrade(a.key))):undefined;
       if(normal){
         const dx=fortById(s.id)?0:["hall","defense","train","yardCart"].includes(s.id)?-30:30;
         add(normal.key,normal.label,dx,fortById(s.id)?0:18);
@@ -111,32 +114,39 @@ export class Shift extends CoreShift {
     }
     return out;
   }
-  private visitPad(dt: number) {
-    const p = this.pads.find(
-      (p) => Math.hypot(p.x - this.x, p.y - this.y) < p.radius,
-    );
-    if (!p) {
-      this.heldPad = undefined;
-      this.padClock = 0;
-      this.padLatched = false;
-      return;
-    }
-    const identity=p.site+":"+p.key;
-    if (this.heldPad !== identity) {
-      this.heldPad = identity;
-      this.padClock = 0;
-      this.padLatched = isUpgrade(p.key)&&!!this.orderAt(p.site,p.key);
-    }
-    if (this.padLatched) return;
-    this.padClock += dt;
-    if (this.padClock >= 0.48) {
-      this.purchase(p.key);
-      this.padLatched = true;
+  get upgradeHoldProgress() {
+    const p=this.upgradePadAt();
+    if(!p||this.heldPad!==p.site+":"+p.key)return 0;
+    return this.padLatched?1:Math.min(1,this.padClock/B.upgradeHoldSec);
+  }
+  private upgradeReady(site:Place,key:string) {
+    return this.padLatched&&this.heldPad===site+":"+key;
+  }
+  resetUpgradeHold(){
+    const p=this.upgradePadAt();
+    // An already completed upgrade must not silently re-buy after pause.
+    if(p&&this.upgradeReady(p.site,p.key)&&!this.orderAt(p.site,p.key))return;
+    this.padClock=0;this.padLatched=false;
+  }
+  private visitPad(dt:number,moving=false) {
+    const p=this.pads.find(p=>Math.hypot(p.x-this.x,p.y-this.y)<p.radius);
+    if(!p){this.heldPad=undefined;this.padClock=0;this.padLatched=false;return;}
+    const identity=p.site+":"+p.key,upgrade=isUpgrade(p.key);
+    if(this.heldPad!==identity){this.heldPad=identity;this.padClock=0;this.padLatched=false;}
+    if(upgrade&&moving){this.resetUpgradeHold();return;}
+    if(this.padLatched)return;
+    this.padClock+=dt;
+    if(this.padClock>=(upgrade?B.upgradeHoldSec:.48)){
+      // Internal activation only occurs after the uninterrupted dwell.
+      this.padLatched=true;
+      this.beginPurchase(p.key);
     }
   }
   restoreUpgradeLatch(held:unknown,latched:unknown){
     const p=this.upgradePadAt();
-    if(p && held===p.site+":"+p.key && latched===true){
+    // Pending orders always need a fresh hold after reload. A completed
+    // purchase retains its latch so remaining on the pad is not a second buy.
+    if(p&&held===p.site+":"+p.key&&latched===true&&!this.orderAt(p.site,p.key)){
       this.heldPad=String(held);this.padLatched=true;this.padClock=0;
     }
   }
@@ -182,9 +192,9 @@ export class Shift extends CoreShift {
   private supplyOrder(dt: number) {
     const upgrade=this.upgradePadAt(),site=this.near();
     // Unfinished upgrades never draw a single coin outside their own pad.
-    const eligible=(v:Construction)=>isUpgrade(v.key)
-      ? !!upgrade && v.site===upgrade.site && v.key===upgrade.key
-      : !upgrade && v.site===site?.id;
+    const eligible=(v:Construction)=>v.playerApproved!==false && (v.key!=="mechanic"||this.phase>=3) && (isUpgrade(v.key)
+      ? !!upgrade && v.site===upgrade.site && v.key===upgrade.key && this.upgradeReady(v.site,v.key)
+      : !upgrade && v.site===site?.id);
     let c=this.construction.find(v=>eligible(v)&&v.key===this.zoneSelection?.key)??this.construction.find(eligible);
     if (!c) {
       this.buildClock = 0;
@@ -204,13 +214,16 @@ export class Shift extends CoreShift {
       c.progress += n;
       const destination=upgrade??site!;
       this.fly(k === "coins" ? "coin" : k,this.x,this.y-25,destination.x,destination.y);
-      if (units(c.remaining) === 0) {
-        this.construction = this.construction.filter((v) => v !== c);
-        this.zoneSelection = undefined;
-        this.performPurchase(c.key,c.site);
-      }
+      this.completeOrder(c);
       break;
     }
+  }
+  protected completeOrder(c:Construction) {
+    if(units(c.remaining)!==0 || !this.construction.includes(c))return false;
+    this.construction=this.construction.filter(v=>v!==c);
+    if(this.zoneSelection?.site===c.site&&this.zoneSelection.key===c.key)this.zoneSelection=undefined;
+    this.performPurchase(c.key,c.site);
+    return true;
   }
   orderAt(id: Place, key: string) {
     return this.construction.find((v) => v.site === id && v.key === key);
@@ -276,16 +289,16 @@ export class Shift extends CoreShift {
           " жет.",
       });
 
-    if (id === "hall" && this.pack < 2 && !this.bottomless)
+    if (id === "store" && this.pack < 2 && !this.bottomless)
       a.push({ key: "pack", label: "Рюкзак +2 · 8 жет." });
-    if (id === "hall" && this.pack >= 2 && !this.bottomless)
+    if (id === "store" && this.pack >= 2 && !this.bottomless)
       a.push({ key: "bottomless", label: "Бездонный рюкзак · 150 жет." });
     if (this.phase >= 2 && id === "workshop" && this.sword < 3)
       a.push({ key: "sword", label: "Вращающийся меч · " + [24,45,80][this.sword] + " жет." });
     if (this.phase >= 2) {
       for (let j of Object.keys(roles) as Job[]) {
         let r = roles[j];
-        if (r.home === id && !this.crew.some((w) => w.job === j))
+        if (r.home === id && (j!=="mechanic" || this.phase>=3) && !this.crew.some((w) => w.job === j))
           a.push({ key: j, label: r.name + " · " + r.cost + " жет." });
       }
       if (id === "store")
@@ -295,17 +308,27 @@ export class Shift extends CoreShift {
     }
     return a;
   }
-  override purchase(key: string) {
-    if (this.done || this.lost) return;
-    const site = this.purchaseSite(),
-      a = this.actionsForPlayer().find((v) => v.key === key);
-    if (!site || !a) return;
-    // Explicit button purchase also consumes this visit's one auto-purchase.
+  override purchase(key:string){
+    if(this.done||this.lost)return;
     if(isUpgrade(key)){
-      this.heldPad=site.id+":"+key;this.padLatched=true;this.padClock=0;
+      const p=this.upgradePadAt();
+      if(!p||p.key!==key)return;
+      // An early click cannot bypass the hold. A deliberate click after
+      // completion can start a new hold for the next level.
+      if(this.upgradeReady(p.site,key)&&!this.orderAt(p.site,key)){
+        this.padLatched=false;this.padClock=0;
+      }
+      return;
     }
+    this.beginPurchase(key);
+  }
+  private beginPurchase(key:string){
+    if(this.done||this.lost)return;
+    const site=this.purchaseSite(), a=this.actionsForPlayer().find(v=>v.key===key);
+    if(!site||!a)return;
     const pending = this.orderAt(site.id, key);
     if (pending) {
+      pending.playerApproved=true;
       this.zoneSelection = { site: site.id, key };
       return;
     }
@@ -318,6 +341,7 @@ export class Shift extends CoreShift {
         progress: 0,
         total: units(cost),
         remaining: { ...cost },
+        playerApproved:true,
       };
       this.construction.push(c);
       this.zoneSelection = { site: site.id, key };
@@ -355,6 +379,7 @@ export class Shift extends CoreShift {
     }
     if (!(key in roles)) return;
     const job = key as Job;
+    if(job==="mechanic" && this.phase<3)return;
     let r = roles[job];
     this.crew.push(hire(job));
     this.say(r.name + " выходит на смену!");
@@ -397,15 +422,17 @@ export class Shift extends CoreShift {
       ? super.ending
       : "Линия восстановлена, вокзал снова работает.";
   }
+  protected stepMechanic(_w:Worker,_dt:number){}
   override tick(dt: number, dx: number, dy: number) {
     if(this.near()?.id!=="store")this.unloadBatch=undefined;
     super.tick(dt, dx, dy);
     if (this.lost || this.done) return;
     dt = Math.min(0.08, dt);
-    this.visitPad(dt);
+    this.visitPad(dt,Math.hypot(dx,dy)>.05);
     this.supplyOrder(dt);
     if (this.phase === 1) return;
-    for (let w of this.crew)
+    for (let w of this.crew) {
+      if(w.job==="mechanic"){this.stepMechanic(w,dt);continue;}
       stepWorker(
         w,
         dt,
@@ -425,7 +452,6 @@ export class Shift extends CoreShift {
             this.heat = Math.min(100, this.heat + 12.5 * u.load);
             this.fuelled = true;
           } else if (u.job === "cook") this.serve();
-          else this.stock.scrap += u.load;
         },
         (u) => {
           if (u.cargo === "wood" || u.cargo === "coal") {
@@ -437,5 +463,6 @@ export class Shift extends CoreShift {
           return n;
         },
       );
+    }
   }
 }

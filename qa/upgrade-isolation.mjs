@@ -21,14 +21,14 @@ for(const key of ["axe","pick","sword","pack","bottomless"]){
  const p=m.pads.find(p=>p.key===key),s=POINTS[p.site],cost=m.costFor(key).coins;
  assert(Math.hypot(p.x-s.x,p.y-s.y)>=45+p.radius);
  at(m,s);m.purchase(key);tick(m,.1);assert(!m.orderAt(p.site,key));
- at(m,p);const coins=m.coins;m.purchase(key);tick(m,.2);
+ at(m,p);const coins=m.coins;m.purchase(key);tick(m,.5);assert.equal(m.coins,coins);assert(!m.orderAt(p.site,key));tick(m,.6);
  const pending=m.orderAt(p.site,key);assert(pending&&pending.progress>0);
  const already=pending.progress;
  at(m,s);tick(m,2);
  assert.equal(m.orderAt(p.site,key).progress,already);
  const saved=restore(serialize(m));assert(saved);
  tick(saved,2);assert.equal(saved.orderAt(p.site,key).progress,already);
- at(saved,p);const before=saved.coins;tick(saved,10);
+ at(saved,p);const before=saved.coins;tick(saved,.5);assert.equal(saved.coins,before);tick(saved,10);
  assert(!saved.orderAt(p.site,key));assert.equal(before-saved.coins,cost-already);
 }
 for(const quantity of [3,1000000001]){

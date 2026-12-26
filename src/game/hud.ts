@@ -53,14 +53,14 @@ const actionIcons: Record<string, string> = {
   porter: "crew",
   stoker: "fire",
   cook: "meal",
-  mechanic: "metal",
+  mechanic: "wrench",
   deposit: "pack",
   dispatch: "rail",
   wall: "wall",
   tower: "tower",
   gate: "gate",
   guard: "shield",
-  patch: "metal",
+  patch: "wrench",
   beam: "fire",
   repair: "rail",
   board: "guest",
@@ -110,7 +110,13 @@ export function actionDisplay(
   if(isUpgrade(key)) result+='<i class="upgradeArrow" aria-hidden="true"></i>';
   if(key==="bottomless") result+="<b>∞</b>";
   if(key==="sword") result+="<b>+"+(m.sword+1)+"</b>";
-  if (c) return result + "<b>" + c.progress + "/" + c.total + "</b>";
+  if(c&&cost){
+    const groups=[];
+    if(cost.wood)groups.push(badge("logs",(cost.wood-c.remaining.wood)+"/"+cost.wood,"Доски"));
+    if(cost.scrap)groups.push(badge("metal",(cost.scrap-c.remaining.scrap)+"/"+cost.scrap,"Металл"));
+    if(cost.coins)groups.push(badge("coin",(cost.coins-c.remaining.coins)+"/"+cost.coins,"Монеты"));
+    return result+groups.join("");
+  }
   if (cost) {
     const groups = [];
     if (cost.wood) groups.push(badge("logs", cost.wood, "Доски"));

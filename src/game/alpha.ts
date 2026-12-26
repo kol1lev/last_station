@@ -1,5 +1,8 @@
 import { FORT_SITES, fortById } from "./perimeter.ts";
-import type { MoneyCost } from "./physical.ts";
+import { mechanicWorkPoint } from "./mechanic.ts";
+import { walkWorker, type Worker, type MechanicTask } from "./crew.ts";
+import { POINTS } from "./layout.ts";
+import { units, type Construction, type MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import { Shift } from "./model.ts";
 import { sites, type Place, type Source } from "./core.ts";
@@ -176,6 +179,7 @@ export class AlphaShift extends Shift {
       return;
     }
     if (key === "repair") {
+      if(b.repair>=trainParts.length)return;
       const p = partCost(b.repair);
       {
         b.repair++;
@@ -217,6 +221,99 @@ export class AlphaShift extends Shift {
       if (before < this.bag.wood + this.bag.scrap)
         this.say("Разъезд · +материал в рюкзак");
     }
+  }
+  /** Mechanics share the actual construction ledger with the player. They
+   * contribute ONLY common-stock materials; no invisible charge to coins/bag. */
+  private mechanicCost(t:MechanicTask) {
+    const b=this.battle;
+    if(!b || b.departure>=0)return;
+    if(t.key==="repair"){
+      if(b.repair!==t.part||b.repair>=trainParts.length)return;
+      return partCost(b.repair);
+    }
+    if(t.site==="defense"){
+      if(b.integrity>=b.maxHP-.01)return;
+    }else{
+      const f=fortById(t.site);if(!f||!b.localRepairable(f.id))return;
+    }
+    return blueprints.patch;
+  }
+  private mechanicNeeded(t:MechanicTask) {
+    const cost=this.mechanicCost(t);if(!cost)return false;
+    const left=this.orderAt(t.site,t.key)?.remaining??cost;
+    return left.wood+left.scrap>0 && this.stock.wood>=left.wood && this.stock.scrap>=left.scrap;
+  }
+  private mechanicSafe(t:MechanicTask) {
+    const dest=mechanicWorkPoint(t);
+    return !this.battle!.monsters.some(e=>Math.hypot(e.x-dest.x,e.y-dest.y)<40);
+  }
+  private chooseMechanicTask(w:Worker):MechanicTask|undefined {
+    const b=this.battle;if(!b)return;
+    const task=(site:Place,key:"patch"|"repair",part=-1):MechanicTask=>({site,key,part,clock:0,working:false});
+    const others=this.crew.filter(u=>u!==w).map(u=>u.mechanicTask);
+    const free=(t:MechanicTask)=>!others.some(v=>v?.site===t.site&&v.key===t.key)&&this.mechanicNeeded(t)&&this.mechanicSafe(t);
+    // Protect the evacuation first; even minor old damage will be handled
+    // when no train materials or higher-priority repair need attending.
+    const critical=task("defense","patch");
+    if(b.maxHP-b.integrity>=12&&free(critical))return critical;
+    const local=FORT_SITES.filter(s=>b.localRepairable(s.id)).sort((a,c)=>{
+      const fa=b.getFort(a.id),fc=b.getFort(c.id);
+      return fa.hp/fa.maxHp-fc.hp/fc.maxHp||(Math.hypot(w.x-a.x,w.y-a.y)-Math.hypot(w.x-c.x,w.y-c.y));
+    });
+    for(const s of local){const f=b.getFort(s.id),t=task(s.id,"patch");if(f.maxHp-f.hp>=12&&free(t))return t;}
+    const train=task("train","repair",b.repair);
+    if(free(train))return train;
+    if(free(critical))return critical;
+    for(const s of local){const t=task(s.id,"patch");if(free(t))return t;}
+  }
+  protected override stepMechanic(w:Worker,dt:number) {
+    const b=this.battle;
+    const home={x:POINTS.workshop.x+12,y:POINTS.workshop.y+12};
+    if(this.phase<3||!b){w.mechanicTask=undefined;walkWorker(w,home.x,home.y,dt,B.mechanicSpeed);return;}
+    if(b.departure>=0)return;
+    // A v0.7-or-older save may have one last load from the previous role.
+    // Physically return it to storage exactly once; never gather another.
+    if(w.load>0){
+      w.mechanicTask=undefined;
+      if(walkWorker(w,POINTS.store.x+10,POINTS.store.y+10,dt,B.mechanicSpeed)){
+        this.stock[w.cargo]+=w.load;
+        this.fly(w.cargo,w.x,w.y-24,POINTS.store.x,POINTS.store.y-16);
+        w.load=0;w.returning=false;
+      }
+      return;
+    }
+    let t=w.mechanicTask;
+    if(t && (!this.mechanicNeeded(t)||!this.mechanicSafe(t)))t=undefined;
+    // An urgent attack on the station supersedes a long journey to the train.
+    if(t?.key==="repair"&&b.integrity<40){
+      const urgent:MechanicTask={site:"defense",key:"patch",part:-1,working:false,clock:0};
+      if(this.mechanicNeeded(urgent)&&this.mechanicSafe(urgent))t=urgent;
+    }
+    t??=this.chooseMechanicTask(w);w.mechanicTask=t;
+    if(!t){walkWorker(w,home.x,home.y,dt,B.mechanicSpeed);return;}
+    const p=mechanicWorkPoint(t);
+    if(!walkWorker(w,p.x,p.y,dt,B.mechanicSpeed)){t.working=false;return;}
+    t.working=true;
+    const cost=this.mechanicCost(t);
+    if(!cost){w.mechanicTask=undefined;return;}
+    let order=this.orderAt(t.site,t.key);
+    if(!order){
+      order={site:t.site,key:t.key,label:t.key==="repair"?trainParts[t.part]:blueprints.patch.name,
+        total:units(cost),remaining:{wood:cost.wood,scrap:cost.scrap,coins:cost.coins},progress:0,playerApproved:false};
+      this.construction.push(order);
+    }
+    t.clock+=dt;
+    if(t.clock<B.mechanicWorkSec)return;
+    t.clock=0;
+    // A manual payment may have changed the same order during this frame.
+    for(const k of ["wood","scrap"] as const){
+      if(order.remaining[k]<=0||this.stock[k]<=0)continue;
+      this.stock[k]--;order.remaining[k]--;order.progress++;
+      this.fly(k,w.x,w.y-23,p.x+8,p.y-8);
+      break;
+    }
+    if(this.completeOrder(order)){w.trips++;w.mechanicTask=undefined;return;}
+    if(order.remaining.wood+order.remaining.scrap===0){w.trips++;w.mechanicTask=undefined;}
   }
   override tick(dt: number, dx: number, dy: number) {
     if (this.lost || this.done) return;

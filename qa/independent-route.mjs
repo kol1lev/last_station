@@ -24,7 +24,7 @@ function go(id) {
 }
 function act(id, key) {
   go(id);
-  const p=isUpgrade(key)&&m.pads.find(p=>p.key===key);if(p)go(p);
+  const p=isUpgrade(key)&&m.pads.find(p=>p.key===key);if(p){go(p);wait(.95);}
   m.purchase(key);
   for (
     let i = 0;
@@ -80,7 +80,7 @@ until(() => m.coins >= 14);
 act("canteen", "cook");
 go("hall");
 until(() => m.coins >= 18);
-act("workshop", "mechanic");
+
 go("hall");
 until(() => m.served >= 14);
 act("train", "dispatch");
@@ -137,6 +137,7 @@ while (!m.done && !m.lost && m.age < 1500) {
     snap("departure");
     continue;
   }
+  if(!b.monsters.length&&!m.crew.some(w=>w.job==="mechanic")&&m.coins>=18){act("workshop","mechanic");continue;}
   if (b.integrity < 92 && m.canAfford(blueprints.patch)) {
     act("defense", "patch");
     continue;

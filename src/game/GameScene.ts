@@ -186,6 +186,7 @@ export class GameScene extends Phaser.Scene {
     window.addEventListener("blur", () => {
       this.dest = undefined;
       this.input.keyboard?.resetKeys();
+      this.shift.resetUpgradeHold();
       this.stick.reset();
     });
     $("again").onclick = () => {
@@ -215,6 +216,7 @@ export class GameScene extends Phaser.Scene {
     const toggle = () => {
       if (this.shift.done || this.shift.lost) return;
       this.halted = !this.halted;
+      this.shift.resetUpgradeHold();
       this.dest = undefined;
       this.stick.reset();
       this.input.keyboard?.resetKeys();
@@ -271,7 +273,8 @@ export class GameScene extends Phaser.Scene {
     const pad = 6, bw = 102, bh = 42;
     const x = Math.max(pad, Math.min(w - bw - pad, doorX + 22 * z - bw / 2));
     // On a short screen the HUD occupies the top corners, not the centre.
-    const top = x < 89 || x + bw > w - 174 ? 72 : pad;
+    const mission=document.querySelector(".mission")?.getBoundingClientRect(),meters=document.querySelector(".meters")?.getBoundingClientRect();
+    const top=x<(mission?.right??114)+4||x+bw>(meters?.left??w-174)-4?76:pad;
     let y = Math.min(h - bh - 6, doorY - 60 * z - bh / 2);
     if (y < top && doorY < top + bh) { el.hidden = true; return; }
     y = Math.max(top, y);
@@ -411,7 +414,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     $("goal").textContent = m.goal;
-    $("chapter").textContent = "0" + m.phase + "/3";
+    $("chapter").textContent = "Фаза " + m.phase + " · " + (["Спасение","Развитие","Оборона"][m.phase-1]??"");
     $("chapter").title = m.title;
     $("readout").textContent =
       "Тепло " +

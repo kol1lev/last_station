@@ -11,8 +11,8 @@ function fresh(phase=3){let m=new AlphaShift();m.phase=phase;m.fixed=m.fuelled=t
 const tick=(m,sec)=>{for(let i=0;i<sec*20;i++)m.tick(.05,0,0)};
 function goto(m,site){const p=typeof site==='string'?sites.find(s=>s.id===site):site;assert(p);Object.assign(m,{x:p.x,y:p.y});return p;}
 function buy(m,s,key){m.heat=100;goto(m,s);assert(m.actions(s.id??s).some(a=>a.key===key),JSON.stringify({site:s,key,actions:m.actions(s.id??s)}));const p=m.costFor(key);let a=m.bag.wood+m.stock.wood,b=m.bag.scrap+m.stock.scrap,c=m.coins;
- if(isUpgrade(key))goto(m,m.pads.find(p=>p.key===key));
- m.purchase(key);assert(m.orderAt(s.id??s,key)||!p);
+ if(isUpgrade(key)){goto(m,m.pads.find(p=>p.key===key));m.purchase(key);tick(m,.95);}
+ else m.purchase(key);assert(m.orderAt(s.id??s,key)||!p);
  for(let i=0;i<180&&m.orderAt(s.id??s,key);i++)m.tick(.05,0,0);
  assert(!m.orderAt(s.id??s,key),'unfinished '+key);if(p){assert.equal(c-m.coins,p.coins);assert.equal(a-(m.bag.wood+m.stock.wood),p.wood);assert.equal(b-(m.bag.scrap+m.stock.scrap),p.scrap)}return p;}
 function eqsave(m){const n=restore(serialize(m));assert(n);assert.equal(n.bottomless,m.bottomless);assert.equal(n.sword,m.sword);assert.deepEqual(n.bag,m.bag);if(m.battle){assert.deepEqual(n.battle.forts,m.battle.forts);assert.equal(n.battle.walls,m.battle.walls);assert.equal(n.battle.gates,m.battle.gates)}return n;}
@@ -31,7 +31,7 @@ const beforeWall=a.battle.walls;goto(a,p1);a.purchase('wall');tick(a,.4);assert.
 buy(a,p2,'gate');buy(a,p1,'tower');buy(a,p1,'guard');eqsave(a);
 console.log('LOCAL',p1.id,a.battle.forts[p1.id],p2.id,a.battle.forts[p2.id]);
 let partial=fresh();goto(partial,p1);partial.purchase('wall');tick(partial,.21);let order=partial.orderAt(p1.id,'wall');assert(order&&order.progress>0);partial=eqsave(partial);assert.deepEqual(partial.orderAt(p1.id,'wall').remaining,{coins:order.remaining.coins,wood:order.remaining.wood,scrap:order.remaining.scrap});goto(partial,p2);tick(partial,.6);assert.deepEqual(partial.orderAt(p1.id,'wall').remaining,{coins:order.remaining.coins,wood:order.remaining.wood,scrap:order.remaining.scrap});goto(partial,p1);tick(partial,3);assert(partial.battle.walls>=1);
-let g=fresh(2);g.pack=2;goto(g,'workshop');let cost=buy(g,'workshop','sword');assert.equal(g.sword,1);console.log('sword purchase',cost);goto(g,'hall');g.pack=0;buy(g,'hall','pack');buy(g,'hall','pack');let packCost=buy(g,'hall','bottomless');assert(g.bottomless);assert(!g.actions('hall').some(x=>x.key==='bottomless'));console.log('bag price',packCost);
+let g=fresh(2);g.pack=2;goto(g,'workshop');let cost=buy(g,'workshop','sword');assert.equal(g.sword,1);console.log('sword purchase',cost);goto(g,'hall');g.pack=0;buy(g,'store','pack');buy(g,'store','pack');let packCost=buy(g,'store','bottomless');assert(g.bottomless);assert(!g.actions('store').some(x=>x.key==='bottomless'));console.log('bag price',packCost);
 for(const k of ['wood','coal','scrap'])assert(g.capacityFor(k)===Infinity,'finite cap for '+k);
 g.bag={wood:1e6,coal:1e6,scrap:1e6};let n=eqsave(g);assert.deepEqual(n.bag,g.bag);for(const k of ['wood','coal','scrap']){const q=n.bag[k];goto(n,k);tick(n,3);assert(n.bag[k]>q,'collection stopped '+k)}
 function combat(sword,count,dist,hp=30){const m=fresh();m.sword=sword;Object.assign(m,{x:500,y:750});Object.assign(m.battle,{rest:1000,wave:1,monsters:Array.from({length:count},(_,i)=>({id:i+10,x:m.x+Math.cos(i*Math.PI*2/count)*dist,y:m.y+Math.sin(i*Math.PI*2/count)*dist,hp,maxHp:hp,speed:0}))});return m;}

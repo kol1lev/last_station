@@ -46,6 +46,9 @@ const ART = {
   "keeper-north":[52,66,0xe67941], "keeper-east":[52,66,0xe67941],
   "guest-north":[52,66,0xa86b65], "guest-east":[52,66,0xa86b65],
   "helper-north":[52,66,0x6da398], "helper-east":[52,66,0x6da398],
+  mechanic:[52,66,0x81d4da],"mechanic-north":[52,66,0x81d4da],"mechanic-east":[52,66,0x81d4da],
+  wrench:[48,48,0x7e9eaf],
+  "resource-coin":[48,48,0xffd35f],
   guard:[52,66,0x547b84], "guard-north":[52,66,0x547b84], "guard-east":[52,66,0x547b84],
   "beast-north":[72,68,0x8bc9d2], "beast-east":[72,68,0x8bc9d2],
   "tower-local":[84,116,0x547b84],
@@ -142,6 +145,7 @@ export class Diorama {
   private readonly places: SiteView[] = [];
   private readonly guests: Phaser.GameObjects.Image[] = [];
   private readonly helpers: Phaser.GameObjects.Image[] = [];
+  private readonly workerTools:Phaser.GameObjects.Image[]=[];
   private readonly coaches: Phaser.GameObjects.Image[] = [];
   private boardingSince = -1;
   private readonly directionPos=new WeakMap<Phaser.GameObjects.Image,Point>();
@@ -152,6 +156,7 @@ export class Diorama {
   private readonly detail: Phaser.GameObjects.Graphics;
   private readonly weather: Phaser.GameObjects.Graphics;
   private readonly reward: Phaser.GameObjects.Text;
+  private readonly rewardCoin:Phaser.GameObjects.Image;
   private readonly handCargo: Phaser.GameObjects.Graphics;
   private readonly goalTag: Phaser.GameObjects.Text;
   private readonly goalArrow: Phaser.GameObjects.Graphics;
@@ -160,6 +165,7 @@ export class Diorama {
   private readonly piles = new Map<Place, Phaser.GameObjects.Graphics>();
   private readonly padLabels = new Map<string, Phaser.GameObjects.Text>();
   private readonly padIcons=new Map<string,Phaser.GameObjects.Image>();
+  private readonly padCoins=new Map<string,Phaser.GameObjects.Image>();
   private previouslyVisible = new Set<Place>();
   private revealTime = new Map<Place, number>();
   private previousPosition: Point = { x: 0, y: 0 };
@@ -272,6 +278,7 @@ export class Diorama {
     for (let i = 0; i < 4; i++) {
       const helper = this.image("helper", 0, 0, 0.87).setVisible(false);
       this.helpers.push(helper);
+      this.workerTools.push(this.image("wrench",0,0,.44).setOrigin(.5).setDepth(1656).setVisible(false));
     }
 
     this.keeper = this.image("keeper", 0, 0, 0.94);
@@ -281,6 +288,7 @@ export class Diorama {
     this.actor = scene.add
       .container(SPAWN.x, SPAWN.y, [this.keeper, this.handCargo])
       .setDepth(1800);
+    this.rewardCoin=this.image("resource-coin",0,0,.62).setOrigin(.5).setDepth(1791).setVisible(false);
     this.reward = scene.add
       .text(0, 0, "", {
         fontFamily: "system-ui, sans-serif",
@@ -508,7 +516,7 @@ export class Diorama {
         continue;
       }
       this.recipeMarker(m, extract, view);
-      const order = m.construction.find((c) => c.site === site.id);
+      const order = m.construction.find((c) => c.site === site.id && (c.key!=="mechanic"||m.phase>=3));
       const isStove = site.id === "stove" && !m.fixed;
       const isObjective = site.id === objective;
       const selected = site.id === active;
@@ -867,7 +875,7 @@ export class Diorama {
         y - 4.8 * sz,
       );
     } else if (k === "guest" || k === "crew") {
-      g.fillStyle(k === "crew" ? 0xa77941 : 0x547f92).fillRoundedRect(
+      g.fillStyle(k === "crew" ? 0x548a8e : 0x547f92).fillRoundedRect(
         x - 6.3 * sz,
         y - 1 * sz,
         12.6 * sz,
@@ -875,14 +883,12 @@ export class Diorama {
         3 * sz,
       );
       g.fillStyle(0xe1aa73).fillCircle(x, y - 5.0 * sz, 3.8 * sz);
-      if (k === "crew")
-        g.fillStyle(0xffca58).fillRoundedRect(
-          x - 5.0 * sz,
-          y - 8 * sz,
-          10 * sz,
-          2.8 * sz,
-          0.9 * sz,
-        );
+      if(k==="crew"){
+        g.fillStyle(0xffc458).fillEllipse(x,y-8*sz,9.6*sz,6.4*sz);
+        g.fillStyle(0xffda75).fillRoundedRect(x-6*sz,y-7.8*sz,12*sz,2.6*sz,1*sz);
+        g.lineStyle(1.15*sz,0x375967).lineBetween(x-2.3*sz,y+1*sz,x-2.3*sz,y+6*sz)
+          .lineBetween(x+2.3*sz,y+1*sz,x+2.3*sz,y+6*sz);
+      }
     } else if (k === "lock") {
       g.lineStyle(2.1 * sz, 0x446773).strokeRoundedRect(
         x - 3.5 * sz,
@@ -1317,25 +1323,31 @@ export class Diorama {
         m.zoneSelection?.key === p.key && m.zoneSelection?.site === p.site;
       const close = Math.hypot(m.x - x, m.y - y) < 94,
         inside = Math.hypot(m.x - x, m.y - y) <= r + 1;
-      this.pad(
-        x,
-        y,
-        r * 1.3,
-        r * 0.65,
-        inside || selected ? 0xffcf71 : 0x66bc93,
-        inside || selected,
-      );
+      if(isUpgrade(p.key)){
+        // Large ground square under the marker; never lost behind the icon.
+        const pts=[new Phaser.Math.Vector2(x-r*1.28,y),new Phaser.Math.Vector2(x,y-r*.7),
+          new Phaser.Math.Vector2(x+r*1.28,y),new Phaser.Math.Vector2(x,y+r*.7)];
+        const active=inside||selected;
+        this.floor.fillStyle(0x335c62,.25).fillPoints(pts.map(q=>new Phaser.Math.Vector2(q.x,q.y+2)),true);
+        this.floor.fillStyle(active?0xffd78b:0xa0cdb9,active?.85:.65).fillPoints(pts,true)
+          .lineStyle(3,active?0xbb8936:0x347a65).strokePoints(pts,true);
+        const f=inside?m.upgradeHoldProgress:0;
+        if(f>0){
+          this.signs.fillStyle(0x244b51,.85).fillRoundedRect(x-r*.78,y+6,r*1.56,6,3)
+            .fillStyle(0xffd268).fillRoundedRect(x-r*.78+1,y+7,(r*1.56-2)*f,4,2);
+        }
+      }else this.pad(x,y,r*1.3,r*.65,inside||selected?0xffcf71:0x66bc93,inside||selected);
       const g = this.signs;
       if (isUpgrade(p.key)) {
         const asset=UPGRADE_PADS[p.key].icon;
-        this.badge(g,x,y-3,0xe9f6dc,15);
+        this.badge(g,x,y-26,0xe9f6dc,17);
         let im=this.padIcons.get(identity);
         if(!im){im=this.image(asset,x,y,.55).setOrigin(.5).setDepth(1642);this.padIcons.set(identity,im);}
-        im.setVisible(true).setPosition(x-4,y-5).setDisplaySize(23,23);
+        im.setVisible(true).setPosition(x-5,y-28).setDisplaySize(26,26);
         // Two upward chevrons always mean an improvement, not a building or service.
-        g.fillStyle(0x28775a).fillRoundedRect(x+6,y-13,14,18,4);
+        g.fillStyle(0x28775a).fillRoundedRect(x+8,y-37,15,20,4);
         for(let j=0;j<2;j++)g.lineStyle(2,0xf5f6df).beginPath()
-          .moveTo(x+9,y-8+j*6).lineTo(x+13,y-12+j*6).lineTo(x+17,y-8+j*6).strokePath();
+          .moveTo(x+11,y-30+j*7).lineTo(x+15,y-34+j*7).lineTo(x+19,y-30+j*7).strokePath();
       } else
         g.fillStyle(0x1c745d, 0.92)
           .fillCircle(x, y, 8)
@@ -1356,23 +1368,28 @@ export class Diorama {
         tag=this.scene.add.text(0,0,"",{fontFamily:"system-ui,sans-serif",fontSize:"11px",fontStyle:"bold",color:"#fff7d1",backgroundColor:"#285849",padding:{x:4,y:2}}).setOrigin(.5).setDepth(1643).setResolution(2);
         this.padLabels.set(identity,tag);
       }
-      const hasRecipe = (m as Shift & Extract).recipeAt?.(p.site)?.length ?? 0;
-      const isTool = isUpgrade(p.key);
-      tag.setVisible((close || !!order) && (isTool || !hasRecipe));
-      if ((close || order) && (isTool || !hasRecipe)) {
-        const st = sites.find((s) => s.id === p.site)!,
-          dir = p.x < st.x ? -1 : 1;
-        tag.setPosition(x + (isTool?0:dir*11), y + (isTool?19:15));
-        const price = m.costFor(p.key)?.coins || p.label.match(/(\d+)\s*(?:жет\.?|монет|₽)/i)?.[1];
-        const count = order
-          ? order.progress + "/" + order.total
-          : (price ?? "");
-        const msg = String(count);
-        if (tag.text !== msg) tag.setText(msg);
+      const hasRecipe=(m as Shift & Extract).recipeAt?.(p.site)?.length??0;
+      const cost=m.costFor(p.key),coinsOnly=!!(cost?.coins&&!cost.wood&&!cost.scrap);
+      const isTool=isUpgrade(p.key),show=(close||!!order)&&(isTool||coinsOnly||!hasRecipe);
+      tag.setVisible(show);
+      let coin=this.padCoins.get(identity);
+      if(coinsOnly&&!coin){coin=this.image("resource-coin",0,0,.36).setOrigin(.5).setDepth(1644);this.padCoins.set(identity,coin);}
+      coin?.setVisible(show&&coinsOnly);
+      if(show){
+        const st=sites.find(s=>s.id===p.site)!,dir=p.x<st.x?-1:1;
+        tag.setPosition(x+(isTool?0:dir*11),y+(isTool?23:18));
+        // Mixed-material orders already have actual icon/dollar counts at their
+        // building; never collapse them into an ambiguous monetary total.
+        const count=coinsOnly?(order?(cost!.coins-order.remaining.coins)+"/"+cost!.coins:String(cost!.coins)):"";
+        if(!count){tag.setVisible(false);continue;}
+        tag.setPadding(16,2,5,2);
+        if(tag.text!==count)tag.setText(count);
+        coin?.setPosition(tag.x-tag.width/2+9,tag.y).setDisplaySize(16,16);
       }
     }
     for (const [k, v] of this.padLabels) if (!seen.has(k)) v.setVisible(false);
     for(const [k,v] of this.padIcons)if(!seen.has(k))v.setVisible(false);
+    for(const [k,v] of this.padCoins)if(!seen.has(k))v.setVisible(false);
   }
   private wayfinder(m: Shift, id: Place) {
     if (m.lost || m.done || (m.battle && m.battle.departure >= 0)) return;
@@ -1417,7 +1434,7 @@ export class Diorama {
       }
     }
   }
-  private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"guard"|"beast",x:number,y:number){
+  private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"mechanic"|"guard"|"beast",x:number,y:number){
     const old=this.directionPos.get(im);this.directionPos.set(im,{x,y});
     if(!old)return 0;
     const dx=x-old.x,dy=y-old.y,d=Math.hypot(dx,dy);
@@ -1516,9 +1533,14 @@ export class Diorama {
     for (let i = 0; i < this.helpers.length; i++) {
       const worker = m.crew[i],
         image = this.helpers[i];
+      const tool=this.workerTools[i];tool.setVisible(false);
       image.setVisible(!!worker);
       if (!worker) continue;
-      const moved = this.direct(image,"helper",worker.x,worker.y)>.035;
+      const mechanic=worker.job==="mechanic",kind=mechanic?"mechanic":"helper";
+      if(!image.texture.key.startsWith(tex(kind))){
+        const w=image.displayWidth,h=image.displayHeight;image.setTexture(tex(kind)).setDisplaySize(w,h);image.setFlipX(false);
+      }
+      const moved = this.direct(image,kind,worker.x,worker.y)>.035;
       const step = moved ? Math.sin(m.age * 10 + i * 0.9) : 0;
       image
         .setPosition(worker.x, worker.y - Math.abs(step) * 2.2)
@@ -1528,16 +1550,34 @@ export class Diorama {
         .lineStyle(2, jobColor[worker.job], 0.9)
         .strokeEllipse(worker.x, worker.y, 27, 11);
       const color = jobColor[worker.job];
-      this.detail
-        .fillStyle(color, 1)
-        .fillRoundedRect(worker.x - 4, worker.y - 50, 8, 6, 2);
-      if (worker.returning && worker.job !== "cook" && worker.load > 0) {
+      if(mechanic){
+        const task=worker.mechanicTask,work=!!task?.working;
+        if(work){
+          const swing=Math.sin(m.age*12);
+          tool.setVisible(true).setPosition(worker.x+15,worker.y-24+2*swing).setRotation(swing*.65);
+          const progress=m.orderAt(task!.site,task!.key);
+          if(progress){
+            const f=clamp(progress.progress/Math.max(1,progress.total));
+            this.dockMeter(worker.x,worker.y+2,f);
+          }
+          // Small warm sparks from turning the wrench. No decorative floating text.
+          for(let i=0;i<5;i++){
+            const a=i*1.7+m.age*6,r=3+((m.age*24+i*3)%12);
+            this.chips.fillStyle(i%2?0xffd58a:0xe6f0ea,.65).fillCircle(worker.x+16+Math.cos(a)*r,worker.y-26+Math.sin(a)*r,1.5);
+          }
+        }else{
+          this.badge(this.signs,worker.x,worker.y-61,0xeaf3e8,9);
+          tool.setVisible(true).setPosition(worker.x,worker.y-61).setDisplaySize(17,17).setRotation(0);
+        }
+        if(work)tool.setDisplaySize(25,25);
+      }else this.detail.fillStyle(color,1).fillRoundedRect(worker.x-4,worker.y-50,8,6,2);
+      if ((worker.returning||mechanic) && worker.job !== "cook" && worker.load > 0) {
         const k =
           worker.job === "porter"
             ? worker.cargo
             : worker.job === "stoker"
               ? "coal"
-              : "scrap";
+              : worker.cargo;
         for (let j = 0; j < 2; j++)
           this.item(
             this.detail,
@@ -1680,13 +1720,15 @@ export class Diorama {
     }
     const dt = m.age - this.rewardStart;
     this.reward.setVisible(!!this.rewardText && dt >= 0 && dt < 0.95);
+    this.rewardCoin.setVisible(this.reward.visible);
     if (dt >= 0 && dt < 0.95) {
       this.reward
         .setPosition(
-          clamp(this.rewardOrigin.x, 80, WORLD.width - 80),
+          clamp(this.rewardOrigin.x, 80, WORLD.width - 80)+10,
           this.rewardOrigin.y - 69 - 23 * dt,
         )
         .setAlpha(clamp((0.95 - dt) * 4));
+      this.rewardCoin.setPosition(this.reward.x-this.reward.width*.5-10,this.reward.y).setDisplaySize(23,23).setAlpha(this.reward.alpha);
       // A short burst, limited to eight small particles per feedback.
       for (let i = 0; i < 8; i++) {
         const angle = (i * Math.PI) / 4;

@@ -7,6 +7,13 @@ export const roles: Record<Job, { name: string; home: Place; cost: number }> = {
   cook: { name: "Повар", home: "canteen", cost: 14 },
   mechanic: { name: "Механик", home: "workshop", cost: 18 },
 };
+export type MechanicTask = {
+  site: Place;
+  key: "patch" | "repair";
+  part: number;
+  clock: number;
+  working: boolean;
+};
 export type Worker = {
   job: Job;
   x: number;
@@ -16,6 +23,7 @@ export type Worker = {
   wait: number;
   cargo: Source;
   load: number;
+  mechanicTask?: MechanicTask;
 };
 export const at = (id: Place): Site => sites.find((p) => p.id === id)!;
 export function hire(job: Job): Worker {
@@ -37,6 +45,8 @@ export function stepWorker(
   deliver: (w: Worker) => void,
   collect?: (w: Worker) => number,
 ) {
+  // Mechanics no longer collect raw resources. AlphaShift assigns real repair work.
+  if(w.job==="mechanic")return;
   if (w.wait > 0) {
     w.wait -= dt;
     return;
@@ -49,7 +59,7 @@ export function stepWorker(
         ? "coal"
         : w.job === "cook"
           ? "hall"
-          : "scrap";
+          : "hall";
   const target = at(w.returning ? home : away);
   let tx = target.x + 10,
     ty = target.y + 10,
@@ -79,4 +89,10 @@ export function stepWorker(
     w.trips++;
   }
   w.returning = !w.returning;
+}
+
+export function walkWorker(w:Worker,x:number,y:number,dt:number,speed:number=B.crewSpeed){
+  const dx=x-w.x,dy=y-w.y,d=Math.hypot(dx,dy),step=speed*dt;
+  if(d<=step){w.x=x;w.y=y;return true;}
+  w.x+=dx/d*step;w.y+=dy/d*step;return false;
 }

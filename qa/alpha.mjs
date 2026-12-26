@@ -19,7 +19,7 @@ function wait(n) {
   for (let f = 0; f < n * 20; f++) tick(0.05, 0, 0);
 }
 function purchase(key) {
-  if(isUpgrade(key)){const p=m.pads.find(p=>p.key===key); if(p)visit(p);}
+  if(isUpgrade(key)){const p=m.pads.find(p=>p.key===key); if(p){visit(p);wait(.95);}}
   m.purchase(key);
   let used = 0;
   while (
@@ -64,9 +64,7 @@ visit("hall", 31);
 visit("canteen");
 purchase("cook");
 visit("hall", 70);
-visit("workshop");
-purchase("mechanic");
-assert.equal(m.crew.length, 4);
+assert.equal(m.crew.length,3);
 visit("train");
 purchase("dispatch");
 assert.equal(m.phase, 3);
@@ -95,6 +93,7 @@ for (let j = 0; j < 2200 && !m.done && !m.lost; j++) {
     wait(1);
     continue;
   }
+  if(!b.monsters.length&&!m.crew.some(w=>w.job==="mechanic")&&m.coins>=18){visit("workshop");purchase("mechanic");}
   if (b.integrity < 90 && m.stock.wood >= 2) {
     visit("defense");
     purchase("patch");
