@@ -56,8 +56,9 @@ export class GameScene extends Phaser.Scene {
     const m=this.shift,cam=this.cameras.main;
     if(!m.battle||m.phase!==3||m.done||m.lost||this.siegeTour.active)return;
     const pad=m.pads.find(p=>p.site==="workshop"&&p.key==="sword")??{x:POINTS.workshop.x+UPGRADE_PADS.sword.dx,y:POINTS.workshop.y+UPGRADE_PADS.sword.dy};
+    const mechanicPad=m.pads.find(p=>p.site==="workshop"&&(p.key==="mechanic"||p.key==="mechanic2"))??{x:POINTS.workshop.x+30,y:POINTS.workshop.y+18};
     const origin={x:cam.worldView.centerX||m.x,y:cam.worldView.centerY||m.y-28};
-    this.siegeTour.start(origin,{x:m.x,y:m.y-28},{x:POINTS.train.x,y:POINTS.train.y-53},{x:pad.x,y:pad.y-22},{x:ARCHER_TOWER.x,y:ARCHER_TOWER.y-48},matchMedia("(prefers-reduced-motion: reduce)").matches);
+    this.siegeTour.start(origin,{x:m.x,y:m.y-28},{x:POINTS.train.x,y:POINTS.train.y-53},{x:pad.x,y:pad.y-22},{x:ARCHER_TOWER.x,y:ARCHER_TOWER.y-48},{x:mechanicPad.x,y:mechanicPad.y},matchMedia("(prefers-reduced-motion: reduce)").matches);
     cam.stopFollow();this.dest=undefined;this.stick.reset();this.input.keyboard?.resetKeys();m.resetUpgradeHold();
     this.focusInfo=undefined;this.feedbackUntil=0;$( "feedback").hidden=true;
     ($("plan") as HTMLDetailsElement).open=false;

@@ -99,9 +99,9 @@ with sync_playwright() as p:
     next_admission(23,130,40)
     pg.wait_for_function("()=>__stationGame.scene.getScene('GameScene').shift.served>=24")
     assert pg.evaluate("()=>__stationGame.scene.getScene('GameScene').shift.phase===2&&!__stationGame.scene.getScene('GameScene').shift.battle")
-    # Actual purchase holds for both staff. Position changes arrange the QA
+    # Actual purchase holds for all three mandatory staff. Position changes arrange the QA
     # fixture only; the production payment and completion path does the work.
-    for job in ['cook','stoker']:
+    for job in ['cook','stoker','porter']:
         pg.evaluate("""job=>{const m=__stationGame.scene.getScene('GameScene').shift,p=m.pads.find(p=>p.key===job);m.x=p.x;m.y=p.y;m.resetUpgradeHold();m.queue=0;m.passengers=[];m.clock=0;}""",job)
         pg.wait_for_function("job=>__stationGame.scene.getScene('GameScene').shift.crew.some(w=>w.job===job)",arg=job,timeout=60000)
     assert pg.evaluate("()=>{const m=__stationGame.scene.getScene('GameScene').shift;return m.phase===2&&m.trainUnlocked&&!m.battle}")

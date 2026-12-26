@@ -81,7 +81,7 @@ assert.equal(rows.filter(e=>e.event==="first_guest"&&e.run_id!==oldId).length,0)
 
 // The transition inside a real simulation tick does not consume even a
 // fraction of the opening alarm before the phase-III camera tour.
-const boundary=Object.assign(new AlphaShift(),{phase:2,fixed:true,fuelled:true,heat:100,served:B.unlockTrainGuests,queue:0,passengers:[],crew:[hire("cook"),hire("stoker")],stock:{wood:24,scrap:21,coal:30}});
+const boundary=Object.assign(new AlphaShift(),{phase:2,fixed:true,fuelled:true,heat:100,served:B.unlockTrainGuests,queue:0,passengers:[],crew:[hire("cook"),hire("stoker"),hire("porter")],stock:{wood:24,scrap:21,coal:30}});
 boundary.crew.forEach(w=>w.wait=100);tick(boundary,.05);assert(boundary.trainUnlocked&&boundary.phase===2&&!boundary.battle);
 const boundaryPad=boundary.pads.find(p=>p.key==="repair");Object.assign(boundary,{x:boundaryPad.x,y:boundaryPad.y});for(let i=0;i<400&&!boundary.battle;i++)tick(boundary,.05);assert.equal(boundary.phase,3);assert.equal(boundary.battle.repair,1);assert.equal(boundary.battle.rest,B.openingAlarmSec);assert.equal(boundary.battle.aliveTime,0);
 const boundaryCheckpoint=capturePhaseCheckpoint(boundary);

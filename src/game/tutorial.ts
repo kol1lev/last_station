@@ -4,7 +4,7 @@ import { POINTS } from "./layout.ts";
 import { harvestRadius, type HarvestResource } from "./harvest.ts";
 import type { Place } from "./core.ts";
 import { roles } from "./crew.ts";
-export type TutorialStage="wood"|"metal"|"repair"|"coal"|"fuel"|"hall"|"upgrade"|"cook"|"stoker"|"earn-cook"|"earn-stoker"|"sword"|"earn-sword"|"train"|"objective";
+export type TutorialStage="wood"|"metal"|"repair"|"coal"|"fuel"|"hall"|"upgrade"|"cook"|"stoker"|"porter"|"earn-cook"|"earn-stoker"|"earn-porter"|"sword"|"earn-sword"|"train"|"objective";
 export type TutorialPoint={x:number;y:number};
 export type TutorialGoal={stage:TutorialStage;site:Place;point:TutorialPoint;destination:TutorialPoint;nodeId?:number;dropId?:number;action?:string;title:string;rows:{icon:string;current:number;needed:number}[];hint:string;reach:number;strength:number};
 const UPGRADE_SECONDS=60;
@@ -93,14 +93,14 @@ export function advanceTutorial(m:AlphaShift){
     if(upgradeCount(m)>m.tutorialUpgradeBaseline||m.age-m.tutorialUpgradeAt>=UPGRADE_SECONDS||!availableUpgrade(m))m.tutorialDone=true;
   }
 }
-function hireGoal(m:AlphaShift,job:"cook"|"stoker"):TutorialGoal|undefined{
+function hireGoal(m:AlphaShift,job:"cook"|"stoker"|"porter"):TutorialGoal|undefined{
   const role=roles[job],pad=m.pads.find(p=>p.site===role.home&&p.key===job);
   if(!pad)return;
   const paid=role.cost-(m.orderAt(role.home,job)?.remaining.coins??role.cost);
-  const progress=row("coin",m.coins+paid,role.cost),title=job==="cook"?"Повар":"Кочегар";
-  if(m.coins+paid<role.cost)return hallGoal(m,job==="cook"?"earn-cook":"earn-stoker",title,[progress],"Монеты");
+  const progress=row("coin",m.coins+paid,role.cost),title=role.name;
+  if(m.coins+paid<role.cost)return hallGoal(m,job==="cook"?"earn-cook":job==="stoker"?"earn-stoker":"earn-porter",title,[progress],"Монеты");
   const point={x:pad.x,y:pad.y};
-  return{stage:job,site:role.home,point,destination:point,action:job,title,rows:[progress],hint:job==="cook"?"К столовой":"К печи",reach:pad.radius,strength:1};
+  return{stage:job,site:role.home,point,destination:point,action:job,title,rows:[progress],hint:job==="cook"?"К столовой":job==="stoker"?"К печи":"К складу",reach:pad.radius,strength:1};
 }
 export function tutorialGoal(m:AlphaShift):TutorialGoal|undefined{
   if(m.done||m.lost)return;
@@ -114,7 +114,7 @@ export function tutorialGoal(m:AlphaShift):TutorialGoal|undefined{
     const point={x:pad.x,y:pad.y};return{stage:"sword",site:"workshop",point,destination:point,action:"sword",title:"Меч",rows:[progress],hint:"К мастерской",reach:pad.radius,strength:1};
   }
   if(m.phase===2){
-    const job=!m.trainPrerequisites.cook?"cook":!m.trainPrerequisites.stoker?"stoker":undefined;
+    const job=!m.trainPrerequisites.cook?"cook":!m.trainPrerequisites.stoker?"stoker":!m.trainPrerequisites.porter?"porter":undefined;
     // Keep the rescue and earning route viable; if the stove is almost cold,
     // first show the real coal/fuel objective, then resume the missing hire or build.
     if(!m.fuelled||m.heat<18)return fuelGoal(m);

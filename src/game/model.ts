@@ -23,8 +23,8 @@ export class Shift extends CoreShift {
   private unloadBatch?:Record<Source,number>;
   /** A ready crew and 24 rescued residents unlock the depot, not the siege. */
   get trainPrerequisites(){
-    const guests=Math.min(B.unlockTrainGuests,this.served),cook=this.crew.some(w=>w.job==="cook"),stoker=this.crew.some(w=>w.job==="stoker");
-    return {guests,cook,stoker,ready:guests>=B.unlockTrainGuests&&cook&&stoker};
+    const guests=Math.min(B.unlockTrainGuests,this.served),cook=this.crew.some(w=>w.job==="cook"),stoker=this.crew.some(w=>w.job==="stoker"),porter=this.crew.some(w=>w.job==="porter");
+    return {guests,cook,stoker,porter,ready:guests>=B.unlockTrainGuests&&cook&&stoker&&porter};
   }
   get trainUnlocked(){return this.phase===2&&this.trainPrerequisites.ready;}
   readonly padStateVersion=2;
@@ -101,7 +101,7 @@ export class Shift extends CoreShift {
       if (id === "train") {
         const req=this.trainPrerequisites;
         return [{icon:"guest",current:req.guests,needed:B.unlockTrainGuests},
-          ...(this.phase===2?[{icon:"meal",current:Number(req.cook),needed:1},{icon:"fire",current:Number(req.stoker),needed:1}]:[])];
+          ...(this.phase===2?[{icon:"meal",current:Number(req.cook),needed:1},{icon:"fire",current:Number(req.stoker),needed:1},{icon:"crew",current:Number(req.porter),needed:1}]:[])];
       }
       return [];
     }
@@ -122,10 +122,11 @@ export class Shift extends CoreShift {
     return out;
   }
   private holdSeconds(p:{site:Place;key:string}){
-    const due=this.orderAt(p.site,p.key)?.remaining??this.price(p.key);
-    // Resource transfer has its normal per-unit cadence, but no extra
-    // purchase countdown. A mixed order still waits while coins remain.
-    if(due&&costAmount(due,"coins")===0)return 0;
+    const recipe=this.price(p.key);
+    // Only a genuinely material-only recipe skips the purchase countdown.
+    // A valid already-paid legacy coin upgrade still needs deliberate fresh
+    // activation on its own tile; the saved payment is not charged again.
+    if(recipe&&costAmount(recipe,"coins")===0)return 0;
     return needsLongHold(p.key)?B.upgradeHoldSec:.48;
   }
   get purchaseHoldProgress() {
@@ -275,7 +276,8 @@ export class Shift extends CoreShift {
     const pad=this.purchasePadAt(),upgrade=pad&&isUpgrade(pad.key)?pad:undefined,site=this.purchaseSite();
     // Unfinished upgrades never draw a single coin outside their own pad.
     const eligible=(v:Construction)=>{
-      if(v.playerApproved===false||((v.key==="mechanic"||v.key==="mechanic2")&&this.phase<3))return false;
+      if(v.playerApproved===false||((v.key==="mechanic"||v.key==="mechanic2")&&this.phase<3)||
+        (v.site==="train"&&v.key==="repair"&&this.phase<3&&!this.trainUnlocked))return false;
       const exact=!!pad&&pad.site===v.site&&pad.key===v.key&&this.upgradeReady(v.site,v.key);
       // Material-only work starts on its exact rendered square. A click near
       // a building can select the order but cannot drain supplies off-tile.
@@ -307,7 +309,7 @@ export class Shift extends CoreShift {
     }
   }
   protected completeOrder(c:Construction) {
-    if(units(c.remaining)!==0 || !this.construction.includes(c))return false;
+    if(units(c.remaining)!==0 || !this.construction.includes(c) || (c.site==="train"&&c.key==="repair"&&this.phase<3&&!this.trainUnlocked))return false;
     this.construction=this.construction.filter(v=>v!==c);
     if(this.heldPad===c.site+":"+c.key&&this.padLatched)this.padCompleted=true;
     this.buildClock=0;
@@ -336,6 +338,7 @@ export class Shift extends CoreShift {
     const req=this.trainPrerequisites;
     if(!req.cook)return "Для открытия депо найми повара в столовой.";
     if(!req.stoker)return "Для открытия депо найми кочегара у печи.";
+    if(!req.porter)return "Для открытия депо найми носильщика на складе.";
     if(!req.ready)return "До открытия депо: согрей "+req.guests+" / "+B.unlockTrainGuests+" работяг.";
     return "Депо открыто! Собери первую часть поезда, чтобы начать оборону.";
   }

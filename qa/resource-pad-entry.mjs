@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {AlphaShift} from '../src/game/alpha.ts';import {Battle} from '../src/game/battle.ts';import {POINTS} from '../src/game/layout.ts';import {hire} from '../src/game/crew.ts';import {restore,serialize} from '../src/game/save.ts';import {B} from '../src/game/balance.ts';
-const fresh=phase=>{const m=Object.assign(new AlphaShift(),{phase,fixed:true,fuelled:true,heat:100,served:24,coins:100,queue:0,passengers:[],stoveBuild:{wood:2,scrap:1},stock:{wood:300,scrap:300,coal:300},crew:[hire('cook'),hire('stoker')]});m.crew.forEach(w=>w.wait=300);if(phase===3){m.battle=new Battle();m.battle.rest=1000;}return m;};
+const fresh=phase=>{const m=Object.assign(new AlphaShift(),{phase,fixed:true,fuelled:true,heat:100,served:24,coins:100,queue:0,passengers:[],stoveBuild:{wood:2,scrap:1},stock:{wood:300,scrap:300,coal:300},crew:[hire('cook'),hire('stoker'),...(phase===2?[hire('porter')]:[])]});m.crew.forEach(w=>w.wait=300);if(phase===3){m.battle=new Battle();m.battle.rest=1000;}return m;};
 const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y}),tick=(m,t)=>{for(let i=0;i<Math.round(t/.05);i++)m.tick(.05,0,0)};
 for(const [key,phase] of [['pack',1],['axe',2],['pick',2],['repair',2],['repair',3],['patch',3],['rebuild',3]]){
  let m=fresh(phase);if(key==='patch'){m.battle.build('wall','fort-4');m.battle.getFort('fort-4').hp-=40;}if(key==='rebuild')m.battle.structures.store=0;
@@ -30,3 +30,8 @@ for(const [site,key] of [["store","porter"],["workshop","mechanic"]]){
 }
 let fort=fresh(3);fort.battle.build("wall","fort-4");fort.battle.getFort("fort-4").hp=0;const wall=fort.pads.find(p=>p.site==="fort-4"&&p.key==="patch"),max=fort.battle.getFort("fort-4").maxHp,initialWood=fort.stock.wood;at(fort,wall);for(let i=0;i<150&&fort.battle.localRepairable("fort-4");i++)tick(fort,.05);assert.equal(fort.battle.getFort("fort-4").hp,max);const spent=initialWood-fort.stock.wood;tick(fort,3);assert.equal(fort.stock.wood,initialWood-spent);assert(!fort.orderAt("fort-4","patch"));
 console.log("PASS repeated same-square kits until genuinely restored, newly revealed paid hire without stepping off, fresh coin dwell after save and no extra kit at full HP");
+
+// A historically fully paid coin upgrade is not a material-only recipe.
+let prepaid=fresh(2);prepaid.pack=2;const save=JSON.parse(serialize(prepaid));save.state.construction=[{site:"hall",key:"bottomless",label:"Рюкзак",total:150,progress:150,remaining:{wood:0,scrap:0,coins:0},playerApproved:true}];
+prepaid=restore(JSON.stringify(save));assert(!prepaid.bottomless&&prepaid.coins===200);const oldOrder=prepaid.orderAt("hall","bottomless");assert.equal(oldOrder.total,50);assert.equal(oldOrder.progress,50);const oldPad=prepaid.pads.find(p=>p.key==="bottomless");at(prepaid,oldPad);tick(prepaid,.6);assert(!prepaid.bottomless&&prepaid.coins===200);prepaid=restore(serialize(prepaid));tick(prepaid,.6);assert(!prepaid.bottomless);tick(prepaid,.5);assert(prepaid.bottomless&&prepaid.coins===200);
+console.log("PASS fully prepaid legacy coin pad still requires fresh dwell with exact one-time refund and no second charge");

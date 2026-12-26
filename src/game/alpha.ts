@@ -66,7 +66,7 @@ export class AlphaShift extends Shift {
     if (!b) return super.goal;
     if (b.departure >= 0) return "Посадка окончена. Поезд отправляется!";
     if (b.canBoard)
-      return "Поезд собран. Начни посадку в депо.";
+      return "Поезд собран. Посадка начинается автоматически.";
     if (b.embarkable)
       return "Посадка окончена. Отправь поезд из депо!";
     if (b.boarding)
@@ -181,8 +181,6 @@ export class AlphaShift extends Shift {
           label: "Собрать: " + p.name + " · " + abbreviated(p),
         });
       }
-      if (b.canBoard)
-        a.push({ key: "board", label: "Начать посадку" });
       if (b.embarkable) a.push({ key: "depart", label: "Дать отправление!" });
     }
     if (id === "yardCart" && !b.cart) {
@@ -205,21 +203,11 @@ export class AlphaShift extends Shift {
     }
     if (key === "repair") {
       if(b.repair>=trainParts.length)return;
-      const p = partCost(b.repair);
-      {
-        b.repair++;
-        this.say(
-          "Поезд · собрано " + b.repair + " / " + trainParts.length,
-        );
-      }
+      b.repair++;
+      if(!this.beginBoardingIfReady())this.say("Поезд · собрано " + b.repair + " / " + trainParts.length);
       return;
     }
-    if (key === "board") {
-      if (b.beginBoarding()) {
-        this.say("Люди идут к вагонам. Через 8 секунд можно отправить поезд.");
-      }
-      return;
-    }
+    if(key==="board")return; // retired manual boarding action
     if (key === "depart") {
       if (b.embarkable) {
         b.departure = 0;
@@ -437,6 +425,11 @@ export class AlphaShift extends Shift {
     }
     b.cartPhase=(w.wood+w.scrap)/8;
   }
+  private beginBoardingIfReady(){
+    if(!this.battle?.beginBoarding())return false;
+    this.say("Поезд готов! Люди идут к вагонам. Через 8 секунд можно отправить поезд.");
+    return true;
+  }
   override tick(dt: number, dx: number, dy: number) {
     if (this.lost || this.done) return;
     dt = Math.min(0.08, dt);
@@ -458,6 +451,9 @@ export class AlphaShift extends Shift {
     // Capture the stable phase entry with the entire opening alarm intact,
     // before the separate camera tour starts.
     if(!previousBattle)return;
+    // Older fully built saves can resume with no boarding flag. Begin once
+    // on the first real simulation tick, without altering active waves.
+    this.beginBoardingIfReady();
     this.stepFreight(dt);
     b.melee(dt,this.x,this.y,this.sword);
     b.tick(

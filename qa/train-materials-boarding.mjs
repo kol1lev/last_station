@@ -5,7 +5,8 @@ import {B} from "../src/game/balance.ts";
 import {serialize,restore} from "../src/game/save.ts";
 import {actionDisplay} from "../src/game/hud.ts";
 import {units} from "../src/game/physical.ts";
-import {POINTS} from "../src/game/layout.ts";
+import {POINTS,SPAWN} from "../src/game/layout.ts";
+import {hire} from "../src/game/crew.ts";
 const fresh=()=>{const m=Object.assign(new AlphaShift(),{phase:3,fixed:true,fuelled:true,heat:100,coins:111,served:14,queue:0,passengers:[],stock:{wood:300,scrap:300,coal:195+B.trainCoalReserve},stoveBuild:{wood:2,scrap:1}});m.battle=new Battle();m.battle.rest=1000;return m;};
 const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y});
 const tick=(m,t)=>{for(let i=0;i<Math.round(t/.05);i++)m.tick(.05,0,0)};
@@ -15,7 +16,7 @@ let m=fresh(),p=m.pads.find(p=>p.key==="repair");at(m,p);
 assert.deepEqual(m.recipeAt("train").map(r=>r.icon),["wood","scrap","coal"]);
 assert.match(actionDisplay(m,"repair","",""),/icon coal/);assert.doesNotMatch(actionDisplay(m,"repair","",""),/icon coin/);
 for(let i=0;i<1900&&m.battle.repair<5;i++)tick(m,.05);assert.equal(m.battle.repair,5);assert(!m.lost);assert.equal(m.coins,111);assert.deepEqual(m.stock,{wood:120,scrap:120,coal:B.trainCoalReserve});
-tick(m,.2);assert(!m.battle.boarding);m.purchase("board");assert(m.battle.boarding);assert.equal(m.battle.wave,0);assert(m.battle.rest>900);assert(!m.battle.embarkable);
+assert(m.battle.boarding);assert(!m.actions("train").some(a=>a.key==="board"));const boardingAt=m.battle.boardingAt;tick(m,.2);assert.equal(m.battle.boardingAt,boardingAt);assert.equal(m.battle.wave,0);assert(m.battle.rest>900);assert(!m.battle.embarkable);
 m.purchase("depart");assert.equal(m.battle.departure,-1);m=restore(serialize(m));assert(m.battle.boarding);assert(m.battle.boardingAt>=0);tick(m,7.5);assert(!m.battle.embarkable);tick(m,.6);assert(m.battle.embarkable);assert.equal(m.battle.departure,-1);m.purchase("depart");assert.equal(m.battle.departure,0);
 let bag=fresh();bag.stock.coal=B.trainCoalReserve;bag.bag.coal=partCost(0).coal;at(bag,bag.pads.find(p=>p.key==="repair"));
 for(let i=0;i<500&&bag.battle.repair===0;i++)tick(bag,.05);
@@ -45,7 +46,7 @@ for(let i=0;i<5;i++){
 let early=fresh();early.battle.repair=5;Object.assign(early.battle,{wave:3,engaged:true,pending:4,spawnDelay:1.2,rest:51});
 early.battle.monsters=[{id:8,x:1240,y:620,hp:18,maxHp:28,speed:0,fort:"fort-0",passed:true}];
 at(early,POINTS.train);const prior=JSON.parse(JSON.stringify(early.battle.monsters));
-early.purchase("board");assert(early.battle.boarding&&early.battle.wave===3&&!early.battle.between);assert.equal(early.battle.pending,4);assert.equal(early.battle.spawnDelay,1.2);assert.equal(early.battle.rest,51);assert.deepEqual(early.battle.monsters,prior);
+const resumed=restore(serialize(early));assert(!resumed.battle.boarding);early=resumed;tick(early,.05);assert(early.battle.boarding&&early.battle.wave===3&&!early.battle.between);assert.equal(early.battle.pending,4);assert(early.battle.spawnDelay<1.2&&early.battle.spawnDelay>1.1);assert.equal(early.battle.rest,51);assert.deepEqual(early.battle.monsters.map(e=>e.id),prior.map(e=>e.id));
 early.purchase("depart");assert.equal(early.battle.departure,-1);
 let b=early.battle;
 tick(early,7.5);assert(!b.embarkable);assert.equal(b.departure,-1);
@@ -55,8 +56,13 @@ early.purchase("depart");assert.equal(b.departure,0);tick(early,1);
 assert.equal(b.nextId,count);assert.equal(b.pending,pending);assert.equal(b.integrity,integrity);assert(b.departure>0);
 // The exact same departure is allowed after any later wave or between waves.
 let late=fresh();late.battle.repair=5;late.battle.wave=10;late.battle.rest=15;
-at(late,POINTS.train);late.purchase("board");const previous=late.battle.rest;
+at(late,POINTS.train);tick(late,.05);assert(late.battle.boarding);const previous=late.battle.rest;
 tick(late,8.1);assert(late.battle.embarkable);assert(late.battle.between);assert(late.battle.rest<previous&&late.battle.rest>0);
 late.purchase("depart");assert.equal(late.battle.departure,0);
 let later=new Battle();later.repair=5;Object.assign(later,{wave:6,engaged:true,pending:0,monsters:[]});later.beginBoarding();later.tick(.05,()=>{},()=>{});assert.equal(later.rest,B.waveRestSec);later.rest=0;later.tick(.05,()=>{},()=>{});assert.equal(later.wave,7);assert.equal(later.pending+1,waveEnemyCount(7));
 console.log("PASS exact 180 wood/180 metal/195 coal no coins, reserve and bag, every legacy partial/refund, immediate boarding, eight seconds to manual departure even mid-wave, endless cadence untouched");
+
+// A real mechanic-led final stage also starts boarding, away from the pad.
+let auto=fresh();auto.battle.repair=4;const last=partCost(4);auto.stock={wood:last.wood,scrap:last.scrap,coal:last.coal+B.trainCoalReserve};auto.crew=[hire("mechanic"),hire("mechanic")];at(auto,SPAWN);
+for(let i=0;i<2000&&!auto.battle.boarding&&!auto.lost;i++)tick(auto,.05);assert(!auto.lost);assert.equal(auto.battle.repair,5);assert(auto.battle.boarding&&!auto.battle.embarkable);assert.equal(auto.battle.departure,-1);assert.deepEqual(auto.stock,{wood:0,scrap:0,coal:B.trainCoalReserve});const start=auto.battle.boardingAt;auto=restore(serialize(auto));tick(auto,8.1);assert(auto.battle.embarkable);assert.equal(auto.battle.boardingAt,start);assert.equal(auto.battle.departure,-1);
+console.log("PASS physical mechanic final assembly automatically starts one boarding clock, reload preserves it, departure stays manual");

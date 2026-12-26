@@ -15,7 +15,7 @@ import { AlphaShift } from "./alpha.ts";
 import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_GROUPS, FORT_REVISION, WALL_HP, GATE_HP, mergedFortId, previousFortById, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
 import { migrateFreight,freightWalkable,freightSegmentClear,hireFreight,type FreightWorker } from "./freight.ts";
 import { units,costAmount,PAYMENT_KEYS } from "./physical.ts";
-import { Battle, ARCHER_CAP,legacyPartCost,previousPartCost,trainParts } from "./battle.ts";
+import { Battle, ARCHER_CAP,legacyPartCost,previousPartCost,trainParts,partCost } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
@@ -499,21 +499,25 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
             }
           }
         }
+        // Older phase-II saves could pay the first frame before hiring a
+        // porter. Conserve the exact paid ledger while the depot is locked;
+        // the model will not spend or complete it until all three hires.
+        const dormantFrame=obj(c)&&m.phase===2&&!m.trainUnlocked&&c.site==="train"&&c.key==="repair";
         if (
           !obj(c) ||
           typeof c.key !== "string" ||
           typeof c.label !== "string" ||
           c.label.length > 100 ||
-          !(m.visible().some((s) => s.id === c.site)||(c.site==="hall"&&(c.key==="pack"||c.key==="bottomless"))||(m.phase===3&&c.site==="defense"&&c.key==="patch")) ||
+          !(dormantFrame||m.visible().some((s) => s.id === c.site)||(c.site==="hall"&&(c.key==="pack"||c.key==="bottomless"))||(m.phase===3&&c.site==="defense"&&c.key==="patch")) ||
           !obj(c.remaining) ||
           !finite(c.progress, 0, 1000) ||
           !finite(c.total, 1, 1000)
         )
           continue;
         const site = sites.find((s) => s.id === c.site)!;
-        const cost = m.costFor(c.key);
+        const cost = dormantFrame?partCost(0):m.costFor(c.key);
         const valid =
-          m.actions(site.id).some((a) => a.key === c.key) ||
+          dormantFrame||m.actions(site.id).some((a) => a.key === c.key) ||
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
           (c.key==="rebuild"&&m.phase===3&&structureId(site.id)) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));

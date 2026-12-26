@@ -16,7 +16,7 @@ f=cue.update(m.phase,24.5);assert.equal(f.kind,"development");assert(f.strength>
 f=cue.update(m.phase,20+CUE_DEVELOPMENT_SEC+.1);assert.equal(f.kind,undefined);assert.equal(serialize(m),state);
 // A genuine 24th admission plus staff unlocks the first physical part; only
 // the completed ledger creates the second presentation cue.
-m.crew=[hire("cook"),hire("stoker")];m.crew.forEach(w=>w.wait=100);m.served=23;m.queue=1;m.passengers=[{id:2,x:1292,y:719,state:"wait"}];assert(m.serve());assert.equal(m.phase,2);m.stock={wood:24,scrap:21,coal:30};const pad=m.pads.find(p=>p.key==="repair");Object.assign(m,{x:pad.x,y:pad.y});for(let i=0;i<400&&!m.battle;i++)m.tick(.05,0,0);assert.equal(m.phase,3);assert.equal(m.battle.repair,1);
+m.crew=[hire("cook"),hire("stoker"),hire("porter")];m.crew.forEach(w=>w.wait=100);m.served=23;m.queue=1;m.passengers=[{id:2,x:1292,y:719,state:"wait"}];assert(m.serve());assert.equal(m.phase,2);m.stock={wood:24,scrap:21,coal:30};const pad=m.pads.find(p=>p.key==="repair");Object.assign(m,{x:pad.x,y:pad.y});for(let i=0;i<400&&!m.battle;i++)m.tick(.05,0,0);assert.equal(m.phase,3);assert.equal(m.battle.repair,1);
 f=cue.update(m.phase,24);assert.equal(f.kind,"siege");assert.equal(f.strength,0);
 f=cue.update(m.phase,24.4);assert.equal(f.strength,1);
 f=cue.update(m.phase,24+CUE_SIEGE_SEC-.3);assert(f.strength>0&&f.strength<1);

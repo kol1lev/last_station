@@ -17,7 +17,7 @@ export function guidanceGoal(m:Shift):TutorialGoal{
   const b=m.battle;
   // Manual boarding and departure remain manual at the single physical tile.
   if(b?.embarkable)return siteGoal("train","Поезд","Отправление","depart");
-  if(b?.canBoard)return siteGoal("train","Поезд","Начни посадку","board");
+  if(b?.canBoard)return siteGoal("train","Поезд","Начинается посадка");
   if(!m.fixed){const wood=m.stoveBuild.wood+m.bag.wood,metal=m.stoveBuild.scrap+m.bag.scrap;
     if(wood<2)return resourceGoal(m,"wood","objective",wood,2);
     if(metal<1)return resourceGoal(m,"scrap","objective",metal,1);

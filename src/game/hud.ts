@@ -13,7 +13,7 @@ const badge = (icon: string, value: string | number, title: string) =>
 const phase2Requirements=(m:AlphaShift)=>{
  const r=m.trainPrerequisites;
  const role=(name:string,icon:string,ready:boolean)=>'<span class="phase-role" data-ready="'+ready+'" title="'+name+(ready?' нанят':' нужен')+'"><i class="icon '+icon+'"></i><span>'+name+'</span><b>'+Number(ready)+'/1</b></span>';
- return badge("guest",r.guests+"/"+B.unlockTrainGuests,"Работяг для открытия депо")+role("Повар","meal",r.cook)+role("Кочегар","fire",r.stoker);
+ return badge("guest",r.guests+"/"+B.unlockTrainGuests,"Работяг для открытия депо")+role("Повар","meal",r.cook)+role("Кочегар","fire",r.stoker)+role("Носильщик","crew",r.porter);
 };
 export function taskDisplay(m: AlphaShift): string {
   const tutorial=tutorialGoal(m);

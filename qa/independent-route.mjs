@@ -165,12 +165,7 @@ while (!m.done && !m.lost && m.age < 2400) {
   if (b.departure >= 0) {wait(1);continue;}
   if(process.env.STATION_COOK_CART==="1"&&m.cookCart&&m.heat<63){refuel(92);continue;}
   if(m.heat<43&&(!b.monsters.length||m.heat<26)){refuel(78);continue;}
-  if (b.canBoard) {
-    act("train", "board");
-    snap("boarding");
-    capture("boarding");
-    continue;
-  }
+  if(b.canBoard){wait(.05);continue;} // legacy ready state begins boarding on real tick
   if (b.embarkable) {
     capture("ready");
     act("train", "depart");

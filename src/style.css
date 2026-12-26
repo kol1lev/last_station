@@ -1709,19 +1709,22 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 .siege-tour-steps{display:flex;gap:5px}
 .siege-tour-steps>span{width:40px;height:40px;display:grid;place-items:center;border-radius:9px;background:#d4e6e3;opacity:.5;border:2px solid transparent}
 .siege-tour-steps svg,.siege-tour-steps .icon{display:block;width:30px;height:30px;max-width:100%;max-height:100%}
-#app[data-siege-tour="train"] [data-tour-stop="train"],#app[data-siege-tour="sword"] [data-tour-stop="sword"],#app[data-siege-tour="archers"] [data-tour-stop="archers"]{opacity:1;background:#fff0b9;border-color:#e9b85e;box-shadow:0 0 9px #ffe4a56e}
+#app[data-siege-tour="train"] [data-tour-stop="train"],#app[data-siege-tour="sword"] [data-tour-stop="sword"],#app[data-siege-tour="archers"] [data-tour-stop="archers"],#app[data-siege-tour="mechanic"] [data-tour-stop="mechanic"]{opacity:1;background:#fff0b9;border-color:#e9b85e;box-shadow:0 0 9px #ffe4a56e}
 #skipSiegeTour{min-height:44px;min-width:96px;padding:7px 10px;border-radius:9px;background:#f9de9a;color:#29424a;font-weight:700;font-size:13px;white-space:nowrap;touch-action:manipulation}
 #skipSiegeTour:focus-visible{outline:3px solid #fff7d7;outline-offset:3px}
 #siegeTourFocus{position:absolute;left:50%;top:50%;width:min(74vw,320px);height:min(37vh,180px);transform:translate(-50%,-50%);opacity:0;transition:opacity .24s ease;pointer-events:none;background:linear-gradient(#ffe6a5,#ffe6a5) left top/22px 3px no-repeat,linear-gradient(#ffe6a5,#ffe6a5) left top/3px 22px no-repeat,linear-gradient(#ffe6a5,#ffe6a5) right top/22px 3px no-repeat,linear-gradient(#ffe6a5,#ffe6a5) right top/3px 22px no-repeat,linear-gradient(#ffe6a5,#ffe6a5) left bottom/22px 3px no-repeat,linear-gradient(#ffe6a5,#ffe6a5) left bottom/3px 22px no-repeat,linear-gradient(#ffe6a5,#ffe6a5) right bottom/22px 3px no-repeat,linear-gradient(#ffe6a5,#ffe6a5) right bottom/3px 22px no-repeat;filter:drop-shadow(0 1px 1px #62472f)}
 #app[data-siege-tour="sword"] #siegeTourFocus{width:130px;height:130px}
 #app[data-siege-tour="archers"] #siegeTourFocus{width:min(58vw,175px);height:min(55vh,220px)}
+#app[data-siege-tour="mechanic"] #siegeTourFocus{width:94px;height:74px}
+.siege-mechanic-caption{display:none;position:absolute;left:50%;bottom:-29px;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:800;padding:4px 7px;border-radius:6px;background:#243f45ee;color:#fff0b9}
+#app[data-siege-tour="mechanic"] .siege-mechanic-caption{display:block}
 #app[data-siege-focus="true"] #siegeTourFocus{opacity:.9}
 #app[data-siege-tour] .mission,#app[data-siege-tour] .meters .meter,#app[data-siege-tour] .inventory,#app[data-siege-tour] #stock,#app[data-siege-tour] #context,#app[data-siege-tour] #plan,#app[data-siege-tour] #siteInfo,#app[data-siege-tour] #feedback,#app[data-siege-tour] #soundToggle,#app[data-siege-tour] #admitBadge,#app[data-siege-tour] #enemyArrows,#app[data-siege-tour] #stick{visibility:hidden;pointer-events:none}
 #app[data-siege-tour] #pause{visibility:visible;pointer-events:auto}
 @media(max-height:490px) and (orientation:landscape){.siege-tour-strip{bottom:max(8px,env(safe-area-inset-bottom));padding:3px 5px}.siege-tour-steps>span{width:34px;height:34px}.siege-tour-steps svg,.siege-tour-steps .icon{width:26px;height:26px}#skipSiegeTour{min-height:38px}}
 @media(prefers-reduced-motion:reduce){#siegeTourFocus{transition:none}}
 
-/* The two mandatory professions are explicit, not a generic crew counter. */
+/* The three mandatory professions are explicit, not a generic crew counter. */
 .phase-role{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;min-width:0;font-size:10px;line-height:1.15;padding:1px 3px;border-radius:4px;background:#fff2dc;color:#844a32}
 .phase-role .icon{width:12px;height:12px;flex:none}
 .phase-role[data-ready="true"]{background:#e6f5da;color:#226849}
