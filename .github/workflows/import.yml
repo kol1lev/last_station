@@ -9,6 +9,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.IMPORT_TOKEN }}
       - name: Verify and import exact original commits
         shell: bash
         run: |
