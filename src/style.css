@@ -1573,7 +1573,7 @@ body:has(#modal:not([hidden])) #plan {
 
 /* Off-screen ice-beast directions are visual only; no extra HUD labels. */
 #enemyArrows {position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none}
-.enemy-arrow {position:absolute;left:0;top:0;width:31px;height:31px;color:#e85e4c;filter:drop-shadow(0 2px 2px #412f32aa);pointer-events:none;will-change:transform}
+.enemy-arrow {position:absolute;left:0;top:0;width:48px;height:48px;color:#e85e4c;filter:drop-shadow(0 3px 3px #412f32b8);pointer-events:none;will-change:transform}
 .enemy-arrow svg {display:block;width:100%;height:100%}
 
 #taskDisplay[data-attacked="true"] .hud-chip:has(.icon.shield){

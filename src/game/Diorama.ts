@@ -10,7 +10,7 @@ import type {Battle} from "./battle.ts";
 import {PLATFORM_ATTACK_POINT,structureId,structurePoint,type StructureId} from "./structures.ts";
 import { RESOURCE_FACES } from "./resource-figures.ts";
 import { orbitTargets } from "./orbit.ts";
-import { isUpgrade, isArchery, UPGRADE_PADS } from "./upgrades.ts";
+import { isUpgrade, isArchery, needsLongHold, UPGRADE_PADS } from "./upgrades.ts";
 import { WORLD, POINTS, SPAWN, EXPANSION, MINE } from "./layout";
 
 const ART = {
@@ -227,7 +227,7 @@ export class Diorama {
       this.ensureTexture(k);
     // These original, depth-sorted props mark activity areas without becoming invisible walls.
     for (const [name, x, y, size] of [
-      ["platform-bench", 804, 438, 0.7],
+      ["platform-bench", 780, 502, 0.7],
       ["platform-bench", 805, 462, 0.68],
       ["baggage", 1053, 475, 0.74],
       ["baggage", 1325, 320, 0.7],
@@ -577,7 +577,8 @@ export class Diorama {
         !!order ||
         isStove ||
         (!source(site.id) && m.phase > 1 && site.id !== "hall"&&site.id!=="archerTower");
-      if (workPad || selected || isObjective) {
+      const singlePurchaseTile=site.id==="train"||site.id==="archerTower";
+      if (!singlePurchaseTile&&(workPad || selected || isObjective)) {
         this.pad(
           x,
           y + 1,
@@ -593,7 +594,7 @@ export class Diorama {
           selected || isObjective || !!order,
         );
       }
-      if (order || isStove) {
+      if (!singlePurchaseTile&&(order || isStove)) {
         const total = order?.total ?? 3,
           n = order?.progress ?? m.stoveBuild.wood + m.stoveBuild.scrap,
           k = clamp(n / Math.max(1, total));
@@ -1388,12 +1389,17 @@ export class Diorama {
         this.floor.fillStyle(0x335c62,.25).fillPoints(pts.map(q=>new Phaser.Math.Vector2(q.x,q.y+2)),true);
         this.floor.fillStyle(active?0xffd78b:0xa0cdb9,active?.85:.65).fillPoints(pts,true)
           .lineStyle(3,active?0xbb8936:0x347a65).strokePoints(pts,true);
-        const f=inside?m.upgradeHoldProgress:0;
+        const f=inside&&!m.orderAt(p.site,p.key)?m.purchaseHoldProgress:0;
         if(f>0){
           this.signs.fillStyle(0x244b51,.85).fillRoundedRect(x-r*.78,y+6,r*1.56,6,3)
             .fillStyle(0xffd268).fillRoundedRect(x-r*.78+1,y+7,(r*1.56-2)*f,4,2);
         }
-      }else this.pad(x,y,r*1.3,r*.65,inside||selected?0xffcf71:0x66bc93,inside||selected);
+      }else {
+        this.pad(x,y,r*1.3,r*.65,inside||selected?0xffcf71:0x66bc93,inside||selected);
+        const f=inside&&needsLongHold(p.key)&&!m.orderAt(p.site,p.key)?m.purchaseHoldProgress:0;
+        if(f>0)this.signs.fillStyle(0x244b51,.95).fillRoundedRect(x-r*.82,y+9,r*1.64,7,3)
+          .fillStyle(0xffd268).fillRoundedRect(x-r*.82+1,y+10,(r*1.64-2)*f,5,2);
+      }
       const g = this.signs;
       if (isUpgrade(p.key)) {
         const asset=UPGRADE_PADS[p.key].icon;

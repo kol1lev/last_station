@@ -1,4 +1,4 @@
-import { isUpgrade, isArchery, UPGRADE_PADS } from "./upgrades.ts";
+import { isUpgrade, isArchery, repeatPadAction,needsLongHold,manualPadAction,UPGRADE_PADS } from "./upgrades.ts";
 import { fortById } from "./perimeter.ts";
 import { POINTS } from "./layout.ts";
 import { toolPrice, type ToolGroup } from "./harvest.ts";
@@ -21,6 +21,7 @@ export class Shift extends CoreShift {
   zoneSelection?: { site: Place; key: string };
   private buildClock = 0;
   private unloadBatch?:Record<Source,number>;
+  readonly padStateVersion=2;
   private heldPad?: string;
   private padClock = 0;
   private padLatched = false;
@@ -116,11 +117,13 @@ export class Shift extends CoreShift {
     }
     return out;
   }
-  get upgradeHoldProgress() {
-    const p=this.upgradePadAt();
-    if(!p||this.heldPad!==p.site+":"+p.key)return 0;
-    return this.padLatched?1:Math.min(1,this.padClock/B.upgradeHoldSec);
+  private holdSeconds(key:string){return needsLongHold(key)?B.upgradeHoldSec:.48;}
+  get purchaseHoldProgress() {
+    const p=this.purchasePadAt();
+    if(!p||manualPadAction(p.key)||this.heldPad!==p.site+":"+p.key||this.padCompleted)return 0;
+    return this.padLatched?1:Math.min(1,this.padClock/this.holdSeconds(p.key));
   }
+  get upgradeHoldProgress(){return this.purchaseHoldProgress;}
   private upgradeReady(site:Place,key:string) {
     return this.padLatched&&this.heldPad===site+":"+key;
   }
@@ -129,11 +132,22 @@ export class Shift extends CoreShift {
     const key=this.heldPad.slice(this.heldPad.indexOf(":")+1);
     return this.padContains({x:this.heldPadX,y:this.heldPadY,radius:this.heldPadRadius,key});
   }
+  private sameHeldTile(p:{site:Place;x:number;y:number;radius:number}){
+    return this.heldPad?.startsWith(p.site+":")&&this.heldPadX===p.x&&this.heldPadY===p.y&&this.heldPadRadius===p.radius;
+  }
+  private rearmPad(p:{site:Place;key:string;x:number;y:number;radius:number}){
+    this.heldPad=p.site+":"+p.key;this.heldPadX=p.x;this.heldPadY=p.y;this.heldPadRadius=p.radius;
+    this.padClock=0;this.padLatched=false;this.padCompleted=false;this.buildClock=0;
+  }
+  protected actionPreviouslyCompleted(key:string){
+    return key==="pack"?this.pack>0:key==="axe"?this.toolLevels.wood>0:
+      key==="pick"?this.toolLevels.coal>0:key==="sword"?this.sword>0:false;
+  }
   resetUpgradeHold(){
-    const p=this.purchasePadAt();
-    // A completed purchase must not silently repeat after pause on the same tile.
-    if(this.completedAtHeldTile()||p&&this.heldPad===p.site+":"+p.key&&this.padLatched&&this.padCompleted)return;
-    this.padClock=0;this.padLatched=false;this.padCompleted=false;
+    // Pausing never converts one selected action into a different purchase.
+    // A repeat will get its own fresh dwell only after simulation resumes.
+    if(this.completedAtHeldTile())return;
+    this.padClock=0;this.padLatched=false;this.padCompleted=false;this.buildClock=0;
   }
   private visitPad(dt:number,moving=false) {
     const p=this.purchasePadAt();
@@ -141,41 +155,49 @@ export class Shift extends CoreShift {
       if(this.completedAtHeldTile())return;
       this.heldPad=undefined;this.heldPadX=this.heldPadY=this.heldPadRadius=undefined;this.padClock=0;this.padLatched=false;this.padCompleted=false;return;
     }
-    const identity=p.site+":"+p.key,upgrade=isUpgrade(p.key);
+    const identity=p.site+":"+p.key;
     if(this.heldPad!==identity){
-      // After completion, a different price/key may appear on the very same
-      // normal plot (wall→tower→guard). That does not constitute a new visit.
-      const samePhysical=this.padCompleted&&this.heldPad?.startsWith(p.site+":")&&
-        this.heldPadX===p.x&&this.heldPadY===p.y&&this.heldPadRadius===p.radius;
-      this.heldPad=identity;this.heldPadX=p.x;this.heldPadY=p.y;this.heldPadRadius=p.radius;
-      if(samePhysical)return;
-      this.padClock=0;this.padLatched=false;this.padCompleted=false;
+      const samePhysical=this.padCompleted&&this.sameHeldTile(p);
+      const firstTrainRepair=samePhysical&&this.heldPad==="train:dispatch"&&identity==="train:repair";
+      // Keep the actual previous completed identity, not the newly appeared
+      // unrelated key. Otherwise the next tick would consider it a repeat!
+      if(samePhysical&&!firstTrainRepair)return;
+      this.rearmPad(p);
     }
-    if(upgrade&&moving){this.resetUpgradeHold();return;}
-    if(this.padCompleted)return;
+    if(manualPadAction(p.key))return;
+    if(needsLongHold(p.key)&&moving){this.resetUpgradeHold();return;}
+    if(this.padCompleted){
+      if(!repeatPadAction(p.key)||!this.price(p.key)||!this.actionPreviouslyCompleted(p.key))return;
+      this.rearmPad(p);
+    }
     if(this.padLatched&&this.orderAt(p.site,p.key))return;
-    this.padClock=Math.min(upgrade?B.upgradeHoldSec:.48,this.padClock+dt);
-    if(this.padClock<(upgrade?B.upgradeHoldSec:.48))return;
-    // The tile selected here is the same tile used by action display and
-    // material/coin transfer. Never latch a request that did not start.
+    const hold=this.holdSeconds(p.key);
+    this.padClock=Math.min(hold,this.padClock+dt);
+    if(this.padClock+1e-9<hold)return;
+    // Exactly one fully timed order starts, then payment continues while
+    // standing on that tile. Missing funds can arrive without a second visit.
     const priced=!!this.price(p.key);
+    const before=this.heldPad;
     this.padLatched=this.beginPurchase(p.key,p.site);
-    if(this.padLatched&&!priced)this.padCompleted=true;
+    if(this.padLatched&&!priced&&before===identity)this.padCompleted=true;
   }
-  restoreUpgradeLatch(held:unknown,latched:unknown,completed?:unknown){
+  restoreUpgradeLatch(held:unknown,latched:unknown,completed?:unknown,version?:unknown,x?:unknown,y?:unknown,radius?:unknown){
     const p=this.purchasePadAt();
-    // Retain a completed visit across reload (legacy files had only latch).
-    // Pending upgrades still require a fresh intentional hold.
-    const legacyCompleted=completed===undefined&&p&&(
-      p.key==="pack"?this.pack>0:p.key==="axe"?this.toolLevels.wood>0:
-      p.key==="pick"?this.toolLevels.coal>0:p.key==="sword"?this.sword>0:false);
-    const sameLegacyNormal=p&&completed===true&&typeof held==="string"&&held.startsWith(p.site+":")&&
-      ((!isUpgrade(p.key)&&!isUpgrade(held.slice(held.indexOf(":")+1)))||
-      (isArchery(p.key)&&isArchery(held.slice(held.indexOf(":")+1))));
-    if(p&&(held===p.site+":"+p.key||sameLegacyNormal)&&latched===true&&(completed===true||legacyCompleted)&&!this.orderAt(p.site,p.key)){
-      this.heldPad=p.site+":"+p.key;this.heldPadX=p.x;this.heldPadY=p.y;this.heldPadRadius=p.radius;
-      this.padLatched=true;this.padCompleted=true;this.padClock=0;
-    }
+    if(!p||typeof held!=="string"||latched!==true||this.orderAt(p.site,p.key))return;
+    const prior=held.slice(held.indexOf(":")+1),identity=p.site+":"+p.key;
+    const sameSite=held.startsWith(p.site+":");
+    const sameStoredTile=x===p.x&&y===p.y&&radius===p.radius;
+    const compatibleOldTile=sameSite&&((!isUpgrade(p.key)&&!isUpgrade(prior))||(isArchery(p.key)&&isArchery(prior)));
+    const legacyCompleted=completed===undefined&&isUpgrade(p.key)&&this.actionPreviouslyCompleted(p.key);
+    if(!(completed===true||legacyCompleted)||!(held===identity||sameStoredTile&&sameSite||compatibleOldTile))return;
+    let real=held;
+    // Old revisions overwrote the completed identity with the next action
+    // even if it had never been acquired. Do not auto-hire the first archer
+    // merely because a pre-81 save was paused after building its tower.
+    if(version!==2&&held===identity&&p.key==="archer"&&!this.actionPreviouslyCompleted("archer"))real="archerTower:archerTower";
+    if(version!==2&&held===identity&&p.key==="repair"&&!this.actionPreviouslyCompleted("repair"))real="train:dispatch";
+    this.heldPad=real;this.heldPadX=p.x;this.heldPadY=p.y;this.heldPadRadius=p.radius;
+    this.padLatched=true;this.padCompleted=true;this.padClock=0;
   }
   costFor(key: string) {
     return this.price(key);
@@ -233,7 +255,7 @@ export class Shift extends CoreShift {
     // Unfinished upgrades never draw a single coin outside their own pad.
     const eligible=(v:Construction)=>v.playerApproved!==false && (v.key!=="mechanic"||this.phase>=3) && (isUpgrade(v.key)
       ? !!upgrade && v.site===upgrade.site && v.key===upgrade.key && this.upgradeReady(v.site,v.key)
-      : !upgrade && v.site===site?.id);
+      : !upgrade && v.site===site?.id && (!v.padOnly||pad?.site===v.site&&pad.key===v.key&&this.upgradeReady(v.site,v.key)));
     let c=this.construction.find(v=>eligible(v)&&v.key===this.zoneSelection?.key)??this.construction.find(eligible);
     if (!c) {
       this.buildClock = 0;
@@ -262,6 +284,7 @@ export class Shift extends CoreShift {
     if(units(c.remaining)!==0 || !this.construction.includes(c))return false;
     this.construction=this.construction.filter(v=>v!==c);
     if(this.heldPad===c.site+":"+c.key&&this.padLatched)this.padCompleted=true;
+    this.buildClock=0;
     if(this.zoneSelection?.site===c.site&&this.zoneSelection.key===c.key)this.zoneSelection=undefined;
     this.performPurchase(c.key,c.site);
     return true;
@@ -355,14 +378,12 @@ export class Shift extends CoreShift {
   }
   override purchase(key:string){
     if(this.done||this.lost)return;
-    if(isUpgrade(key)){
-      const p=this.upgradePadAt();
-      if(!p||p.key!==key)return;
-      // An early click cannot bypass the hold. A deliberate click after
-      // completion can start a new hold for the next level.
-      if(this.upgradeReady(p.site,key)&&!this.orderAt(p.site,key)){
-        this.padLatched=false;this.padCompleted=false;this.padClock=0;
-      }
+    const pad=this.purchasePadAt();
+    if(isUpgrade(key)||((key==="repair"||key==="dispatch")&&pad?.key===key)){
+      if(!pad||pad.key!==key)return;
+      // Explicit selection can choose the new unrelated action after a
+      // completed build, but it still needs a fresh 0.9s on its own tile.
+      if(this.padCompleted&&this.sameHeldTile(pad))this.rearmPad(pad);
       return;
     }
     this.beginPurchase(key);
@@ -374,6 +395,7 @@ export class Shift extends CoreShift {
     const pending = this.orderAt(site.id, key);
     if (pending) {
       pending.playerApproved=true;
+      if(key==="repair"&&explicitSite!==undefined)pending.padOnly=true;
       this.zoneSelection = { site: site.id, key };
       return true;
     }
@@ -387,6 +409,7 @@ export class Shift extends CoreShift {
         total: units(cost),
         remaining: { ...cost },
         playerApproved:true,
+        ...(key==="repair"&&explicitSite!==undefined?{padOnly:true}:{}),
       };
       this.construction.push(c);
       this.zoneSelection = { site: site.id, key };

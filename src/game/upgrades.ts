@@ -14,3 +14,8 @@ export type Upgrade=keyof typeof UPGRADE_PADS;
 export const isUpgrade=(key:string):key is Upgrade=>Object.hasOwn(UPGRADE_PADS,key);
 
 export const isArchery=(key:string)=>key==="archerTower"||key==="archer";
+
+/** Only these already-chosen actions can renew on the same occupied tile. */
+export const repeatPadAction=(key:string)=>["axe","pick","sword","pack","archer","repair"].includes(key);
+export const needsLongHold=(key:string)=>isUpgrade(key)||key==="repair"||key==="dispatch";
+export const manualPadAction=(key:string)=>key==="board"||key==="depart";

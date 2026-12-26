@@ -51,7 +51,7 @@ for(const phase of [1,2,3])for(const pack of [0,1])for(let paid=0;paid<8;paid++)
  tick(q,.5);assert.equal(q.pack,pack);q=restore(serialize(q));assert.equal(q.coins,money);
  const p=q.pads.find(x=>x.key==="pack");Object.assign(q,{x:p.x,y:p.y});
  tick(q,.5);assert.equal(q.pack,pack);assert.equal(q.coins,money);
- tick(q,1.6);assert.equal(q.pack,pack+1);assert.equal(q.coins,money-Math.max(0,4-paid));
+ for(let i=0;i<60&&q.pack===pack;i++)tick(q,.05);assert.equal(q.pack,pack+1);assert.equal(q.coins,money-Math.max(0,4-paid));
 }
 console.log("PASS independent building damage, actual platform-only global HP, local mechanic ledger/save, all 48 cheaper legacy ordinary pack orders");
 

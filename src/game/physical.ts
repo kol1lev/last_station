@@ -21,6 +21,8 @@ export type Construction = {
   remaining: MoneyCost;
   /** Mechanic-created orders need explicit player approval before personal payment. */
   playerApproved?: boolean;
+  /** Auto-approved train repairs continue only on their exact occupied pad. */
+  padOnly?:boolean;
 };
 export type Passenger = {
   id: number;

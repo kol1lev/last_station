@@ -28,7 +28,7 @@ for(const key of ["axe","pick","sword","pack","bottomless"]){
  assert.equal(m.orderAt(p.site,key).progress,already);
  const saved=restore(serialize(m));assert(saved);
  tick(saved,2);assert.equal(saved.orderAt(p.site,key).progress,already);
- at(saved,p);const before=saved.coins;tick(saved,.5);assert.equal(saved.coins,before);tick(saved,10);
+ at(saved,p);const before=saved.coins;tick(saved,.5);assert.equal(saved.coins,before);for(let i=0;i<200&&saved.orderAt(p.site,key);i++)tick(saved,.05);
  assert(!saved.orderAt(p.site,key));assert.equal(before-saved.coins,cost-already);
 }
 for(const quantity of [3,1000000001]){

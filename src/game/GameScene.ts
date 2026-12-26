@@ -302,22 +302,23 @@ export class GameScene extends Phaser.Scene {
     // The full top strip (meters, mission and route) and bottom controls
     // remain uncluttered at both mobile rotations and at desktop sizes.
     const mission=document.querySelector(".mission")?.getBoundingClientRect(),meters=document.querySelector(".meters")?.getBoundingClientRect();
-    const top=Math.min(h*.43,Math.max(mission?.bottom??74,meters?.bottom??74)+26);
+    const half=36,left=half,right=w-half;
+    const top=Math.min(h*.44,Math.max(mission?.bottom??74,meters?.bottom??74)+half+3);
     const context=$("context")?.getBoundingClientRect();
-    const bottom=Math.max(h*.57,Math.min(h-64,(context?.height??0)>5?(context?.top??h)-26:h-64));
-    const arrows=threatIndicators(b.monsters,cam.worldView,cam.zoom,w,h,{left:24,right:w-24,top,bottom});
+    const bottom=Math.max(h*.56,Math.min(h-82,(context?.height??0)>5?(context?.top??h)-half-3:h-82));
+    const arrows=threatIndicators(b.monsters,cam.worldView,cam.zoom,w,h,{left,right,top,bottom});
     const active=new Set(arrows.map(a=>a.sector));
     for(let i=0;i<elements.length;i++)if(!active.has(i))elements[i].hidden=true;
     const badge=$("admitBadge"),blocked=badge.hidden?undefined:badge.getBoundingClientRect();
     const occupied:{x:number;y:number}[]=[];
-    const ok=(x:number,y:number)=>x>=24&&x<=w-24&&y>=top&&y<=bottom
-      && (!blocked||x+23<blocked.left||x-23>blocked.right||y+23<blocked.top||y-23>blocked.bottom)
-      && !occupied.some(p=>Math.hypot(x-p.x,y-p.y)<42);
+    const ok=(x:number,y:number)=>x>=left&&x<=right&&y>=top&&y<=bottom
+      && (!blocked||x+half<blocked.left||x-half>blocked.right||y+half<blocked.top||y-half>blocked.bottom)
+      && !occupied.some(p=>Math.hypot(x-p.x,y-p.y)<62);
     for(const a of arrows){
       let x=a.x,y=a.y;
       if(!ok(x,y)){
         const alternatives:{x:number;y:number}[]=[];
-        for(let d=38;d<=190;d+=19)for(const sign of [-1,1]){
+        for(let d=44;d<=220;d+=22)for(const sign of [-1,1]){
           alternatives.push({x:a.x+sign*d,y:a.y},{x:a.x,y:a.y+sign*d});
         }
         const found=alternatives.find(p=>ok(p.x,p.y));
@@ -327,7 +328,7 @@ export class GameScene extends Phaser.Scene {
       occupied.push({x,y});
       const el=elements[a.sector];el.hidden=false;
       el.dataset.targetId=String(a.id);el.dataset.count=String(a.count);el.dataset.distance=String(Math.round(a.distance));
-      el.style.color=a.distance<245?"#e85e4c":"#edab56";
+      el.style.color=a.distance<245?"#e85e4c":"#f08c50";
       el.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%) rotate(${a.angle}rad)`;
     }
   }

@@ -97,6 +97,11 @@ export class AlphaShift extends Shift {
       this.coins >= p.coins
     );
   }
+  protected override actionPreviouslyCompleted(key:string){
+    if(key==="archer")return (this.battle?.archers.length??0)>0;
+    if(key==="repair")return (this.battle?.repair??0)>0;
+    return super.actionPreviouslyCompleted(key);
+  }
   protected override price(key: string): MoneyCost | undefined {
     const b = this.battle;
     if (!b) return super.price(key);

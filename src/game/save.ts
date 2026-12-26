@@ -514,13 +514,14 @@ export function restore(text: string): AlphaShift | undefined {
           total,
           remaining,
           ...(site.id==="defense"&&c.key==="patch"?{playerApproved:false}:typeof c.playerApproved==="boolean"?{playerApproved:c.playerApproved}:{}),
+          ...(site.id==="train"&&c.key==="repair"&&c.padOnly===true?{padOnly:true}:{}),
         });
       }
     }
     const migratedPad=oldForts?m.purchasePadAt():undefined;
     if(migratedPad&&(fortById(migratedPad.site)||migratedPad.site==="archerTower")&&!m.orderAt(migratedPad.site,migratedPad.key))
       m.restoreUpgradeLatch(migratedPad.site+":"+migratedPad.key,true,true);
-    else m.restoreUpgradeLatch(v.heldPad,v.padLatched,v.padCompleted);
+    else m.restoreUpgradeLatch(v.heldPad,v.padLatched,v.padCompleted,v.padStateVersion,v.heldPadX,v.heldPadY,v.heldPadRadius);
     if (typeof v.runId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(v.runId))
       m.runId = v.runId;
     m.say(
