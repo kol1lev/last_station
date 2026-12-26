@@ -1,3 +1,4 @@
+import { WORLD } from "./layout.ts";
 import { taskDisplay, actionDisplay } from "./hud.ts";
 import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
@@ -130,11 +131,11 @@ export class GameScene extends Phaser.Scene {
   private resize() {
     const { width: w, height: h } = this.scale;
     // Match the avatar to the viewport; camera fills the entire screen and follows continuously.
-    const z = Math.max(w / (w < h ? 425 : 665), h / (w < h ? 500 : 445));
+    const z = Math.max(w / (w < h ? 385 : 700), h / (w < h ? 450 : 460));
     this.cameras.main
-      .setBounds(-18, -20, 996, 585)
+      .setBounds(0, 0, WORLD.width, WORLD.height)
       .setZoom(Math.max(0.65, z))
-      .startFollow(this.diorama.actor, true, 0.1, 0.1);
+      .startFollow(this.diorama.actor, true, 0.1, 0.1, 0, 28);
   }
   private renderUI() {
     let m = this.shift;
@@ -179,13 +180,18 @@ export class GameScene extends Phaser.Scene {
     $("pickLevel").textContent = "+" + m.toolLevels.coal;
     const admission = m.admission;
     $("admitBadge").dataset.ready = String(admission.ready);
-    $("admitBadge").textContent = admission.ready
-      ? "Приём " + admission.slots
-      : admission.reason === "cold"
-        ? "Холодно"
-        : admission.reason === "empty"
-          ? "Ожидание"
-          : "Ремонт";
+    $("admitBadge").dataset.reason = admission.reason;
+    $("admitBadge").innerHTML =
+      '<i class="icon ' +
+      (admission.ready
+        ? "check"
+        : admission.reason === "cold"
+          ? "cold"
+          : admission.reason === "empty"
+            ? "clock"
+            : "repair") +
+      '"></i>' +
+      (admission.ready ? "<b>" + admission.slots + "</b>" : "");
     $("admitBadge").title = admission.ready
       ? "Есть тепло и пассажиры в очереди"
       : admission.reason === "cold"
@@ -210,6 +216,7 @@ export class GameScene extends Phaser.Scene {
       m.age > 5 || m.bag.wood + m.bag.coal + m.bag.scrap > 0 || m.served > 0,
     ).toString();
     $("admitBadge").hidden = !m.fixed && site?.id !== "hall";
+    $("admitBadge").setAttribute("aria-label", $("admitBadge").title);
     $("warmth").parentElement!.dataset.ignited = String(m.fixed && m.fuelled);
     $("warmth").parentElement!.title =
       m.fixed && m.fuelled

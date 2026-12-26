@@ -160,54 +160,85 @@ def terrain():
    v=y-(j*8+4)*s;top=y-h*s
    poly([(x,top),(x+w*s,v-1*s),(x+1*s,v+3*s),(x-w*s,v)],'#57887f');poly([(x,top),(x+1*s,v+3*s),(x+w*s,v-1*s)],'#427373')
    poly([(x,top-1*s),(x+w*.67*s,v-5*s),(x+3*s,v-5*s),(x+1*s,v-3*s),(x-4*s,v-4*s),(x-w*.62*s,v-3*s)],'#e8f7f5')
- a.append('<defs><linearGradient id="snow" x2=".8" y2="1"><stop stop-color="#c3dfec"/><stop offset="1" stop-color="#d7eee8"/></linearGradient><pattern id="walk" width="39" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><rect width="39" height="24" fill="#c6d2c7"/><path d="M0 0H40M0 12H40M6 0v12m20 0v12" fill="none" stroke="#b9c7bd" stroke-width="1"/></pattern></defs>')
- a.append('<rect width="960" height="540" fill="url(#snow)"/>')
- # Glacial escarpments at outer edges
- for q in [[(-25,108),(20,118),(58,178),(63,236),(27,297),(0,314),(-25,306)],[(700,540),(771,510),(822,501),(866,503),(898,492),(970,484),(975,551)],[(0,420),(81,448),(137,498),(222,540),(0,543)]]:
-  poly(q,'#9cc5d1');poly([(x,y-7) for x,y in q],'#b6dce2');poly([(x,y-13) for x,y in q],'#e0f0ec')
- # gentle caps and powder fields
- for j in range(115):
-  x=rng.randrange(960);y=rng.randrange(540);s=rng.randrange(5,24);line(f'M{x} {y}q{s*.45} {-s*.15} {s} {-s*.07}','#ebf6f0',rng.choice([1,1.4]),'opacity=".66"')
- # tracks run behind raised station platform, with sleepers and steel highlighted bevel
- for yy in [27,59]:
-  d=f'M-64 {yy}L1010 {yy+44}';line(d,'#94b0b5',22);line(d,'#78959c',17);line(d,'#91a9ab',13)
-  for i in range(-2,86):
-   x=i*12;y=yy+(x+64)*.041;poly([(x-3,y-9),(x+1,y-9),(x+6,y+9),(x+2,y+9)],'#627f88')
-  for v in [-5.7,5.7]:
-   line(f'M-64 {yy+v}l1074 44','#4e707c',3.4);line(f'M-64 {yy+v-1}l1074 44','#cde3e2',1.3)
- # Raised transfer deck with visible front retaining wall, planks, edge hazard stripes, steps.
- poly([(314,80),(771,98),(887,136),(429,119)],'#dca875')
- poly([(429,119),(887,136),(887,147),(429,130)],'#9c7358');poly([(314,80),(429,119),(429,130),(314,91)],'#a17a61')
- for i in range(37):
-  x=320+i*12.2;y=80+(x-314)*.041;line(f'M{x} {y}l100 34','#b9936e',1.5)
- line('M426 119l457 18','#ffda98',3)
- for i in range(6):
-  x=511+i*59;line(f'M{x} {124+(x-429)*.04}l19 .8','#875941',2.4)
- for x in [484,606,764]:
-  for j in range(3):poly([(x-21-j*1.2,129+j*2.6),(x+19+j*2.0,131+j*2.6),(x+24+j*2,133+j*2.6),(x-18-j*1.5,132+j*2.6)],'#bd9975')
- # Paths physically connect buildings, incl hand-set basalt pavers as worn routes
- paths=['M-20 357 Q76 317 178 345 Q250 369 316 361 Q364 356 422 288 Q475 241 581 208 Q679 181 802 139','M76 140 Q116 171 177 207 Q258 227 337 245 Q390 260 435 281 Q523 300 593 356 Q650 388 750 398 Q812 403 904 459','M352 464 Q341 414 332 378 Q325 334 371 305 Q410 282 433 282','M593 452 Q602 393 589 348 Q578 311 616 289 Q670 256 778 245','M183 204 Q139 275 177 344','M592 207 Q658 214 719 235 Q760 255 791 286','M317 128 Q326 163 345 185']
- for d in paths:
-  line(d,'#b4cfcf',30);line(d,'#e0eeee',27);line(d,'url(#walk)',18);line(d,'#d0dcd1',9,'opacity=".55"')
- # Utility grounds are raised snow-edged trapezoidal platforms, not labels/flat icons.
- grounds=[(184,180,69,26),(354,435,75,29),(755,373,69,27),(433,265,61,24),(589,190,96,37),(181,339,74,29),(584,447,69,26),(776,227,65,24),(874,445,55,21)]
+ # Wide, original winter basin with a small crossroads around the keeper.
+ W,H=1440,900
+ a.append('<defs><linearGradient id="snow" x2=".8" y2="1"><stop stop-color="#b8dbea"/><stop offset=".70" stop-color="#daecdf"/><stop offset="1" stop-color="#c5e2de"/></linearGradient><pattern id="walk" width="42" height="25" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><rect width="42" height="25" fill="#c0cec2"/><path d="M0 0H42M0 12H42M6 0v12m22 0v12" fill="none" stroke="#9fb6ae" stroke-width="1.1"/></pattern></defs>')
+ a.append(f'<rect width="{W}" height="{H}" fill="url(#snow)"/>')
+ # Stepped snow banks mark the walkable plateau, with gentle irregular contours.
+ for q in [[(-20,90),(57,123),(105,187),(116,247),(79,296),(37,304),(-10,357)],[(0,670),(70,675),(144,757),(214,765),(287,829),(336,900),(0,900)],[(1220,900),(1355,793),(1440,779),(1460,925)],[(1424,199),(1407,258),(1371,310),(1377,371),(1420,416),(1470,423),(1470,190)],[(1360,557),(1428,538),(1460,552),(1460,712),(1394,706),(1361,635)]]:
+  poly(q,'#91b8cc');poly([(x,y-11) for x,y in q],'#abd1d6');poly([(x,y-22) for x,y in q],'#e0f2eb')
+ # Snow scuffs and isolated crystalline caps.
+ for j in range(330):
+  x=rng.randrange(W);y=rng.randrange(H);s=rng.randrange(6,22);line(f'M{x} {y}q{s*.45} {-s*.15} {s} {-s*.07}','#edf7ef',rng.choice([1,1.4,1.8]),'opacity=".68"')
+ for yy in [50,91]:
+  d=f'M-60 {yy}L1500 {yy+1560*.041:.1f}';line(d,'#95b2b7',30);line(d,'#819ca1',24);line(d,'#90aaae',18)
+  for i in range(-2,126):
+   x=i*12;y=yy+(x+60)*.041;poly([(x-4,y-12),(x+1,y-12),(x+6,y+12),(x+1,y+12)],'#607e88')
+  for v in [-7.8,7.8]:
+   line(f'M-60 {yy+v}l1560 {1560*.041:.2f}','#42616f',4.5);line(f'M-60 {yy+v-1}l1560 {1560*.041:.2f}','#e5eeeb',1.5)
+ # Raised rail platform aligned to the restored train and its two coaches.
+ A=[(431,112),(1147,142),(1249,182),(533,152)]
+ poly(A,'#dba573');poly([A[3],A[2],(1249,195),(533,165)],'#99674e');poly([A[0],A[3],(533,165),(431,125)],'#af8362')
+ for i in range(48):
+  x=433+i*14.8;y=112+(x-431)*.041;line(f'M{x} {y}l99 39','#bd9067',1.7)
+ line('M533 152l716 30','#fce0a4',4)
+ for x in [580,714,915,1064,1192]:
+  y=152+(x-533)*.041
+  for j in range(4):poly([(x-24-j*1.2,y+10+j*3.6),(x+24+j*2,y+12+j*3.6),(x+27+j*2,y+15+j*3.6),(x-22-j*1.5,y+14+j*3.6)],'#bd9975')
+ # A visible central cross gives the opening intuitive geography. Outer roads
+ # branch naturally and remain distinct from the four task districts.
+ paths=[
+ 'M707 770 Q701 669 717 614 L720 452 Q726 380 720 322 Q711 250 715 181',
+ 'M475 445 Q518 421 704 450 Q826 480 965 445',
+ 'M475 445 Q400 420 350 328 Q286 255 210 220',
+ 'M430 180 Q476 244 534 269 Q622 313 720 322',
+ 'M720 322 Q839 281 970 245 Q1020 213 1040 160',
+ 'M475 445 Q443 540 465 665 Q504 731 635 757 Q719 784 790 772 Q925 756 970 660',
+ 'M965 445 Q1022 490 1150 560 Q1090 607 970 660',
+ 'M965 445 Q1008 362 970 245',
+ 'M735 451 Q915 475 1002 554 Q1055 590 970 660'
+ ]
+ for i,d in enumerate(paths):
+  w=38 if i<2 else 28
+  line(d,'#9fb8b9',w+8);line(d,'#e0f1e7',w+3);line(d,'url(#walk)',w-3);line(d,'#d5ded1',w*.44,'opacity=".48"')
+ # Worn, rounded paving around the central heater and hall.
+ ell(720,450,73,31,'#a2bbb8',.8);ell(720,447,68,28,'#edeee0');ell(720,447,61,23,'#becbc0')
+ for i in range(10):
+  q=(i+.4)*pi/5;line(f'M{720+cos(q)*28:.1f} {447+sin(q)*11:.1f}L{720+cos(q)*61:.1f} {447+sin(q)*23:.1f}','#a7bcb0',1.0)
+ # Resource coves. Their irregular shapes and interior tufts are all baked;
+ # collectible trees/rocks are separate runtime sprites.
+ def biome(cx,cy,rx,ry,base,edge,forest):
+  ang=[1,.91,1.02,.93,.97,.94,1.04,.91,.96,.90,1.05,.97,1.02,.94,1.05,.95]
+  def shell(r,dy):return [(cx+cos(i*pi/8)*rx*r*v,cy+sin(i*pi/8)*ry*r*v+dy) for i,v in enumerate(ang)]
+  poly(shell(1,9),'#9bbdc3');poly(shell(1,0),edge);poly(shell(.92,-1),base)
+  for i in range(95):
+   a2=i*2.39996;f=sqrt((i+.25)/95)*.90;x=cx+cos(a2)*rx*f;y=cy+sin(a2)*ry*f
+   if forest:
+    line(f'M{x-3} {y+1}l-2 -4 m3 4 l4 -5','#7a9d77',1.6,'opacity=".73"')
+    if i%4==0:ell(x+3,y+2,8,2.5,'#e6efe1',.68)
+   else:
+    poly([(x-5,y),(x+1,y-3.5),(x+4,y),(x+1,y+2)],'#8aabb4' if i%3 else '#738f9f')
+    if i%3==0:line(f'M{x-5} {y}l6 -3.5','#d6e6e5',1.2)
+ biome(720,630,159,147,'#aac6a7','#d1e4c9',True)
+ biome(475,446,155,128,'#aebfc6','#d4e6e3',False)
+ # Loading yard, useful foundations, and later unlocked building footprints.
+ grounds=[(965,425,91,35),(720,376,65,27),(720,305,107,40),(465,650,76,30),(970,645,82,35),(970,224,80,30),(1150,543,82,29)]
  for n,(x,y,w,d) in enumerate(grounds):
-  tile(x,y,w,d,4,'#eaf6eb','#8eacb3');tile(x,y,w-4,d-1,2,'#becfc7' if n not in [3,4] else '#cec7ad','#b0bebb')
-  for i in range(1,6):
-   t=i/6;line(f'M{x-w+w*t:.1f} {y-d*t:.1f}l{w:.1f} {d:.1f}','#e1e8db',1)
- # Low picket fragments echo avenues. Keep all away from service pads.
+  tile(x,y,w,d,5,'#edf4e5','#819fa8');tile(x,y,w-4,d-1,2,'#bbcfc7' if n not in [1,2] else '#cdc6a9','#afc2ba')
+  for i in range(1,7):
+   t=i/7;line(f'M{x-w+w*t:.1f} {y-d*t:.1f}l{w:.1f} {d:.1f}','#e0eee0',1)
  def fence(x,y,count,dx,dy):
   for k in range(count-1):
-   xx=x+k*dx;yy=y+k*dy;line(f'M{xx} {yy-5}l{dx} {dy}','#827e70',3)
+   xx=x+k*dx;yy=y+k*dy;line(f'M{xx} {yy-8}l{dx} {dy}','#837c70',4)
   for k in range(count):
-   xx=x+k*dx;yy=y+k*dy;poly([(xx-2,yy),(xx-2,yy-13),(xx,yy-15),(xx+3,yy-13),(xx+3,yy)],'#909185');line(f'M{xx-1.5} {yy-12.5}l2 -1 1.5 .5','#f6fff5',2.1)
- fence(54,203,5,8,3.2);fence(647,179,5,8,2.6);fence(790,343,5,8,3.2);fence(270,484,5,8,-2.7);fence(481,460,4,7,3)
- for x,y in [(109,264),(268,234),(384,320),(505,223),(652,272),(704,386),(261,394)]:sign(x,y)
- for x,y,s in [(5,37,.88),(42,46,.52),(146,54,.72),(202,53,.55),(256,53,.78),(897,66,.6),(945,72,.9),(10,144,.97),(36,156,.75),(57,172,.53),(2,214,.7),(10,375,.92),(32,387,1.05),(56,400,.6),(256,526,.79),(279,537,.8),(489,537,.66),(808,536,.73),(930,207,.93),(955,217,.69),(938,333,.77),(954,346,.58),(901,518,.75),(936,515,.98)]:tree(x,y,s)
- for x,y in [(97,215),(290,313),(488,355),(687,440),(887,294),(208,456),(83,409),(919,389)]:
-  poly([(x-7,y),(x-4,y-6),(x+3,y-7),(x+8,y-2),(x+2,y+2)],'#a7bdbe');poly([(x-6,y-3),(x-3,y-7),(x+3,y-8),(x+7,y-4),(x,y-2)],'#f0faf3')
- # island embankment wood struts, snow
- (DIR/'yard.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">'+''.join(a)+'</svg>')
+   xx=x+k*dx;yy=y+k*dy;poly([(xx-3,yy),(xx-3,yy-17),(xx,yy-20),(xx+4,yy-17),(xx+4,yy)],'#999d8c');line(f'M{xx-2} {yy-16}l2 -2 2 .5','#f6fff5',2.5)
+ fence(575,298,5,10,4.1);fence(856,300,6,10,3.1);fence(1065,414,6,10,4);fence(306,540,6,10,-4);fence(860,767,6,10,-4.1);fence(1162,531,6,9,3.1)
+ for x,y in [(610,406),(828,420),(720+70,503),(656,525),(875,485),(612,613),(844,544),(603,315),(874,327),(1122,368),(1037,502),(890,651),(544,727),(397,641),(327,285),(511,267),(825,211),(1194,596),(1290,485)]:sign(x,y)
+ # Decorative distant spruces at map rims, outside actual resource areas.
+ for x,y,k in [(25,315,1.65),(58,345,1.45),(105,364,1.25),(38,624,1.2),(85,640,1.75),(123,680,1.5),(170,706,1.25),(225,797,1.5),(280,834,1.6),(355,875,1.35),(439,849,1.3),(495,866,1.75),(527,840,1.15),(913,857,1.4),(964,874,1.7),(1018,861,1.45),(1125,852,1.3),(1179,876,1.6),(1271,821,1.3),(1337,778,1.45),(1393,758,1.55),(1399,555,1.5),(1342,577,1.2),(1355,318,1.7),(1400,288,1.25),(151,185,1.55),(170,163,1.25),(296,177,1.2),(381,223,1.1),(1257,258,1.3),(1304,289,1.6),(1320,350,1.2),(1210,743,1.15),(328,748,1.25)]:tree(x,y,k)
+ for x,y in [(187,445),(269,531),(282,638),(376,794),(543,568),(610,477),(827,376),(857,531),(1080,628),(1287,680),(1321,464),(1027,318),(1190,253)]:
+  poly([(x-11,y),(x-7,y-8),(x+4,y-10),(x+12,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-9,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
+ (DIR/'yard.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">'+''.join(a)+'</svg>')
 terrain()
 for level,n in [(0,'stove-base'),(1,'stove-frame')]:
  m=Mesh();pad(m,3.6,3.1);m.box(0,0,.4,2.2,1.75,.32,'#786e67')

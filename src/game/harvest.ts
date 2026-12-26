@@ -1,3 +1,4 @@
+import { POINTS } from "./layout.ts";
 export type HarvestResource = "wood" | "coal";
 export type GatherNode = {
   id: number;
@@ -18,24 +19,76 @@ export type Strike = {
   actorX: number;
   actorY: number;
 };
-const forest = [
-  [354, 437],
-  [314, 431],
-  [394, 428],
-  [310, 482],
-  [350, 487],
-  [442, 485],
-  [269, 476],
+// Staggered, hand-authored groves and rock fields with open routes through the centre.
+const groveOffsets = [
+  [-128, -103],
+  [-66, -103],
+  [-4, -110],
+  [58, -102],
+  [126, -95],
+  [-135, -48],
+  [-77, -51],
+  [-19, -42],
+  [44, -52],
+  [118, -45],
+  [-128, 11],
+  [-65, 8],
+  [0, -9],
+  [111, 12],
+  [140, 17],
+  [-130, 64],
+  [-71, 65],
+  [-12, 73],
+  [54, 70],
+  [119, 69],
+  [-134, 115],
+  [-67, 126],
+  [3, 120],
+  [65, 119],
+  [128, 113],
 ];
-const quarry = [
-  [184, 205],
-  [159, 171],
-  [214, 173],
-  [133, 215],
-  [244, 202],
-  [145, 250],
-  [238, 258],
+const quarryOffsets = [
+  [-130, -100],
+  [-70, -111],
+  [-9, -101],
+  [54, -105],
+  [121, -94],
+  [-136, -51],
+  [-72, -54],
+  [-5, -55],
+  [60, -54],
+  [130, -56],
+  [-140, 6],
+  [-72, 4],
+  [0, 0],
+  [105, 8],
+  [135, 17],
+  [-124, 63],
+  [-60, 62],
+  [-8, 65],
+  [59, 68],
+  [129, 66],
+  [-127, 111],
+  [-66, 109],
+  [2, 115],
+  [63, 110],
+  [138, 109],
 ];
+const forest = groveOffsets.map(([x, y], i) => [
+  Math.max(620 + (i % 3) * 2, x + POINTS.wood.x),
+  y + POINTS.wood.y + (i < 5 ? 30 : i < 10 ? 18 : 0),
+]);
+const quarry = quarryOffsets.map(([x, y], i) => [
+  Math.min(592 - (i % 3) * 2, x + POINTS.coal.x),
+  y + POINTS.coal.y,
+]);
+export type GroundDrop = {
+  id: number;
+  resource: HarvestResource;
+  x: number;
+  y: number;
+  count: number;
+};
 export const toolPrice = [9, 24, 54];
 export function createNodes(): GatherNode[] {
   return (["wood", "coal"] as const).flatMap((resource, k) =>

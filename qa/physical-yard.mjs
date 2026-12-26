@@ -16,7 +16,7 @@ function go(site, n = 0, q = m) {
     q.tick(0.025, p.x - q.x, p.y - q.y);
   wait(n, q);
 }
-go("wood", 0.98);
+go("wood", 1.3);
 assert.equal(m.bag.wood, 3);
 assert(m.nodes.some((n) => n.resource === "wood" && n.hp < n.maxHp));
 assert(m.transfers.some((e) => e.resource === "wood"));

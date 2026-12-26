@@ -1,3 +1,4 @@
+import { POINTS, WORLD } from "./layout.ts";
 import { B } from "./balance.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
 export const WAVES = 7;
@@ -105,8 +106,8 @@ export class Battle {
   }
   private spawn() {
     let i = this.nextId++;
-    let y = [148, 328, 478, 182, 362, 480][i % 6];
-    let x = i % 3 === 1 ? 34 : 932;
+    let y = [140, 330, 580, 190, 450, 710][i % 6];
+    let x = i % 3 === 1 ? POINTS.hall.x - 420 : POINTS.hall.x + 460;
     let hp = 16 + this.wave * 4;
     this.monsters.push({
       id: i,
@@ -164,8 +165,8 @@ export class Battle {
         this.spawnDelay = 2.25;
       }
     }
-    let ax = 590,
-      ay = 240;
+    let ax = POINTS.hall.x + 2,
+      ay = POINTS.hall.y + 30;
     let priority: IceBeast | undefined,
       nearest = Infinity;
     for (let m of this.monsters) {

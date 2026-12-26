@@ -1,5 +1,5 @@
 import type { AlphaShift } from "./game/alpha.ts";
-export const VERSION = "0.3.0-alpha";
+export const VERSION = "0.4.0-alpha";
 export type EventName =
   | "run_start"
   | "stove_repaired"

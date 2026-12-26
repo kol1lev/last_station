@@ -1,6 +1,7 @@
+import { WORLD } from "./layout.ts";
 export const B = {
-  width: 960,
-  height: 540,
+  width: WORLD.width,
+  height: WORLD.height,
   speed: 145,
   reach: 45,
   actionSec: 1.35,

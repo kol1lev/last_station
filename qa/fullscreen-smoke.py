@@ -24,8 +24,8 @@ with sync_playwright() as p:
  s=state(pg);pg.keyboard.down('s')
  for i in range(35):
   pg.wait_for_timeout(100)
-  if state(pg)['y']>=440:break
- pg.keyboard.up('s');pg.wait_for_timeout(1100)
+  if state(pg)['y']>=600:break
+ pg.keyboard.up('s');pg.wait_for_timeout(1600)
  t=state(pg);assert t['y']>s['y']+85 and t['bag']['wood']>0,(s['y'],t['y'],t['bag'])
  pg.screenshot(path=str(E/'desktop-cargo.png'))
  pg.keyboard.press('Escape');pg.locator('#modal').wait_for(state='visible');paused=state(pg);pg.wait_for_timeout(400);assert state(pg)['age']==paused['age'];pg.keyboard.press('Escape');pg.locator('#modal').wait_for(state='hidden')
@@ -39,9 +39,9 @@ with sync_playwright() as p:
   touch('touchStart',[{'x':x,'y':y}]);touch('touchMove',[{'x':x,'y':y+64}])
   pg.wait_for_timeout(470);pg.screenshot(path=str(E/(str(width)+'-stick.png')))
   for i in range(35):
-   if state(pg)['y']>=440:break
+   if state(pg)['y']>=600:break
    pg.wait_for_timeout(100)
-  touch('touchEnd',[]);pg.wait_for_timeout(1100)
+  touch('touchEnd',[]);pg.wait_for_timeout(1600)
   after=state(pg);assert after['y']>initial['y']+85 and after['bag']['wood']>0,(initial['y'],after['y'],after['bag']);pg.wait_for_timeout(350);release=state(pg)
   assert abs(release['x']-after['x'])<1 and abs(release['y']-after['y'])<1
   pg.screenshot(path=str(E/(str(width)+'-cargo.png')));assert not err,err

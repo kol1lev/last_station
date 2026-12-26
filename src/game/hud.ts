@@ -99,7 +99,7 @@ export function actionDisplay(
   let result =
     '<i class="icon ' +
     (actionIcons[key] ?? "check") +
-    '"></i><span>' +
+    '"></i><span class="action-word">' +
     (actionWords[key] ?? "") +
     "</span>";
   if (c) return result + "<b>" + c.progress + "/" + c.total + "</b>";

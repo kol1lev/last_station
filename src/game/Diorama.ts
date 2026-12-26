@@ -13,7 +13,7 @@ const ART = {
   shale: [60, 42, 0x445c70],
   slate: [60, 42, 0x587489],
   "shale-chips": [42, 21, 0x718999],
-  yard: [960, 540, 0xdce9e1],
+  yard: [1440, 900, 0xdce9e1],
   "water-tower": [90, 132, 0xbd7753],
   "platform-bench": [76, 47, 0x926f51],
   baggage: [62, 51, 0xc69251],
@@ -62,6 +62,16 @@ type StrikeView = {
   actorY?: number;
 };
 type Extract = {
+  drops?: Array<{
+    id: number;
+    resource: Ore;
+    x: number;
+    y: number;
+    count: number;
+  }>;
+  recipeAt?: (
+    site: Place,
+  ) => Array<{ icon: string; current: number; needed: number }>;
   nodes?: NodeView[];
   strikes?: StrikeView[];
   toolLevels?: Record<Ore, number>;
@@ -109,10 +119,13 @@ const jobColor: Record<Job, number> = {
 export class Diorama {
   readonly actor: Phaser.GameObjects.Container;
   private readonly keeper: Phaser.GameObjects.Image;
+  private readonly dropViews = new Map<number, Phaser.GameObjects.Graphics>();
+  private readonly recipeTexts = new Map<string, Phaser.GameObjects.Text>();
   private readonly resources = new Map<number, Phaser.GameObjects.Image>();
   private readonly closeProps: Phaser.GameObjects.Image[] = [];
   private readonly chips: Phaser.GameObjects.Graphics;
   private readonly gear: Phaser.GameObjects.Graphics;
+  private readonly labels: Phaser.GameObjects.Graphics;
   private readonly signs: Phaser.GameObjects.Graphics;
   private readonly places: SiteView[] = [];
   private readonly guests: Phaser.GameObjects.Image[] = [];
@@ -168,27 +181,28 @@ export class Diorama {
       this.ensureTexture(k);
     // These original, depth-sorted props mark activity areas without becoming invisible walls.
     for (const [name, x, y, size] of [
-      ["water-tower", 325, 166, 0.76],
-      ["platform-bench", 487, 211, 0.47],
-      ["platform-bench", 491, 229, 0.46],
-      ["baggage", 646, 245, 0.51],
-      ["baggage", 837, 152, 0.46],
-      ["platform-bench", 536, 388, 0.43],
-      ["baggage", 260, 388, 0.44],
+      ["water-tower", 541, 239, 1.03],
+      ["platform-bench", 604, 308, 0.7],
+      ["platform-bench", 605, 332, 0.68],
+      ["baggage", 853, 345, 0.74],
+      ["baggage", 1125, 190, 0.7],
+      ["platform-bench", 813, 489, 0.7],
+      ["baggage", 870, 508, 0.67],
     ] as const)
       this.closeProps.push(this.image(name, x, y, size).setDepth(y - 1));
     this.image("yard", 0, 0, 1).setOrigin(0).setDepth(-30);
     this.floor = scene.add.graphics().setDepth(-3);
-    this.detail = scene.add.graphics().setDepth(650);
-    this.sourceStacks = scene.add.graphics().setDepth(615);
-    this.weather = scene.add.graphics().setDepth(780);
-    this.chips = scene.add.graphics().setDepth(818);
-    this.gear = scene.add.graphics().setDepth(819);
-    this.signs = scene.add.graphics().setDepth(635);
+    this.detail = scene.add.graphics().setDepth(1650);
+    this.sourceStacks = scene.add.graphics().setDepth(1615);
+    this.weather = scene.add.graphics().setDepth(1780);
+    this.chips = scene.add.graphics().setDepth(1818);
+    this.gear = scene.add.graphics().setDepth(1819);
+    this.signs = scene.add.graphics().setDepth(1635);
+    this.labels = scene.add.graphics().setDepth(1652);
 
     for (let i = 0; i < 2; i++) {
       this.coaches.push(
-        this.image("coach", 0, 0, 0.78)
+        this.image("coach", 0, 0, 1.04)
           .setRotation(0.041)
           .setVisible(false)
           .setDepth(95),
@@ -197,12 +211,12 @@ export class Diorama {
     for (const site of sites) {
       const scale =
         site.id === "train"
-          ? 0.78
+          ? 1.04
           : source(site.id)
-            ? 0.86
+            ? 1.08
             : site.id === "stove"
-              ? 0.84
-              : 0.8;
+              ? 1.06
+              : 1.05;
       const isTrain = site.id === "train";
       const image = this.image(
         site.id,
@@ -223,7 +237,7 @@ export class Diorama {
           padding: { x: 5, y: 2 },
         })
         .setOrigin(0.5, 0)
-        .setDepth(620)
+        .setDepth(1620)
         .setVisible(false);
       if (source(site.id))
         this.piles.set(site.id, scene.add.graphics().setDepth(site.y - 4));
@@ -239,27 +253,27 @@ export class Diorama {
             padding: { x: 4, y: 2 },
           })
           .setOrigin(0.5)
-          .setDepth(636)
+          .setDepth(1636)
           .setVisible(false),
       );
       this.places.push({ site, image, label });
     }
 
     for (let i = 0; i < B.maxQueue + 5; i++) {
-      const guest = this.image("guest", 0, 0, 0.55).setVisible(false);
+      const guest = this.image("guest", 0, 0, 0.75).setVisible(false);
       this.guests.push(guest);
     }
     for (let i = 0; i < 4; i++) {
-      const helper = this.image("helper", 0, 0, 0.72).setVisible(false);
+      const helper = this.image("helper", 0, 0, 0.87).setVisible(false);
       this.helpers.push(helper);
     }
 
-    this.keeper = this.image("keeper", 0, 0, 1.18);
+    this.keeper = this.image("keeper", 0, 0, 0.94);
     this.handCargo = scene.add.graphics();
     // Removing this image from the main display list is handled by Container.
     this.actor = scene.add
-      .container(350, 320, [this.keeper, this.handCargo])
-      .setDepth(800);
+      .container(720, 450, [this.keeper, this.handCargo])
+      .setDepth(1800);
     this.reward = scene.add
       .text(0, 0, "", {
         fontFamily: "system-ui, sans-serif",
@@ -272,7 +286,7 @@ export class Diorama {
         strokeThickness: 1,
       })
       .setOrigin(0.5)
-      .setDepth(790)
+      .setDepth(1790)
       .setVisible(false);
     this.queueLabel = scene.add
       .text(0, 0, "", {
@@ -284,8 +298,8 @@ export class Diorama {
         padding: { x: 5, y: 2 },
       })
       .setOrigin(0.5, 0)
-      .setDepth(625);
-    this.goalArrow = scene.add.graphics().setDepth(760);
+      .setDepth(1625);
+    this.goalArrow = scene.add.graphics().setDepth(1760);
     this.goalTag = scene.add
       .text(0, 0, "", {
         fontFamily: "system-ui, sans-serif",
@@ -296,7 +310,7 @@ export class Diorama {
         padding: { x: 5, y: 2 },
       })
       .setOrigin(0.5, 0)
-      .setDepth(762);
+      .setDepth(1762);
     this.orderTag = scene.add
       .text(0, 0, "", {
         fontFamily: "system-ui, sans-serif",
@@ -307,7 +321,7 @@ export class Diorama {
         padding: { x: 5, y: 2 },
       })
       .setOrigin(0.5, 0)
-      .setDepth(641);
+      .setDepth(1641);
     // Rasterize at twice the logical pixel density to keep letters sharp under camera zoom.
     for (const text of [
       this.reward,
@@ -389,6 +403,8 @@ export class Diorama {
     this.chips.clear();
     this.gear.clear();
     this.signs.clear();
+    this.labels.clear();
+    for (const tag of this.recipeTexts.values()) tag.setVisible(false);
     this.sourceStacks.clear();
     this.goalArrow.clear();
     this.goalTag.setVisible(false);
@@ -396,13 +412,14 @@ export class Diorama {
     this.weather.clear();
 
     const extract = m as Shift & Extract;
-    if (extract.nodes?.length) this.resourceTerrain();
+    // Resource footprints are part of the baked yard texture.
     const departing = battle?.departure ?? -1;
     const trainTravel =
-      departing < 0 ? 0 : clamp((departing - 0.22) / 0.78) * 520;
+      departing < 0 ? 0 : clamp((departing - 0.22) / 0.78) * 720;
     for (let i = 0; i < this.coaches.length; i++) {
-      const x = 645 - 135 * i + trainTravel;
-      const y = 109 + (x - 801) * 0.041;
+      const depot = sites.find((s) => s.id === "train")!;
+      const x = depot.x - 199 - 182 * i + trainTravel;
+      const y = depot.y - 20 + (x - depot.x) * 0.041;
       this.coaches[i]
         .setPosition(x, y)
         .setDepth(y - 1)
@@ -418,37 +435,23 @@ export class Diorama {
         this.piles.get(site.id)?.clear();
         continue;
       }
-      // A distant locked depot is visible from the start as inert scenery.
-      const lockedDepot = !shown && site.id === "train";
-      const dormant =
-        !shown &&
-        !lockedDepot &&
-        !["defense", "siding", "yardCart"].includes(site.id);
-      image
-        .setVisible(shown || lockedDepot || dormant)
-        .setAlpha(shown ? 1 : lockedDepot ? 0.9 : 0.91);
-      if (dormant) {
-        if (image.texture.key !== tex("worksite"))
-          image.setTexture(tex("worksite")).setDisplaySize(112, 71);
-      } else if (
-        shown &&
-        site.id !== "stove" &&
-        image.texture.key !== tex(site.id)
-      ) {
+      // Future districts remain empty until their phase unlocks.
+      image.setVisible(shown).setAlpha(1);
+      if (shown && site.id !== "stove" && image.texture.key !== tex(site.id)) {
         image
           .setTexture(tex(site.id))
-          .setDisplaySize(ART[site.id][0] * 0.8, ART[site.id][1] * 0.8);
+          .setDisplaySize(ART[site.id][0] * 1.05, ART[site.id][1] * 1.05);
         this.revealTime.set(site.id, t);
       }
       if (shown && !this.previouslyVisible.has(site.id))
         this.previouslyVisible.add(site.id);
       // Shallow directional cast shadows sit on the ground behind all feet.
-      if (shown || dormant || lockedDepot) {
+      if (shown) {
         const half = source(site.id) ? 23 : site.id === "stove" ? 21 : 43;
         const px = site.x,
           py = site.y - 13;
         this.floor
-          .fillStyle(0x547d90, dormant ? 0.08 : 0.16)
+          .fillStyle(0x547d90, 0.16)
           .fillPoints(
             [
               new Phaser.Math.Vector2(px - half, py - 5),
@@ -475,7 +478,7 @@ export class Diorama {
               : "stove-cold",
         );
         if (image.texture.key !== key)
-          image.setTexture(key).setDisplaySize(112 * 0.84, 104 * 0.84);
+          image.setTexture(key).setDisplaySize(112 * 1.06, 104 * 1.06);
         if (m.fuelled && m.heat > 0) {
           const glow = 0.05 + (m.heat / 100) * 0.13;
           this.floor.fillStyle(0xfcb66e, glow).fillEllipse(x, y - 5, 114, 78);
@@ -501,7 +504,12 @@ export class Diorama {
           this.smoke(image.x + 28, image.y - 73, t, 1.15, 7);
         }
       }
-      if (!shown) continue;
+      if (!shown) {
+        if (["workshop", "store", "canteen", "train"].includes(site.id))
+          this.recipeMarker(m, extract, view);
+        continue;
+      }
+      this.recipeMarker(m, extract, view);
       const order = m.construction.find((c) => c.site === site.id);
       const isStove = site.id === "stove" && !m.fixed;
       const isObjective = site.id === objective;
@@ -531,11 +539,6 @@ export class Diorama {
           n = order?.progress ?? m.stoveBuild.wood + m.stoveBuild.scrap,
           k = clamp(n / Math.max(1, total));
         this.dockMeter(x, y + 8, k);
-        if (selected || isObjective) {
-          this.orderTag.setVisible(true).setPosition(x + 14, y + 9);
-          const msg = n + "/" + total;
-          if (this.orderTag.text !== msg) this.orderTag.setText(msg);
-        }
       }
       if (source(site.id)) {
         // Do not paint fake goods into the rack: each individual piece
@@ -589,6 +592,7 @@ export class Diorama {
 
     for (const prop of this.closeProps) this.fadeBehindKeeper(prop, m.x, m.y);
     this.renderNodes(m, extract);
+    this.renderDrops(m, extract);
     this.renderQueue(m, battle);
     this.renderHelpers(m);
     this.renderBattle(battle, t);
@@ -599,70 +603,6 @@ export class Diorama {
     this.renderTransfers(m);
     this.purchasePads(m);
     this.wayfinder(m, objective);
-  }
-
-  /** Natural terrain stays below canopies. Author the footprints around the two
-   * extraction sites once per frame with no random calls or changing silhouettes. */
-  private resourceTerrain() {
-    const g = this.floor;
-    const island = (
-      cx: number,
-      cy: number,
-      rx: number,
-      ry: number,
-      base: number,
-      edge: number,
-    ) => {
-      const angles = [
-        1, 0.9, 1.02, 0.93, 0.97, 0.88, 1.06, 0.91, 0.96, 0.89, 1.07, 0.97,
-        1.02, 0.92, 1.05, 0.94,
-      ];
-      const contour = (r: number, dy: number) =>
-        angles.map(
-          (v, i) =>
-            new Phaser.Math.Vector2(
-              cx + Math.cos((i * Math.PI) / 8) * rx * r * v,
-              cy + Math.sin((i * Math.PI) / 8) * ry * r * v + dy,
-            ),
-        );
-      g.fillStyle(0x8aa3a8, 0.16)
-        .fillPoints(contour(1.01, 3.5), true)
-        .fillStyle(edge, 1)
-        .fillPoints(contour(1, 0), true)
-        .fillStyle(base, 1)
-        .fillPoints(contour(0.91, -0.2), true);
-      for (let i = 0; i < 39; i++) {
-        const a = i * 2.39996,
-          f = Math.sqrt((i + 0.25) / 40) * 0.87,
-          x = cx + Math.cos(a) * rx * f,
-          y = cy + Math.sin(a) * ry * f;
-        if (base === 0xadc6ae) {
-          g.lineStyle(1.3, i % 3 === 0 ? 0x728e77 : 0x879f83, 0.69)
-            .lineBetween(x - 1.5, y + 1, x - 3.5, y - 2)
-            .lineBetween(x - 1, y + 1, x + 0.4, y - 2.5);
-          if (i % 3 === 0)
-            g.fillStyle(0xe5efdc, 0.78).fillEllipse(x + 2, y + 1, 8, 2.6);
-        } else {
-          g.fillStyle(i % 4 === 0 ? 0x637e87 : 0x90a7ad, 0.7).fillTriangle(
-            x - 2.8,
-            y,
-            x + 0.6,
-            y - 2.2,
-            x + 4.2,
-            y + 0.3,
-          );
-          if (i % 4 === 0)
-            g.lineStyle(0.8, 0xe3eded, 0.7).lineBetween(
-              x - 2.9,
-              y,
-              x + 0.6,
-              y - 2.2,
-            );
-        }
-      }
-    };
-    island(353, 460, 117, 52, 0xadc6ae, 0xccdfca);
-    island(188, 210, 93, 64, 0xb0c0c3, 0xd1e1e1);
   }
 
   private fadeBehindKeeper(
@@ -705,11 +645,11 @@ export class Diorama {
       const salt = (node.id * 43 + 7) % 11,
         sc = dead
           ? wood
-            ? 0.83
-            : 0.84
+            ? 1.0
+            : 0.98
           : wood
-            ? 0.57 + salt * 0.012
-            : 0.66 + salt * 0.016;
+            ? 0.93 + salt * 0.019
+            : 0.93 + salt * 0.022;
       const last = [...strikes].reverse().find((e) => e.node === node.id);
       const dt = last ? m.age - last.age : 5;
       const kick =
@@ -777,6 +717,17 @@ export class Diorama {
           1 - t,
         ).fillTriangle(px - 1.5, py, px + 1.4, py - 1.6, px + 2.3, py + 1.1);
       }
+      // The harvested piece pops visibly out of the tree/rock and drops
+      // onto its own pile; only produce a landing effect for an actual pile.
+      const drop = v.drops?.find((d) => d.id === e.node);
+      if (drop && age < 0.32) {
+        const f = age / 0.32;
+        const xx = Phaser.Math.Linear(e.x, drop.x, f),
+          yy =
+            Phaser.Math.Linear(e.y - 18, drop.y, f) -
+            14 * Math.sin(Math.PI * f);
+        this.item(g, xx, yy, e.resource, 0.72);
+      }
       if (t < 0.33) {
         g.lineStyle(1.2, 0xffefab, 1 - t * 3)
           .beginPath()
@@ -789,6 +740,287 @@ export class Diorama {
       }
     }
   }
+  private figure(
+    key: string,
+    x: number,
+    y: number,
+    content: string,
+    color = "#264751",
+    size = 12,
+  ) {
+    let text = this.recipeTexts.get(key);
+    if (!text) {
+      text = this.scene.add
+        .text(x, y, content, {
+          fontFamily: "system-ui,sans-serif",
+          fontStyle: "bold",
+          fontSize: size + "px",
+          color,
+        })
+        .setOrigin(0.5)
+        .setDepth(1654)
+        .setResolution(2);
+      this.recipeTexts.set(key, text);
+    }
+    text.setPosition(x, y).setVisible(true);
+    if (text.text !== content) text.setText(content);
+    if (text.style.color !== color) text.setColor(color);
+    return text;
+  }
+  private renderDrops(m: Shift, v: Extract) {
+    const alive = new Set<number>();
+    for (const d of v.drops ?? []) {
+      if (!d.count) continue;
+      alive.add(d.id);
+      let g = this.dropViews.get(d.id);
+      if (!g) {
+        g = this.scene.add.graphics();
+        this.dropViews.set(d.id, g);
+      }
+      g.clear().setPosition(d.x, d.y).setDepth(1631);
+      const pile = Math.min(13, d.count),
+        salt = d.id * 0.754;
+      g.fillStyle(0x547d86, 0.2).fillEllipse(
+        0,
+        3,
+        24 + Math.min(8, pile),
+        10 + Math.min(6, pile),
+      );
+      for (let i = 0; i < pile; i++) {
+        const row = Math.floor(i / 4),
+          angle = salt + ((i % 4) * Math.PI) / 2;
+        const xx = Math.cos(angle) * (d.resource === "wood" ? 8 : 6),
+          yy = Math.sin(angle) * 3.2 - row * 4.2;
+        this.item(g, xx, yy, d.resource, d.resource === "wood" ? 0.88 : 1.08);
+      }
+      if (d.count >= 8 && Math.hypot(d.x - m.x, d.y - m.y) < 126) {
+        g.fillStyle(0x243f45, 0.9).fillRoundedRect(7, -14, 18, 13, 4);
+        this.figure(
+          "drop." + d.id,
+          d.x + 16,
+          d.y - 7,
+          String(d.count),
+          "#f6f5d6",
+          10,
+        );
+      }
+    }
+    for (const [id, g] of this.dropViews)
+      if (!alive.has(id)) {
+        g.destroy();
+        this.dropViews.delete(id);
+      }
+  }
+
+  private emblem(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    k: string,
+    sz = 1,
+  ) {
+    if (k === "wood" || k === "coal" || k === "coin" || k === "scrap") {
+      this.item(
+        g,
+        x,
+        y - 1,
+        k,
+        sz * (k === "coin" ? 1.3 : k === "coal" ? 1.15 : 0.65),
+      );
+      return;
+    }
+    if (k === "repair") {
+      // Wrench, not a text glyph; reads at all pixel densities.
+      g.lineStyle(3.2 * sz, 0x527582, 1).lineBetween(
+        x - 5 * sz,
+        y + 5 * sz,
+        x + 3.4 * sz,
+        y - 3.4 * sz,
+      );
+      g.lineStyle(1.3 * sz, 0xa2c3c7, 1).lineBetween(
+        x - 4.5 * sz,
+        y + 4 * sz,
+        x + 3 * sz,
+        y - 3 * sz,
+      );
+      g.fillStyle(0x527582).fillTriangle(
+        x - 1.3 * sz,
+        y - 7 * sz,
+        x + 6 * sz,
+        y - 2.4 * sz,
+        x - 1.2 * sz,
+        y + 1.5 * sz,
+      );
+      g.fillStyle(0xfbfae6).fillTriangle(
+        x + 0.8 * sz,
+        y - 7.1 * sz,
+        x + 3.7 * sz,
+        y - 7.1 * sz,
+        x + 6.3 * sz,
+        y - 4.8 * sz,
+      );
+    } else if (k === "guest" || k === "crew") {
+      g.fillStyle(k === "crew" ? 0xa77941 : 0x547f92).fillRoundedRect(
+        x - 6.3 * sz,
+        y - 1 * sz,
+        12.6 * sz,
+        8 * sz,
+        3 * sz,
+      );
+      g.fillStyle(0xe1aa73).fillCircle(x, y - 5.0 * sz, 3.8 * sz);
+      if (k === "crew")
+        g.fillStyle(0xffca58).fillRoundedRect(
+          x - 5.0 * sz,
+          y - 8 * sz,
+          10 * sz,
+          2.8 * sz,
+          0.9 * sz,
+        );
+    } else if (k === "lock") {
+      g.lineStyle(2.1 * sz, 0x446773).strokeRoundedRect(
+        x - 3.5 * sz,
+        y - 7 * sz,
+        7 * sz,
+        8 * sz,
+        3 * sz,
+      );
+      g.fillStyle(0x526e7c).fillRoundedRect(
+        x - 6 * sz,
+        y - 2 * sz,
+        12 * sz,
+        8 * sz,
+        2 * sz,
+      );
+    } else {
+      g.fillStyle(0xb67f41).fillCircle(x, y, 6 * sz);
+      g.lineStyle(1.5 * sz, 0xfff5c8)
+        .lineBetween(x - 3 * sz, y, x + 3 * sz, y)
+        .lineBetween(x, y - 3 * sz, x, y + 3 * sz);
+    }
+  }
+
+  private recipeMarker(m: Shift, v: Extract, view: SiteView) {
+    const site = view.site;
+    if (!v.recipeAt) return;
+    const all = v.recipeAt(site.id) ?? [];
+    // Keep the station admission semaphore separate from the workshop recipes.
+    const entries = all.filter(
+      (e) =>
+        e.needed > 0 && Number.isFinite(e.current) && Number.isFinite(e.needed),
+    );
+    if (
+      !entries.length ||
+      (site.id === "hall" && entries.every((e) => e.icon === "guest"))
+    )
+      return;
+    // A small pointer assigns the plate to the actual building. Clamp within
+    // the visible safe area when its foundation is on screen, never pull an
+    // off-screen structure's card into another district.
+    const repair = site.id === "stove" && !m.fixed;
+    const locked = !view.image.visible;
+    const list = entries.filter(
+      (e) => e.icon !== "repair" || entries.length === 1,
+    );
+    let anchorX = site.x;
+    const stoveHeight = m.fixed
+      ? 116
+      : m.stoveBuild.wood + m.stoveBuild.scrap > 0
+        ? 105
+        : 77;
+    let anchorY = locked
+      ? site.y - 22
+      : site.id === "stove"
+        ? site.y - stoveHeight
+        : view.image.y - view.image.displayHeight * 0.91 - 16;
+    const widths = list.map((e) =>
+      Math.max(34, 25 + String(e.current + "/" + e.needed).length * 6.2),
+    );
+    const width =
+      widths.reduce((a, b) => a + b, 0) + 10 + (repair || locked ? 18 : 0);
+    const h = 25,
+      g = this.labels;
+    const cam = this.scene.cameras.main,
+      viewBox = cam.worldView,
+      zoom = Math.max(0.1, cam.zoom);
+    if (viewBox.width > 0 && viewBox.contains(site.x, site.y)) {
+      const margin = 7 / zoom;
+      if (viewBox.width > width + margin * 2)
+        anchorX = clamp(
+          anchorX,
+          viewBox.left + width * 0.5 + margin,
+          viewBox.right - width * 0.5 - margin,
+        );
+      const top = viewBox.top + 66 / zoom + h * 0.5,
+        bottom = viewBox.bottom - 27 / zoom - h * 0.5;
+      if (top < bottom) anchorY = clamp(anchorY, top, bottom);
+    }
+    const tipX = clamp(
+      site.x,
+      anchorX - width * 0.5 + 8,
+      anchorX + width * 0.5 - 8,
+    );
+    const left = anchorX - width * 0.5;
+    const muted = list.every((e) => e.current >= e.needed),
+      c = muted ? 0x418365 : 0x527d7b;
+    g.fillStyle(0x365c65, 0.22).fillRoundedRect(
+      left + 1,
+      anchorY - h / 2 + 2,
+      width,
+      h,
+      7,
+    );
+    g.fillStyle(c, 0.98).fillRoundedRect(left, anchorY - h / 2, width, h, 7);
+    g.fillStyle(0x365763, 1).fillTriangle(
+      anchorX - 6,
+      anchorY + 10,
+      anchorX + 5,
+      anchorY + 10,
+      tipX,
+      anchorY + 18,
+    );
+    g.fillStyle(0xfffbe8, 1).fillRoundedRect(
+      left + 1.7,
+      anchorY - h / 2 + 1.7,
+      width - 3.4,
+      h - 3.4,
+      5.4,
+    );
+    g.fillStyle(0xfffbe8).fillTriangle(
+      anchorX - 3.8,
+      anchorY + 9,
+      anchorX + 3.8,
+      anchorY + 9,
+      tipX,
+      anchorY + 16,
+    );
+    let x = left + 6;
+    if (repair || locked) {
+      this.emblem(g, x + 7, anchorY, repair ? "repair" : "lock", 1);
+      x += 18;
+    }
+    list.forEach((e, i) => {
+      this.emblem(g, x + 9, anchorY, e.icon, 1);
+      const w = widths[i],
+        caption = e.current + "/" + e.needed;
+      this.figure(
+        "recipe." + site.id + "." + i,
+        x + 21 + (w - 25) * 0.5,
+        anchorY,
+        caption,
+        e.current >= e.needed ? "#1d8050" : "#214b56",
+        11,
+      );
+      if (i < list.length - 1)
+        g.lineStyle(0.75, 0xacc2b1, 0.7).lineBetween(
+          x + w - 2,
+          anchorY - 6,
+          x + w - 2,
+          anchorY + 6,
+        );
+      x += w;
+    });
+  }
+
   private badge(
     g: Phaser.GameObjects.Graphics,
     x: number,
@@ -964,10 +1196,7 @@ export class Diorama {
         (a, b) =>
           Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y),
       )[0];
-    const near =
-      next &&
-      Math.hypot(next.x - m.x, next.y - m.y) < 52 &&
-      m.bag[next.resource] < m.capacityFor(next.resource);
+    const near = next && Math.hypot(next.x - m.x, next.y - m.y) < 52;
     const node = hit ?? (near ? next : undefined);
     if (!node) return;
     const left = node.x < m.x ? -1 : 1,
@@ -1166,8 +1395,10 @@ export class Diorama {
           clamp(order.progress / Math.max(1, order.total)),
         );
       const tag = this.padLabels.get(p.site)!;
-      tag.setVisible(close || !!order);
-      if (close || order) {
+      const hasRecipe = (m as Shift & Extract).recipeAt?.(p.site)?.length ?? 0;
+      const isTool = p.key === "axe" || p.key === "pick";
+      tag.setVisible((close || !!order) && (isTool || !hasRecipe));
+      if ((close || order) && (isTool || !hasRecipe)) {
         const st = sites.find((s) => s.id === p.site)!,
           dir = p.x < st.x ? -1 : 1;
         tag.setPosition(x + dir * 11, y + 15);
@@ -1228,7 +1459,7 @@ export class Diorama {
     if (moving && Math.abs(dx) > 0.025) this.facingLeft = dx < 0;
     this.previousPosition = { x: m.x, y: m.y };
     // Player and carried stack stay in front even inside a tall canopy or roof.
-    this.actor.setPosition(m.x, m.y).setDepth(800);
+    this.actor.setPosition(m.x, m.y).setDepth(1800);
     const step = moving ? Math.sin(m.age * 13) : Math.sin(m.age * 2) * 0.13;
     this.keeper
       .setFlipX(this.facingLeft)
@@ -1248,8 +1479,8 @@ export class Diorama {
           side = this.facingLeft ? 1 : -1;
         this.item(
           g,
-          side * (15 + col * 5),
-          -28 - row * 4.4 - Math.abs(step) * 2 + col,
+          side * (12 + col * 5),
+          -22 - row * 4 - Math.abs(step) * 2 + col,
           k,
           0.88,
         );
@@ -1283,7 +1514,7 @@ export class Diorama {
         : 0;
       if (evacuating) {
         const ease = progress * progress * (3 - 2 * progress);
-        x = Phaser.Math.Linear(x, depot.x - (i % 2 ? 140 : 270), ease);
+        x = Phaser.Math.Linear(x, depot.x - (i % 2 ? 199 : 381), ease);
         y = Phaser.Math.Linear(y, depot.y - 25 - (i % 2 ? 0 : 5), ease);
       }
       const walking = evacuating || person?.state !== "wait";
@@ -1304,12 +1535,13 @@ export class Diorama {
     // the queue or the player's face. Shape is redundant with colour for accessibility.
     const admission = (m as Shift & Extract).admission;
     const near = Math.hypot(m.x - hall.x, m.y - hall.y) < 154;
-    const sx = hall.x + 39,
-      sy = hall.y - 9,
+    const portrait = this.scene.scale.width < this.scene.scale.height;
+    const sx = hall.x + (portrait ? 60 : 93),
+      sy = hall.y - 46,
       ready = admission?.ready ?? false;
     this.queueLabel
       .setVisible(!evacuating && near)
-      .setPosition(sx + 12, sy - 6);
+      .setPosition(sx + 14, sy - 5);
     if (!evacuating) {
       const g = this.signs,
         c = ready
@@ -1410,6 +1642,9 @@ export class Diorama {
   private renderBattle(battle: BattleView | undefined, t: number) {
     const enemyIds = new Set<number>();
     if (battle) {
+      const hall = sites.find((s) => s.id === "hall")!;
+      const ox = hall.x - 588,
+        oy = hall.y - 210;
       const bases = [
         { x: 488, y: 238 },
         { x: 690, y: 238 },
@@ -1423,13 +1658,15 @@ export class Diorama {
       for (let i = 0; i < Math.min(12, battle.walls); i++) {
         const pos = bases[i % bases.length],
           x =
-            pos.x + (pos.x < 590 ? -1 : 1) * Math.floor(i / bases.length) * 28,
-          y = pos.y;
+            ox +
+            pos.x +
+            (pos.x < 590 ? -1 : 1) * Math.floor(i / bases.length) * 28,
+          y = oy + pos.y;
         this.battlement(x, y);
       }
       for (let i = 0; i < Math.min(4, battle.gates); i++) {
-        const x = 490 + (i % 2) * 197,
-          y = 302 - Math.floor(i / 2) * 143;
+        const x = ox + 490 + (i % 2) * 197,
+          y = oy + 302 - Math.floor(i / 2) * 143;
         this.detail
           .fillStyle(0x536b6a)
           .fillRoundedRect(x - 15, y - 28, 30, 33, 2);
@@ -1439,8 +1676,8 @@ export class Diorama {
           .strokeLineShape(new Phaser.Geom.Line(x, y - 23, x, y + 3));
       }
       for (let i = 0; i < Math.min(4, battle.towers); i++) {
-        const x = 478 + (i % 2) * 226,
-          y = 230 - Math.floor(i / 2) * 82;
+        const x = ox + 478 + (i % 2) * 226,
+          y = oy + 230 - Math.floor(i / 2) * 82;
         this.detail
           .fillStyle(0x304e58)
           .fillRoundedRect(x - 12, y - 27, 24, 28, 2);
@@ -1458,8 +1695,8 @@ export class Diorama {
         this.detail.fillStyle(0x25414e).fillRect(x - 1, y - 19, 2, 7);
       }
       for (let i = 0; i < Math.min(8, battle.guards); i++) {
-        const x = (i % 2 ? 660 : 512) + 8 * Math.sin(t * 0.7 + i),
-          y = 245 + Math.floor(i / 2) * 22;
+        const x = ox + (i % 2 ? 660 : 512) + 8 * Math.sin(t * 0.7 + i),
+          y = oy + 245 + Math.floor(i / 2) * 22;
         this.detail
           .fillStyle(0x445f70)
           .fillRoundedRect(x - 5, y - 14, 10, 15, 3);
@@ -1470,12 +1707,13 @@ export class Diorama {
       }
       if (battle.cart) {
         const phase = battle.cartPhase ?? 0;
+        const st = (id: Place) => sites.find((x) => x.id === id)!;
         const path = [
-          { x: 578, y: 428 },
-          { x: 360, y: 395 },
-          { x: 216, y: 210 },
-          { x: 505, y: 133 },
-          { x: 578, y: 428 },
+          st("store"),
+          st("wood"),
+          st("coal"),
+          st("yardCart"),
+          st("store"),
         ];
         const i = Math.min(3, Math.floor(phase * 4)),
           f = phase * 4 - i;
@@ -1494,16 +1732,18 @@ export class Diorama {
       }
       if ((battle.flash ?? 0) > 0) {
         const flash = battle.flash!;
-        this.floor.fillStyle(0xffbc61, flash * 0.15).fillCircle(590, 240, 245);
+        this.floor
+          .fillStyle(0xffbc61, flash * 0.15)
+          .fillCircle(ox + 590, oy + 240, 245);
         this.detail
           .lineStyle(3, 0xffd99c, flash)
-          .strokeCircle(590, 240, 35 + (1 - flash) * 250);
+          .strokeCircle(ox + 590, oy + 240, 35 + (1 - flash) * 250);
       }
       for (const monster of battle.monsters) {
         enemyIds.add(monster.id);
         const image =
           this.enemies.get(monster.id) ??
-          this.image("beast", monster.x, monster.y, 0.68);
+          this.image("beast", monster.x, monster.y, 0.85);
         this.enemies.set(monster.id, image);
         image
           .setPosition(
@@ -1556,7 +1796,7 @@ export class Diorama {
     if (dt >= 0 && dt < 0.95) {
       this.reward
         .setPosition(
-          clamp(this.rewardOrigin.x, 80, 880),
+          clamp(this.rewardOrigin.x, 80, 1360),
           this.rewardOrigin.y - 69 - 23 * dt,
         )
         .setAlpha(clamp((0.95 - dt) * 4));
@@ -1600,10 +1840,10 @@ export class Diorama {
     // Constant snow count across desktop/mobile. Updated positions are derived
     // from elapsed simulation time, so pausing or replaying never adds objects.
     const t = m.age;
-    for (let i = 0; i < 52; i++) {
-      const x = (i * 89.7 + t * (14 + (i % 3) * 7)) % 960;
-      const y = (i * 37.13 + t * (7 + (i % 5) * 3)) % 540;
-      const toStove = Math.hypot(x - 433, y - 280);
+    for (let i = 0; i < 108; i++) {
+      const x = (i * 89.7 + t * (14 + (i % 3) * 7)) % 1440;
+      const y = (i * 37.13 + t * (7 + (i % 5) * 3)) % 900;
+      const toStove = Math.hypot(x - 720, y - 390);
       if (m.fuelled && toStove < m.heat * 0.85) continue;
       this.weather
         .fillStyle(0xffffff, 0.28 + (i % 4) * 0.13)

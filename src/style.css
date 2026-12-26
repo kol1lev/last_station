@@ -1183,3 +1183,74 @@ body:has(#modal:not([hidden])) #plan {
 .meter.heat[data-ignited="false"] #heatTrack > div {
   background: #6eafc9;
 }
+
+/* Recipes appear in the game world. The permanent HUD carries only compact icons. */
+.task-word,
+.action-word {
+  display: none !important;
+}
+#admitBadge {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+}
+#admitBadge .icon {
+  width: 13px;
+  height: 13px;
+  background: #fff7dd;
+  border: 0;
+}
+#admitBadge[data-reason="empty"] {
+  background: #7296a3;
+  box-shadow: 0 2px #527482;
+}
+#admitBadge .icon.cold {
+  clip-path: polygon(
+    45% 0,
+    55% 0,
+    55% 39%,
+    90% 17%,
+    96% 25%,
+    64% 48%,
+    100% 48%,
+    100% 58%,
+    65% 58%,
+    93% 84%,
+    87% 93%,
+    55% 67%,
+    55% 100%,
+    45% 100%,
+    45% 67%,
+    13% 93%,
+    7% 84%,
+    35% 58%,
+    0 58%,
+    0 48%,
+    36% 48%,
+    4% 25%,
+    10% 17%,
+    45% 39%
+  );
+}
+#admitBadge .icon.clock {
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: conic-gradient(#fff 0 25%, transparent 25%);
+}
+#admitBadge .icon.repair {
+  clip-path: polygon(
+    0 0,
+    70% 0,
+    96% 22%,
+    75% 40%,
+    52% 29%,
+    20% 100%,
+    0 85%,
+    34% 18%,
+    0 32%
+  );
+}
+#controlTip {
+  opacity: 0.57;
+}

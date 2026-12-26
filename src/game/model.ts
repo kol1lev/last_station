@@ -1,3 +1,4 @@
+import { POINTS } from "./layout.ts";
 import { toolPrice, type HarvestResource } from "./harvest.ts";
 import { bill, units, type MoneyCost, type Construction } from "./physical.ts";
 import { CoreShift, sites, source, type Place, type Source } from "./core.ts";
@@ -55,6 +56,78 @@ export class Shift extends CoreShift {
         radius: 14,
         progress: pending?.progress ?? 0,
         total: pending?.total ?? (cost ? units(cost) : 0),
+      });
+    }
+    return out;
+  }
+  /** Actual paid and required material counts for diegetic build markers. */
+  recipeAt(id: Place): { icon: string; current: number; needed: number }[] {
+    if (id === "stove" && !this.fixed)
+      return [
+        {
+          icon: "repair",
+          current: this.stoveBuild.wood + this.stoveBuild.scrap,
+          needed: 3,
+        },
+        { icon: "wood", current: this.stoveBuild.wood, needed: 2 },
+        { icon: "scrap", current: this.stoveBuild.scrap, needed: 1 },
+      ];
+    if (id === "stove" && this.fixed) {
+      const req = [
+        {
+          icon: "coal",
+          current: this.fuelled && this.heat >= 96 ? 1 : 0,
+          needed: 1,
+        },
+      ];
+      const pending = this.construction.find((c) => c.site === id);
+      if (!pending && !this.actions(id).some((a) => a.key === "stoker"))
+        return req;
+      if (!pending)
+        return req.concat({
+          icon: "coin",
+          current: 0,
+          needed: roles.stoker.cost,
+        });
+      return req.concat({
+        icon: "coin",
+        current: pending.total - pending.remaining.coins,
+        needed: pending.total,
+      });
+    }
+    if (id === "hall") return [];
+    if (!this.visible().some((s) => s.id === id)) {
+      if (["workshop", "store", "canteen"].includes(id))
+        return [
+          {
+            icon: "guest",
+            current: Math.min(B.firstGuests, this.served),
+            needed: B.firstGuests,
+          },
+        ];
+      if (id === "train")
+        return [
+          {
+            icon: "guest",
+            current: Math.min(B.unlockTrainGuests, this.served),
+            needed: B.unlockTrainGuests,
+          },
+          { icon: "crew", current: Math.min(2, this.crew.length), needed: 2 },
+        ];
+      return [];
+    }
+    const pad = this.pads.find((p) => p.site === id);
+    if (!pad) return [];
+    const cost = this.price(pad.key);
+    if (!cost) return [];
+    let c = this.orderAt(id, pad.key),
+      out: { icon: string; current: number; needed: number }[] = [];
+    for (let k of ["wood", "scrap", "coins"] as const) {
+      if (!cost[k]) continue;
+      out.push({
+        icon: k === "coins" ? "coin" : k,
+        current: cost[k] - (c?.remaining[k] ?? cost[k]),
+        needed: cost[k],
       });
     }
     return out;
@@ -288,7 +361,7 @@ export class Shift extends CoreShift {
       if (k) {
         this.bag[k]--;
         this.stock[k]++;
-        this.fly(k, this.x, this.y - 25, 584, 461);
+        this.fly(k, this.x, this.y - 25, POINTS.store.x, POINTS.store.y);
         this.say("На склад +1");
       }
     }
@@ -329,7 +402,13 @@ export class Shift extends CoreShift {
             this.fly(u.cargo, u.x, u.y - 20, u.x + 15, u.y + 8);
           } else if (u.job === "stoker") {
             if (u.load <= 0) return;
-            this.fly("coal", u.x, u.y - 22, 433, 266);
+            this.fly(
+              "coal",
+              u.x,
+              u.y - 22,
+              POINTS.stove.x,
+              POINTS.stove.y - 17,
+            );
             this.heat = Math.min(100, this.heat + 12.5 * u.load);
             this.fuelled = true;
           } else if (u.job === "cook") this.serve();
@@ -338,7 +417,7 @@ export class Shift extends CoreShift {
         (u) => {
           if (u.cargo === "wood" || u.cargo === "coal") {
             // Crews use standard hand tools and draw from the same regenerating nodes.
-            return this.gatherAt(u.x, u.y, u.cargo, 2, 65);
+            return this.gatherAt(u.x, u.y, u.cargo, 2, 65, false);
           }
           const n = Math.min(this.sourcePiles.scrap, 2);
           this.sourcePiles.scrap -= n;
