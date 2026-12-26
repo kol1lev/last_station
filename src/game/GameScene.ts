@@ -20,11 +20,13 @@ import Phaser from "phaser";
 import { AlphaShift as Shift } from "./alpha.ts";
 import { source } from "./core.ts";
 import { PhaseCue } from "./phase-cue.ts";
+import { StationSound } from "./sound.ts";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 export class GameScene extends Phaser.Scene {
   private shift = new Shift();
   private readonly phaseCue=new PhaseCue();
+  private readonly stationAudio=new StationSound();
   private metrics = metricsForPage();
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private diorama!: Diorama;
@@ -41,6 +43,14 @@ export class GameScene extends Phaser.Scene {
   private focusUntil = 0;
   private infoSignature = "";
   private feedbackUntil = 0;
+  private audioActive(){return !this.halted&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
+  private soundControls(){
+    const button=$("soundToggle"),slider=$<HTMLInputElement>("soundVolume"),volume=Math.round(this.stationAudio.volume*100);
+    button.dataset.muted=String(this.stationAudio.muted);
+    const label=this.stationAudio.muted?"Включить звук":"Выключить звук";
+    button.title=label;button.setAttribute("aria-label",label);button.setAttribute("aria-pressed",String(this.stationAudio.muted));
+    slider.value=String(volume);$("soundVolumeValue").textContent=volume+"%";
+  }
   private showInfo(choice: InfoChoice) {
     this.focusInfo = choice;
     this.focusUntil = this.shift.age + 6;
@@ -121,9 +131,20 @@ export class GameScene extends Phaser.Scene {
     const resumed = readShift();
     this.shift = resumed ?? this.shift;
     this.phaseCue.reset(this.shift.phase);
+    this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.soundControls();
+    const unlockSound=()=>{if(this.audioActive())this.stationAudio.unlock();};
+    window.addEventListener("pointerdown",unlockSound,{passive:true});
+    window.addEventListener("pointerup",unlockSound,{passive:true});
+    window.addEventListener("touchend",unlockSound,{passive:true});
+    window.addEventListener("keydown",unlockSound);
+    $("soundToggle").onclick=()=>{
+      this.stationAudio.setMuted(!this.stationAudio.muted);this.soundControls();
+      if(!this.stationAudio.muted&&this.audioActive())this.stationAudio.unlock();
+    };
+    $<HTMLInputElement>("soundVolume").oninput=(e)=>{this.stationAudio.setVolume(Number((e.target as HTMLInputElement).value)/100);this.soundControls();};
     this.metrics.begin(this.shift, !!resumed);
     this.nextSave = this.shift.age + 5;
-    window.addEventListener("pagehide", () => persist(this.shift));
+    window.addEventListener("pagehide", () => {persist(this.shift);this.stationAudio.setActive(false);});
     const kb = this.input.keyboard;
     if (kb)
       this.keys = kb.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT") as typeof this.keys;
@@ -206,6 +227,7 @@ export class GameScene extends Phaser.Scene {
       this.dest = undefined;
       this.stick.reset();
       this.halted = false;
+      this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.stationAudio.unlock();
       this.lastUI = "";
       this.lastNotice = -1;
       this.focusInfo = undefined;
@@ -218,11 +240,13 @@ export class GameScene extends Phaser.Scene {
     };
     $("resume").onclick = () => {
       this.halted = false;
+      this.stationAudio.setActive(this.audioActive());this.stationAudio.unlock();
       this.renderUI();
     };
     const toggle = () => {
       if (this.shift.done || this.shift.lost) return;
       this.halted = !this.halted;
+      this.stationAudio.setActive(this.audioActive());if(this.audioActive())this.stationAudio.unlock();
       this.shift.resetUpgradeHold();
       this.dest = undefined;
       this.stick.reset();
@@ -238,6 +262,7 @@ export class GameScene extends Phaser.Scene {
       }
     });
     document.addEventListener("visibilitychange", () => {
+      if(document.hidden)this.stationAudio.setActive(false);
       if (
         document.hidden &&
         !this.halted &&
@@ -604,6 +629,7 @@ export class GameScene extends Phaser.Scene {
         28,
       );
     }
+    this.stationAudio.observe(m,this.audioActive());
     this.metrics.observe(m);
     if (m.age >= this.nextSave) {
       persist(m);

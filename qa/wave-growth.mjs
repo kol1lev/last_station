@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import {AlphaShift} from "../src/game/alpha.ts";
 import {Battle,WAVE_ENEMY_COUNTS,waveEnemyCount,MAX_ACTIVE_ENEMIES} from "../src/game/battle.ts";
 import {serialize,restore} from "../src/game/save.ts";
-assert.equal(waveEnemyCount(10),92);
-assert.deepEqual(WAVE_ENEMY_COUNTS,[8,12,18,26,34,44,56]);
+assert.equal(waveEnemyCount(10),184);
+assert.deepEqual(WAVE_ENEMY_COUNTS,[16,24,36,52,68,88,112]);
 assert(WAVE_ENEMY_COUNTS.every((n,i)=>i===0||n>WAVE_ENEMY_COUNTS[i-1]));
 const b=new Battle(),counts=[],allIds=new Set();
 let rewards=0;
@@ -27,7 +27,7 @@ for(let wave=1;wave<=10;wave++){
   for(let i=1;i<times.length;i++)assert(Math.abs(times[i]-times[i-1]-2.25)<.055);
   assert.equal(b.pending,0);counts.push(ids.length);
 }
-assert.equal(allIds.size,438);assert(b.between&&b.wave===10);
+assert.equal(allIds.size,876);assert(b.between&&b.wave===10);
 const shift=new AlphaShift();Object.assign(shift,{phase:3,fixed:true,fuelled:true,heat:90,served:14,queue:0,passengers:[]});
 shift.battle=new Battle();Object.assign(shift.battle,{wave:4,engaged:true,pending:2,nextId:20,spawnDelay:.3});
 shift.battle.monsters=[{id:19,x:1300,y:700,hp:8,maxHp:32,speed:0,fort:"fort-4",passed:true}];
@@ -35,17 +35,17 @@ let loaded=restore(serialize(shift));assert(loaded);
 assert.equal(loaded.battle.pending,2);assert.equal(loaded.battle.nextId,20);assert.deepEqual(loaded.battle.monsters,shift.battle.monsters);
 const r=loaded.battle;let oldSpawns=0;for(let i=0;i<250&&!r.between;i++){const before=r.nextId;r.tick(.05,()=>{},()=>{});oldSpawns+=r.nextId-before;r.monsters=[];}
 assert.equal(oldSpawns,2);assert.equal(r.wave,4);assert(r.between);
-r.rest=0;r.tick(.05,()=>{},()=>{});assert.equal(r.wave,5);assert.equal(r.pending+1,34);
+r.rest=0;r.tick(.05,()=>{},()=>{});assert.equal(r.wave,5);assert.equal(r.pending+1,68);
 const live=restore(serialize(loaded));assert.equal(live.battle.pending,r.pending);assert.equal(live.battle.nextId,r.nextId);
 // Old completed wave seven keeps counting instead of becoming terminal.
 const old=JSON.parse(serialize(shift));Object.assign(old.state.battle,{wave:7,engaged:false,pending:0,monsters:[],rest:.1,boarding:false});delete old.state.battle.boardingAt;
 const continued=restore(JSON.stringify(old));assert(continued);
 for(let i=0;i<5;i++)continued.battle.tick(.05,()=>{},()=>{});
-assert.equal(continued.battle.wave,8);assert.equal(continued.battle.pending,67);
-const higher=restore(serialize(continued));assert.equal(higher.battle.wave,8);assert.equal(higher.battle.pending,67);
+assert.equal(continued.battle.wave,8);assert.equal(continued.battle.pending,135);
+const higher=restore(serialize(continued));assert.equal(higher.battle.wave,8);assert.equal(higher.battle.pending,135);
 // The concurrency guard never destroys or skips remaining wave members.
-const cap=new Battle();Object.assign(cap,{wave:10,engaged:true,pending:92,nextId:200,spawnDelay:0});
+const cap=new Battle();Object.assign(cap,{wave:10,engaged:true,pending:184,nextId:200,spawnDelay:0});
 cap.monsters=Array.from({length:MAX_ACTIVE_ENEMIES},(_,i)=>({id:i,x:2450,y:1450,hp:100,maxHp:100,speed:0,fort:"fort-9",passed:false}));
-cap.tick(.05,()=>{},()=>{});assert.equal(cap.monsters.length,MAX_ACTIVE_ENEMIES);assert.equal(cap.pending,92);
-cap.monsters.pop();cap.tick(.05,()=>{},()=>{});assert.equal(cap.monsters.length,MAX_ACTIVE_ENEMIES);assert.equal(cap.pending,91);assert.equal(cap.nextId,201);
+cap.tick(.05,()=>{},()=>{});assert.equal(cap.monsters.length,MAX_ACTIVE_ENEMIES);assert.equal(cap.pending,184);
+cap.monsters.pop();cap.tick(.05,()=>{},()=>{});assert.equal(cap.monsters.length,MAX_ACTIVE_ENEMIES);assert.equal(cap.pending,183);assert.equal(cap.nextId,201);
 console.log("PASS actual endless wave counts",counts.join("/"),"total",allIds.size,"unchanged 2.25s cadence, wave8 old save, pending preserved at live cap");

@@ -117,7 +117,7 @@ console.log(
   Math.round(undefended.age),
 );
 act("archerTower", "archerTower");
-act("archerTower", "archer");
+for(let i=0;i<3&&m.battle.archers.length<3&&m.coins>=12;i++)act("archerTower", "archer");
 act("fort-4", "wall");
 act("workshop","sword");
 let last = -1;

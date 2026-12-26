@@ -34,6 +34,7 @@
             <span>СЕВЕРНАЯ ЛИНИЯ</span>
             <h2></h2>
             <p></p>
+            <div id="audioSettings" class="audio-settings"><label for="soundVolume">Громкость</label><input type="range" id="soundVolume" min="0" max="100" step="5" value="55" aria-label="Громкость звуков игры"><output id="soundVolumeValue" for="soundVolume">55%</output></div>
             <button id="resume">Продолжить</button
             ><button id="again">Новая смена</button>
           </div>
@@ -130,6 +131,9 @@
         </summary>
         <nav id="stops" aria-label="Маршрут по станции"></nav>
       </details>
+      <button id="soundToggle" type="button" aria-label="Выключить звук" aria-pressed="false" title="Выключить звук" data-muted="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" stroke-width="1.2"/><g class="sound-on"><path d="M15 9a4.2 4.2 0 0 1 0 6M17.8 6a8.4 8.4 0 0 1 0 12"/></g><path class="sound-off" d="m15.5 9 5.5 6m0-6-5.5 6"/></svg>
+      </button>
       <aside id="siteInfo" hidden aria-live="polite">
         <button id="closeInfo" aria-label="Закрыть подсказку">×</button
         ><strong id="infoTitle"></strong>

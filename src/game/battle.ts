@@ -6,10 +6,10 @@ import type { MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
-/** Increasing opening progression, then an endless twelve-enemy increment.
+/** Increasing opening progression, then an endless twenty-four-enemy increment.
  * An active saved wave keeps its already assigned pending count. */
-export const WAVE_ENEMY_COUNTS=[8,12,18,26,34,44,56] as const;
-export const waveEnemyCount=(wave:number)=>WAVE_ENEMY_COUNTS[wave-1]??(WAVE_ENEMY_COUNTS.at(-1)!+12*(wave-WAVE_ENEMY_COUNTS.length));
+export const WAVE_ENEMY_COUNTS=[16,24,36,52,68,88,112] as const;
+export const waveEnemyCount=(wave:number)=>WAVE_ENEMY_COUNTS[wave-1]??(WAVE_ENEMY_COUNTS.at(-1)!+24*(wave-WAVE_ENEMY_COUNTS.length));
 export const MAX_ACTIVE_ENEMIES=36;
 // Only this receiving platform contributes to overall integrity; the
 // station building now has its own independent HP.
