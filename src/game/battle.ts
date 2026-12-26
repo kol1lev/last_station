@@ -5,7 +5,10 @@ import { ARCHER_TOWER } from "./layout.ts";
 import { B } from "./balance.ts";
 import {STRUCTURES,structurePoint,structureOnPath,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS,type StructureId} from "./structures.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
-export const WAVES = 7;
+/** More troops arrive in every successive storm; an active saved wave
+ * keeps its already assigned pending count. */
+export const WAVE_ENEMY_COUNTS=[4,6,9,13,17,22,28] as const;
+export const WAVES = WAVE_ENEMY_COUNTS.length;
 // Only this receiving platform contributes to overall integrity; the
 // station building now has its own independent HP.
 export {PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS} from "./structures.ts";
@@ -271,7 +274,7 @@ export class Battle {
       if (this.rest <= 0) {
         this.engaged = true;
         this.wave++;
-        this.pending = 3 + this.wave;
+        this.pending = WAVE_ENEMY_COUNTS[this.wave-1];
         this.spawnDelay = 0;
         onWave(
           "Метель " + this.wave + " / " + WAVES + " · твари на подходе!",
