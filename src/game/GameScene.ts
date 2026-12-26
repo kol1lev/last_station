@@ -1,3 +1,4 @@
+import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
 import { readShift, persist, clearShift } from "./save.ts";
 import { targetFor, stopLabel } from "./guidance.ts";
@@ -19,6 +20,8 @@ export class GameScene extends Phaser.Scene {
   private nextSave = 5;
   private finishedSaved = false;
   private noticeSince = 0;
+  private stick!: FloatingStick;
+  private actionSignature = "";
   constructor() {
     super("GameScene");
   }
@@ -35,16 +38,46 @@ export class GameScene extends Phaser.Scene {
     if (kb)
       this.keys = kb.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT") as typeof this.keys;
     this.diorama = new Diorama(this);
-    this.input.on("pointerdown", (p: Phaser.Input.Pointer) => {
-      if (!this.halted && !this.shift.done && !this.shift.lost) {
-        let w = this.cameras.main.getWorldPoint(p.x, p.y);
+    const ready = () => !this.halted && !this.shift.done && !this.shift.lost;
+    this.stick = new FloatingStick(
+      this.game.canvas,
+      $("stick"),
+      (x, y) => {
+        let w = this.cameras.main.getWorldPoint(x, y);
+        const pad = this.shift.pads.find(
+          (p) => Math.hypot(p.x - w.x, p.y - w.y) < p.radius + 6,
+        );
+        if (pad) {
+          this.dest = { x: pad.x, y: pad.y };
+          return;
+        }
         const node = this.shift
           .visible()
           .find(
-            (s) => Math.abs(s.x - w.x) < 45 && w.y > s.y - 67 && w.y < s.y + 15,
+            (s) => Math.abs(s.x - w.x) < 38 && w.y > s.y - 58 && w.y < s.y + 28,
           );
+        if (node && this.shift.near()?.id === node.id) {
+          const order = this.shift.construction.find((c) => c.site === node.id);
+          if (order) {
+            this.shift.purchase(order.key);
+            return;
+          }
+        }
         this.dest = node ? { x: node.x, y: node.y } : w;
-      }
+      },
+      ready,
+      (touch) => {
+        this.dest = undefined;
+        $("app").dataset.input = touch ? "touch" : "mouse";
+      },
+    );
+    $("app").dataset.input = matchMedia("(pointer:coarse)").matches
+      ? "touch"
+      : "mouse";
+    window.addEventListener("blur", () => {
+      this.dest = undefined;
+      this.input.keyboard?.resetKeys();
+      this.stick.reset();
     });
     $("again").onclick = () => {
       this.metrics.finish(this.shift, "restart");
@@ -54,6 +87,7 @@ export class GameScene extends Phaser.Scene {
       this.shift = new Shift();
       this.metrics.begin(this.shift, false);
       this.dest = undefined;
+      this.stick.reset();
       this.halted = false;
       this.lastUI = "";
       this.lastNotice = -1;
@@ -67,6 +101,7 @@ export class GameScene extends Phaser.Scene {
       if (this.shift.done || this.shift.lost) return;
       this.halted = !this.halted;
       this.dest = undefined;
+      this.stick.reset();
       this.input.keyboard?.resetKeys();
       this.renderUI();
     };
@@ -93,11 +128,12 @@ export class GameScene extends Phaser.Scene {
   }
   private resize() {
     const { width: w, height: h } = this.scale;
-    const z = Math.min(w / (w < 550 ? 490 : 730), h / 450);
+    // Match the avatar to the viewport; camera fills the entire screen and follows continuously.
+    const z = Math.max(w / (w < h ? 440 : 715), h / (w < h ? 510 : 480));
     this.cameras.main
       .setBounds(0, 0, 960, 540)
-      .setZoom(Math.max(0.18, z, w / 960, h / 540))
-      .startFollow(this.diorama.actor, true, 0.14, 0.14);
+      .setZoom(Math.max(0.65, z))
+      .startFollow(this.diorama.actor, true, 0.1, 0.1);
   }
   private renderUI() {
     let m = this.shift;
@@ -113,6 +149,9 @@ export class GameScene extends Phaser.Scene {
       m.bag.wood,
       m.bag.scrap,
       m.bag.coal,
+      m.stoveBuild.wood,
+      m.stoveBuild.scrap,
+      m.construction.map((c) => c.key + ":" + c.progress),
       site?.id,
       m.fixed,
       m.crew.length,
@@ -127,8 +166,22 @@ export class GameScene extends Phaser.Scene {
     if (summary === this.lastUI) return;
     this.lastUI = summary;
     $("app").dataset.phase = String(m.phase);
+    $("warmth").textContent = Math.ceil(m.heat) + "%";
+    $("heatTrack").firstElementChild?.setAttribute(
+      "style",
+      "width:" + m.heat + "%",
+    );
+    $("tokens").textContent = String(m.coins);
+    for (let k of ["wood", "scrap", "coal"] as const)
+      $(k).textContent = String(m.bag[k]);
+    $("guestCount").lastElementChild!.textContent = String(m.served);
+    $("stock").hidden = m.phase < 2;
+    $("stock").textContent =
+      "Склад: " + m.stock.wood + " дос. · " + m.stock.scrap + " мет.";
+    $("app").dataset.active = Number(m.age > 6).toString();
+
     let tgt = targetFor(m);
-    $("route").textContent = "Цель: " + stopLabel(tgt);
+    $("route").textContent = "Маршрут: " + stopLabel(tgt);
     ($("route") as HTMLButtonElement).disabled =
       this.halted || m.done || m.lost;
     $("route").onclick = () => {
@@ -184,19 +237,36 @@ export class GameScene extends Phaser.Scene {
             : site.id === "stove" && !m.fixed
               ? "ремонт: 2 доски, 1 металл"
               : "дежурная точка")
-      : "Коснись объекта или подойди к нему";
+      : "";
     let actions = $("actions");
-    actions.replaceChildren();
-    for (let a of this.halted || m.lost || m.done ? [] : m.actions(site?.id)) {
-      let b = document.createElement("button");
-      b.dataset.action = a.key;
-      b.textContent = a.label;
-      b.onclick = () => {
-        if (this.halted || this.shift.lost || this.shift.done) return;
-        this.shift.purchase(a.key);
-        this.renderUI();
+    const choices = this.halted || m.lost || m.done ? [] : m.actions(site?.id);
+    const display = choices.map((a) => {
+      const c = site ? m.orderAt(site.id, a.key) : undefined;
+      return {
+        ...a,
+        text: c ? c.label + " " + c.progress + "/" + c.total : a.label,
+        pending: !!c,
       };
-      actions.append(b);
+    });
+    const sig = JSON.stringify(display);
+    // Keep the DOM buttons (and mobile finger target) stable while thermal counters update.
+    if (sig !== this.actionSignature) {
+      const scroll = actions.scrollLeft;
+      this.actionSignature = sig;
+      actions.replaceChildren();
+      for (const a of display) {
+        let b = document.createElement("button");
+        b.dataset.action = a.key;
+        b.dataset.pending = String(a.pending);
+        b.textContent = a.text;
+        b.onclick = () => {
+          if (this.halted || this.shift.lost || this.shift.done) return;
+          this.shift.purchase(a.key);
+          this.renderUI();
+        };
+        actions.append(b);
+      }
+      actions.scrollLeft = scroll;
     }
     $("modal").hidden = !m.done && !m.lost && !this.halted;
     if (!$("modal").hidden) {
@@ -219,6 +289,15 @@ export class GameScene extends Phaser.Scene {
         dx = +(k.D.isDown || k.RIGHT.isDown) - +(k.A.isDown || k.LEFT.isDown);
         dy = +(k.S.isDown || k.DOWN.isDown) - +(k.W.isDown || k.UP.isDown);
       }
+      if (dx || dy) {
+        this.dest = undefined;
+        this.stick.reset();
+        $("app").dataset.input = "mouse";
+      } else if (Math.hypot(this.stick.vector.x, this.stick.vector.y) > 0.03) {
+        dx = this.stick.vector.x;
+        dy = this.stick.vector.y;
+        this.dest = undefined;
+      }
       if (dx || dy) this.dest = undefined;
       else if (this.dest) {
         dx = this.dest.x - m.x;
@@ -226,6 +305,10 @@ export class GameScene extends Phaser.Scene {
         if (Math.hypot(dx, dy) < 5) {
           dx = dy = 0;
           this.dest = undefined;
+        } else {
+          const d = Math.hypot(dx, dy);
+          dx /= d;
+          dy /= d;
         }
       }
       m.tick(ms / 1000, dx, dy);
@@ -248,9 +331,15 @@ export class GameScene extends Phaser.Scene {
     if (m.noticeId !== this.lastNotice) {
       this.lastNotice = m.noticeId;
       this.noticeSince = m.age;
-      $("toast").textContent = m.notice;
+      $("toast").textContent =
+        m.noticeId === 1 ||
+        m.notice.startsWith("+1") ||
+        m.notice.includes("Ремонт печи:") ||
+        m.notice.includes("Пассажир в тепле")
+          ? ""
+          : m.notice;
     }
-    if (m.age - this.noticeSince > 4.8) $("toast").textContent = "";
+    if (m.age - this.noticeSince > 2.4) $("toast").textContent = "";
     this.renderUI();
   }
 }

@@ -1,0 +1,47 @@
+import { B } from "./balance.ts";
+import type { Place, Source } from "./core.ts";
+export type Resource = Source | "coin";
+export type Transfer = {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  resource: Resource;
+  seq: number;
+  age: number;
+};
+export type MoneyCost = { wood: number; scrap: number; coins: number };
+export type Construction = {
+  key: string;
+  site: Place;
+  label: string;
+  progress: number;
+  total: number;
+  remaining: MoneyCost;
+};
+export type Passenger = {
+  id: number;
+  x: number;
+  y: number;
+  state: "arrive" | "wait" | "leave";
+};
+export function walkPassenger(p: Passenger, x: number, y: number, dt: number) {
+  const dx = x - p.x,
+    dy = y - p.y,
+    d = Math.hypot(dx, dy),
+    step = B.passengerSpeed * dt;
+  if (d <= step) {
+    p.x = x;
+    p.y = y;
+    return true;
+  }
+  p.x += (dx / d) * step;
+  p.y += (dy / d) * step;
+  return false;
+}
+export const bill = (coins: number, wood = 0, scrap = 0): MoneyCost => ({
+  wood,
+  scrap,
+  coins,
+});
+export const units = (c: MoneyCost) => c.wood + c.scrap + c.coins;

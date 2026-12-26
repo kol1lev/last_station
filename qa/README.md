@@ -8,3 +8,6 @@
 - `qa/offline-smoke.py`: после `npm run offline` открывает HTML прямо с диска (file://), проверяет реальный сбор досок и отсутствие HTTP(S)-запросов.
 
 Дополнительный независимо составленный оптимизированный маршрут без обходов: `node qa/independent-route.mjs`.
+
+- `qa/physical-yard.mjs`: модельные тесты поштучной доставки, частичных заказов и миграции сохранения.
+- `qa/fullscreen-smoke.py`: настоящий fullscreen canvas, WASD, пауза, CDP drag на двух ориентациях. `STATION_EVIDENCE` задаёт папку снимков.

@@ -1,17 +1,25 @@
 import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
-import type { Shift } from "./model";
+import type { AlphaShift as Shift } from "./alpha";
+import { targetFor } from "./guidance";
+import type { Resource } from "./physical";
 import type { Job } from "./crew";
 import { B } from "./balance";
 
 const ART = {
   yard: [960, 540, 0xdce9e1],
+  "water-tower": [90, 132, 0xbd7753],
+  "platform-bench": [76, 47, 0x926f51],
+  baggage: [62, 51, 0xc69251],
+  worksite: [145, 87, 0x90a9ae],
   coal: [112, 104, 0x405562],
   wood: [112, 104, 0xb79667],
   scrap: [112, 104, 0x64838b],
   stove: [112, 104, 0x35575e],
   "stove-cold": [112, 104, 0x35575e],
-  hall: [164, 128, 0xa8795b],
+  "stove-base": [112, 104, 0x9c8d78],
+  "stove-frame": [112, 104, 0x928273],
+  hall: [188, 139, 0xa8795b],
   workshop: [164, 128, 0x546d79],
   store: [164, 128, 0x8c7058],
   canteen: [164, 128, 0xcc8a65],
@@ -75,7 +83,15 @@ export class Diorama {
   private readonly weather: Phaser.GameObjects.Graphics;
   private readonly reward: Phaser.GameObjects.Text;
   private readonly queueLabel: Phaser.GameObjects.Text;
-  private readonly cargoLabel: Phaser.GameObjects.Text;
+  private readonly handCargo: Phaser.GameObjects.Graphics;
+  private readonly goalTag: Phaser.GameObjects.Text;
+  private readonly goalArrow: Phaser.GameObjects.Graphics;
+  private readonly orderTag: Phaser.GameObjects.Text;
+  private readonly sourceStacks: Phaser.GameObjects.Graphics;
+  private readonly piles = new Map<Place, Phaser.GameObjects.Graphics>();
+  private readonly padLabels = new Map<Place, Phaser.GameObjects.Text>();
+  private previouslyVisible = new Set<Place>();
+  private revealTime = new Map<Place, number>();
   private previousPosition: Point = { x: 0, y: 0 };
   private lastNotice = -1;
   private lastTime = -1;
@@ -95,15 +111,34 @@ export class Diorama {
       scene.load.svg(
         tex(name),
         embedded?.[name] ?? import.meta.env.BASE_URL + "art/" + name + ".svg",
+        { scale: name === "yard" ? 1.5 : 2 },
       );
     }
   }
 
   constructor(private readonly scene: Phaser.Scene) {
-    this.ensureTexture("stove-cold");
+    for (const k of [
+      "stove-cold",
+      "stove-base",
+      "stove-frame",
+      "worksite",
+    ] as ArtKey[])
+      this.ensureTexture(k);
+    // These original, depth-sorted props mark activity areas without becoming invisible walls.
+    for (const [name, x, y, size] of [
+      ["water-tower", 325, 166, 0.76],
+      ["platform-bench", 487, 211, 0.47],
+      ["platform-bench", 491, 229, 0.46],
+      ["baggage", 646, 245, 0.51],
+      ["baggage", 837, 152, 0.46],
+      ["platform-bench", 536, 388, 0.43],
+      ["baggage", 260, 388, 0.44],
+    ] as const)
+      this.image(name, x, y, size).setDepth(y - 1);
     this.image("yard", 0, 0, 1).setOrigin(0).setDepth(-30);
     this.floor = scene.add.graphics().setDepth(-3);
     this.detail = scene.add.graphics().setDepth(650);
+    this.sourceStacks = scene.add.graphics().setDepth(615);
     this.weather = scene.add.graphics().setDepth(780);
 
     for (let i = 0; i < 2; i++) {
@@ -134,21 +169,38 @@ export class Diorama {
         .setVisible(false);
       if (isTrain) image.setRotation(0.041);
       const label = scene.add
-        .text(site.x, site.y + 17, site.name.toUpperCase(), {
+        .text(site.x, site.y + 16, site.name, {
           fontFamily: "system-ui, sans-serif",
-          fontSize: "15px",
+          fontSize: "11px",
           fontStyle: "bold",
           color: "#f5f6ec",
-          backgroundColor: "#2e4f5d",
-          padding: { x: 7, y: 3 },
+          backgroundColor: "#27485bed",
+          padding: { x: 5, y: 2 },
         })
         .setOrigin(0.5, 0)
         .setDepth(620)
         .setVisible(false);
+      if (source(site.id))
+        this.piles.set(site.id, scene.add.graphics().setDepth(site.y - 4));
+      this.padLabels.set(
+        site.id,
+        scene.add
+          .text(0, 0, "", {
+            fontFamily: "system-ui,sans-serif",
+            fontSize: "9px",
+            fontStyle: "bold",
+            color: "#fff7d1",
+            backgroundColor: "#285849",
+            padding: { x: 4, y: 2 },
+          })
+          .setOrigin(0.5)
+          .setDepth(636)
+          .setVisible(false),
+      );
       this.places.push({ site, image, label });
     }
 
-    for (let i = 0; i < Math.min(20, B.maxQueue); i++) {
+    for (let i = 0; i < B.maxQueue + 5; i++) {
       const guest = this.image("guest", 0, 0, 0.55).setVisible(false);
       this.guests.push(guest);
     }
@@ -157,9 +209,12 @@ export class Diorama {
       this.helpers.push(helper);
     }
 
-    this.keeper = this.image("keeper", 0, 0, 0.9);
+    this.keeper = this.image("keeper", 0, 0, 0.79);
+    this.handCargo = scene.add.graphics();
     // Removing this image from the main display list is handled by Container.
-    this.actor = scene.add.container(350, 210, [this.keeper]).setDepth(210);
+    this.actor = scene.add
+      .container(350, 320, [this.keeper, this.handCargo])
+      .setDepth(210);
     this.reward = scene.add
       .text(0, 0, "", {
         fontFamily: "system-ui, sans-serif",
@@ -167,7 +222,7 @@ export class Diorama {
         fontStyle: "bold",
         color: "#ffda82",
         backgroundColor: "#223b48",
-        padding: { x: 7, y: 3 },
+        padding: { x: 5, y: 2 },
         stroke: "#223b48",
         strokeThickness: 1,
       })
@@ -185,18 +240,39 @@ export class Diorama {
       })
       .setOrigin(0.5, 0)
       .setDepth(625);
-    this.cargoLabel = scene.add
+    this.goalArrow = scene.add.graphics().setDepth(760);
+    this.goalTag = scene.add
       .text(0, 0, "", {
         fontFamily: "system-ui, sans-serif",
-        fontSize: "12px",
+        fontSize: "11px",
         fontStyle: "bold",
-        color: "#ffffff",
-        backgroundColor: "#3d5962",
-        padding: { x: 4, y: 1 },
+        color: "#fff4d5",
+        backgroundColor: "#2d4f63",
+        padding: { x: 5, y: 2 },
       })
-      .setOrigin(0.5)
-      .setDepth(640)
-      .setVisible(false);
+      .setOrigin(0.5, 0)
+      .setDepth(762);
+    this.orderTag = scene.add
+      .text(0, 0, "", {
+        fontFamily: "system-ui, sans-serif",
+        fontSize: "11px",
+        fontStyle: "bold",
+        color: "#fffde7",
+        backgroundColor: "#457462",
+        padding: { x: 5, y: 2 },
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(641);
+    // Rasterize at twice the logical pixel density to keep letters sharp under camera zoom.
+    for (const text of [
+      this.reward,
+      this.queueLabel,
+      this.goalTag,
+      this.orderTag,
+      ...this.places.map((p) => p.label),
+      ...this.padLabels.values(),
+    ])
+      text.setResolution(2);
   }
 
   private ensureTexture(name: ArtKey): string {
@@ -255,13 +331,20 @@ export class Diorama {
       this.rewardStart = -10;
       this.facingLeft = false;
       this.boardingSince = -1;
+      this.previouslyVisible.clear();
+      this.revealTime.clear();
     }
     this.lastTime = t;
     this.lastPhase = m.phase;
     const active = m.near()?.id;
+    const objective = targetFor(m);
     const available = new Set(m.visible().map((s) => s.id));
     this.floor.clear();
     this.detail.clear();
+    this.sourceStacks.clear();
+    this.goalArrow.clear();
+    this.goalTag.setVisible(false);
+    this.orderTag.setVisible(false);
     this.weather.clear();
 
     const departing = battle?.departure ?? -1;
@@ -286,15 +369,61 @@ export class Diorama {
         !["defense", "siding", "yardCart"].includes(site.id);
       image
         .setVisible(shown || lockedDepot || dormant)
-        .setAlpha(shown ? 1 : lockedDepot ? 0.63 : 0.36);
-      label.setVisible(shown);
-      const labelColor = active === site.id ? "#d07c3f" : "#2e4f5d";
+        .setAlpha(shown ? 1 : lockedDepot ? 0.9 : 0.91);
+      if (dormant) {
+        if (image.texture.key !== tex("worksite"))
+          image.setTexture(tex("worksite")).setDisplaySize(112, 71);
+      } else if (
+        shown &&
+        site.id !== "stove" &&
+        image.texture.key !== tex(site.id)
+      ) {
+        image
+          .setTexture(tex(site.id))
+          .setDisplaySize(ART[site.id][0] * 0.8, ART[site.id][1] * 0.8);
+        this.revealTime.set(site.id, t);
+      }
+      if (shown && !this.previouslyVisible.has(site.id))
+        this.previouslyVisible.add(site.id);
+      // Shallow directional cast shadows sit on the ground behind all feet.
+      if (shown || dormant || lockedDepot) {
+        const half = source(site.id) ? 23 : site.id === "stove" ? 21 : 43;
+        const px = site.x,
+          py = site.y - 13;
+        this.floor
+          .fillStyle(0x547d90, dormant ? 0.08 : 0.16)
+          .fillPoints(
+            [
+              new Phaser.Math.Vector2(px - half, py - 5),
+              new Phaser.Math.Vector2(px + half, py - 11),
+              new Phaser.Math.Vector2(px + half + 18, py + 1),
+              new Phaser.Math.Vector2(px - half + 16, py + 9),
+            ],
+            true,
+          );
+      }
+      label.setVisible(
+        shown &&
+          (active === site.id ||
+            site.id === objective ||
+            Math.hypot(m.x - site.x, m.y - site.y) < 99),
+      );
+      const labelColor = active === site.id ? "#925831" : "#2b4c5d";
       if (label.style.backgroundColor !== labelColor)
         label.setBackgroundColor(labelColor);
       const x = site.x,
         y = site.y;
       if (site.id === "stove") {
-        const key = tex(m.fuelled && m.heat > 0 ? "stove" : "stove-cold");
+        const parts = m.stoveBuild.wood + m.stoveBuild.scrap;
+        const key = tex(
+          !m.fixed
+            ? parts === 0
+              ? "stove-base"
+              : "stove-frame"
+            : m.fuelled && m.heat > 0
+              ? "stove"
+              : "stove-cold",
+        );
         if (image.texture.key !== key)
           image.setTexture(key).setDisplaySize(112 * 0.84, 104 * 0.84);
         if (m.fuelled && m.heat > 0) {
@@ -323,26 +452,74 @@ export class Diorama {
         }
       }
       if (!shown) continue;
-      this.floor.fillStyle(0x4d7078, 0.09).fillEllipse(x, y, 76, 30);
-      this.floor.lineStyle(1.5, 0x718b88, 0.72).strokeEllipse(x, y, 78, 32);
-      if (active === site.id) {
-        this.floor.lineStyle(3, 0xd78846, 0.95).strokeEllipse(x, y, 86, 36);
-        const progress = clamp(m.work / B.actionSec);
-        // The station pulse is a progress dial independent from the sprite.
-        this.detail
-          .fillStyle(0x304c59, 0.9)
-          .fillRoundedRect(x - 25, y + 44, 50, 6, 3);
-        if (progress > 0.02)
-          this.detail
-            .fillStyle(0xf4b56c)
-            .fillRoundedRect(x - 23, y + 45, 46 * progress, 4, 2);
-      } else if (
-        (site.id === "stove" && !m.fixed) ||
-        (site.id === "hall" && m.queue > 0)
-      ) {
-        this.detail
-          .lineStyle(2, 0xd58b49, 0.48 + 0.34 * Math.sin(t * 2.7))
-          .strokeEllipse(x, y, 85, 36);
+      const order = m.construction.find((c) => c.site === site.id);
+      const isStove = site.id === "stove" && !m.fixed;
+      const isObjective = site.id === objective;
+      const selected = site.id === active;
+      const workPad =
+        !!order ||
+        isStove ||
+        (!source(site.id) && m.phase > 1 && site.id !== "hall");
+      if (workPad || selected || isObjective) {
+        this.pad(
+          x,
+          y + 1,
+          selected || isObjective ? 35 : 29,
+          selected || isObjective ? 14 : 11,
+          order
+            ? 0x83de9b
+            : isObjective
+              ? 0xffbd4e
+              : selected
+                ? 0xfee19b
+                : 0x79a6ab,
+          selected || isObjective || !!order,
+        );
+      }
+      if (order || isStove) {
+        const total = order?.total ?? 3,
+          n = order?.progress ?? m.stoveBuild.wood + m.stoveBuild.scrap,
+          k = clamp(n / Math.max(1, total));
+        this.dockMeter(x, y + 8, k);
+        if (order && (selected || m.zoneSelection?.site === site.id)) {
+          this.orderTag.setVisible(true).setPosition(x, y + 31);
+          const msg = order.label + " · " + n + "/" + total;
+          if (this.orderTag.text !== msg) this.orderTag.setText(msg);
+        }
+        if (isStove && !order && (selected || isObjective)) {
+          const msg = "Печь  " + n + "/3";
+          if (label.text !== msg) label.setText(msg);
+        }
+      } else if (label.text !== site.name) label.setText(site.name);
+      if (source(site.id)) {
+        // Do not paint fake goods into the rack: each individual piece
+        // corresponds to the source simulation and can be carried away.
+        const g = this.piles.get(site.id)!;
+        g.clear();
+        const stock =
+          (
+            m as Shift & {
+              sourcePiles?: Record<"coal" | "wood" | "scrap", number>;
+            }
+          ).sourcePiles?.[site.id] ?? 9;
+        for (let j = 0; j < stock; j++) {
+          let lane = j % 3,
+            layer = Math.floor(j / 3);
+          this.item(
+            g,
+            x + 12 - lane * 7,
+            y - 28 + lane * 3.8 - layer * 5,
+            site.id,
+            site.id === "coal" ? 1.06 : 1.23,
+          );
+        }
+      }
+      if (selected && (source(site.id) || site.id === "hall") && m.work > 0) {
+        this.dockMeter(
+          x,
+          y + 8,
+          clamp(m.work / (source(site.id) ? B.pickupSec : B.actionSec)),
+        );
       }
       if (dest && Math.hypot(dest.x - x, dest.y - y) < 3) {
         this.detail
@@ -370,8 +547,235 @@ export class Diorama {
     this.renderPlayer(m, moving);
     this.renderFeedback(m);
     this.renderWeather(m);
+    this.renderTransfers(m);
+    this.purchasePads(m);
+    this.wayfinder(m, objective);
   }
 
+  private pad(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+    lit: boolean,
+  ) {
+    const g = this.floor,
+      vertices = [
+        [x - w, y],
+        [x, y - h],
+        [x + w, y],
+        [x, y + h],
+      ];
+    g.fillStyle(color, lit ? 0.27 : 0.11).fillPoints(
+      vertices.map(([x, y]) => new Phaser.Math.Vector2(x, y)),
+      true,
+    );
+    g.lineStyle(lit ? 2.4 : 1.4, color, lit ? 0.96 : 0.6);
+    for (let i = 0; i < 4; i++) {
+      const a = vertices[i],
+        b = vertices[(i + 1) % 4];
+      for (let j = 0; j < 5; j++) {
+        const f = j / 5,
+          f1 = (j + 0.63) / 5;
+        g.lineBetween(
+          a[0] + (b[0] - a[0]) * f,
+          a[1] + (b[1] - a[1]) * f,
+          a[0] + (b[0] - a[0]) * f1,
+          a[1] + (b[1] - a[1]) * f1,
+        );
+      }
+    }
+  }
+  private dockMeter(x: number, y: number, v: number) {
+    const g = this.sourceStacks;
+    g.fillStyle(0x254657, 0.86).fillRoundedRect(x - 14, y, 28, 3.8, 1.9);
+    if (v > 0.01)
+      g.fillStyle(0xffc954).fillRoundedRect(x - 13, y + 0.8, 26 * v, 2, 1);
+  }
+  private item(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    resource: Resource,
+    s: number,
+  ) {
+    if (resource === "coin") {
+      g.fillStyle(0xb77728)
+        .fillEllipse(x, y, 10 * s, 7 * s)
+        .fillStyle(0xffd258)
+        .fillEllipse(x, y - 2 * s, 10 * s, 6 * s)
+        .fillStyle(0xffed9c)
+        .fillEllipse(x - 1 * s, y - 2.7 * s, 4 * s, 2 * s);
+      return;
+    }
+    // Rails and planks have a long, skewed top face, unlike coal chunks.
+    const long = resource === "coal" ? 4.7 : 9,
+      depth = resource === "coal" ? 3.8 : 2.4;
+    const u = [long * s, long * 0.29 * s],
+      v = [-depth * s, depth * 0.53 * s],
+      h = (resource === "coal" ? 4.4 : 2.9) * s;
+    const corners = [
+      [x - u[0] - v[0], y - u[1] - v[1]],
+      [x + u[0] - v[0], y + u[1] - v[1]],
+      [x + u[0] + v[0], y + u[1] + v[1]],
+      [x - u[0] + v[0], y - u[1] + v[1]],
+    ];
+    const colors =
+      resource === "wood"
+        ? [0xf6b96c, 0xa46c3d, 0xd48a4a]
+        : resource === "scrap"
+          ? [0xb1d6e0, 0x50758e, 0x728d9f]
+          : [0x536d83, 0x263d50, 0x334f65];
+    const poly = (color: number, ps: number[][]) =>
+      g.fillStyle(color).fillPoints(
+        ps.map(([x, y]) => new Phaser.Math.Vector2(x, y)),
+        true,
+      );
+    const side = (a: number, b: number, c: number) =>
+      poly(c, [
+        corners[a],
+        corners[b],
+        [corners[b][0], corners[b][1] + h],
+        [corners[a][0], corners[a][1] + h],
+      ]);
+    side(1, 2, colors[1]);
+    side(2, 3, colors[2]);
+    poly(colors[0], corners);
+    if (resource === "coal")
+      poly(0x688396, [corners[0], [x, y - 2 * s], corners[1]]);
+    else
+      g.lineStyle(
+        0.85 * s,
+        resource === "wood" ? 0xffd49a : 0xe0f5f3,
+        0.85,
+      ).lineBetween(
+        x - u[0] * 0.8,
+        y - u[1] * 0.8,
+        x + u[0] * 0.7,
+        y + u[1] * 0.7,
+      );
+  }
+  private renderTransfers(m: Shift) {
+    for (const e of m.transfers) {
+      const t = (m.age - e.age) / 0.39;
+      if (t < 0 || t > 1) continue;
+      const f = 1 - (1 - t) * (1 - t),
+        flight = Math.sin(Math.PI * t) * 15;
+      const x = Phaser.Math.Linear(e.fromX, e.toX, f),
+        y = Phaser.Math.Linear(e.fromY, e.toY, f);
+      this.detail.fillStyle(0x456979, 0.15).fillEllipse(x, y + 4, 10, 3.5);
+      this.item(
+        this.detail,
+        x,
+        y - flight,
+        e.resource,
+        0.8 + 0.18 * Math.sin(Math.PI * t),
+      );
+    }
+  }
+  private purchasePads(m: Shift) {
+    const pads =
+      (
+        m as Shift & {
+          pads?: {
+            site: Place;
+            key: string;
+            label: string;
+            x: number;
+            y: number;
+            radius: number;
+          }[];
+        }
+      ).pads ?? [];
+    const seen = new Set<Place>();
+    for (const p of pads) {
+      seen.add(p.site);
+      const r = p.radius || 13,
+        x = p.x,
+        y = p.y;
+      const selected =
+        m.zoneSelection?.key === p.key && m.zoneSelection?.site === p.site;
+      const close = Math.hypot(m.x - x, m.y - y) < 94,
+        inside = Math.hypot(m.x - x, m.y - y) <= r + 1;
+      this.pad(
+        x,
+        y,
+        r * 1.3,
+        r * 0.65,
+        inside || selected ? 0xffcf71 : 0x66bc93,
+        inside || selected,
+      );
+      const g = this.floor;
+      g.fillStyle(0x1c745d, 0.92)
+        .fillCircle(x, y, 5)
+        .lineStyle(1.4, 0xfaf1bd, 0.98)
+        .lineBetween(x - 2.5, y, x + 2.5, y)
+        .lineBetween(x, y - 2.5, x, y + 2.5);
+      const order = m.construction.find(
+        (o) => o.key === p.key && o.site === p.site,
+      );
+      if (order)
+        this.dockMeter(
+          x,
+          y + 5,
+          clamp(order.progress / Math.max(1, order.total)),
+        );
+      const tag = this.padLabels.get(p.site)!;
+      tag.setVisible(close || !!order);
+      if (close || order) {
+        const st = sites.find((s) => s.id === p.site)!,
+          dir = p.x < st.x ? -1 : 1;
+        tag.setPosition(x + dir * 11, y + 15);
+        const price = p.label.match(/\d+\s*(?:жет\.?|монет|₽)/i)?.[0];
+        const msg = order
+          ? order.progress + " / " + order.total
+          : (price ?? p.label.slice(0, 17));
+        if (tag.text !== msg) tag.setText(msg);
+      }
+    }
+    for (const [k, v] of this.padLabels) if (!seen.has(k)) v.setVisible(false);
+  }
+  private wayfinder(m: Shift, id: Place) {
+    if (m.lost || m.done || (m.battle && m.battle.departure >= 0)) return;
+    const to = sites.find((s) => s.id === id);
+    if (!to) return;
+    const dx = to.x - m.x,
+      dy = to.y - m.y,
+      d = Math.hypot(dx, dy);
+    if (d < 48) return;
+    // Guide is attached to the character, so it is visible even when the destination is offscreen.
+    const ux = dx / d,
+      uy = dy / d,
+      nx = -uy,
+      ny = ux,
+      reach = Math.min(58, d - 19),
+      g = this.goalArrow;
+    const wx = m.x + ux * reach,
+      wy = m.y + uy * reach;
+    for (let j = 0; j < 2; j++) {
+      let x = wx - ux * j * 8,
+        y = wy - uy * j * 8;
+      g.lineStyle(5, 0x8a653e, 0.54)
+        .beginPath()
+        .moveTo(x - ux * 6 + nx * 4, y - uy * 6 + ny * 4 + 1.2)
+        .lineTo(x, y + 1.2)
+        .lineTo(x - ux * 6 - nx * 4, y - uy * 6 - ny * 4 + 1.2)
+        .strokePath();
+      g.lineStyle(3.1, 0xffc851, j === 0 ? 0.99 : 0.71)
+        .beginPath()
+        .moveTo(x - ux * 6 + nx * 4, y - uy * 6 + ny * 4)
+        .lineTo(x, y)
+        .lineTo(x - ux * 6 - nx * 4, y - uy * 6 - ny * 4)
+        .strokePath();
+    }
+    const cam = this.scene.cameras.main,
+      view = cam.worldView;
+    if (!m.near() && !view.contains(to.x, to.y) && d > 90) {
+      this.goalTag.setVisible(true).setPosition(wx + nx * 5, wy + 8);
+      if (this.goalTag.text !== to.name) this.goalTag.setText(to.name);
+    }
+  }
   private renderPlayer(m: Shift, moving: boolean) {
     const dx = m.x - this.previousPosition.x;
     if (moving && Math.abs(dx) > 0.025) this.facingLeft = dx < 0;
@@ -384,10 +788,24 @@ export class Diorama {
       .setAngle(step * (moving ? 3.5 : 1));
     this.floor.fillStyle(0xffcf84, 0.35).fillEllipse(m.x, m.y, 37, 17);
     this.floor.lineStyle(2, 0xffd693, 0.96).strokeEllipse(m.x, m.y, 39, 19);
-    const cargo = m.bag.coal + m.bag.wood + m.bag.scrap;
-    this.cargoLabel.setPosition(m.x, m.y - 65).setVisible(cargo > 0);
-    const cargoText = cargo + " в сумке";
-    if (this.cargoLabel.text !== cargoText) this.cargoLabel.setText(cargoText);
+    // One visible carried piece per actual inventory unit, capped in height
+    // and arranged into columns rather than drawing above the top of the view.
+    const g = this.handCargo;
+    g.clear();
+    let i = 0;
+    for (const k of ["wood", "scrap", "coal"] as const)
+      for (let n = 0; n < m.bag[k]; n++, i++) {
+        const col = Math.floor(i / 6),
+          row = i % 6,
+          side = this.facingLeft ? 1 : -1;
+        this.item(
+          g,
+          side * (9 + col * 5),
+          -21 - row * 3.7 - Math.abs(step) * 2 + col,
+          k,
+          0.7,
+        );
+      }
   }
 
   private renderQueue(m: Shift, battle?: BattleView) {
@@ -398,13 +816,16 @@ export class Diorama {
     if (!evacuating) this.boardingSince = -1;
     else if (this.boardingSince < 0 || this.boardingSince > m.age)
       this.boardingSince = m.age;
-    const count = evacuating ? Math.min(this.guests.length, 12) : m.queue;
+    const count = evacuating
+      ? Math.min(this.guests.length, 12)
+      : m.passengers.length;
     for (let i = 0; i < this.guests.length; i++) {
       const guest = this.guests[i];
+      const person = m.passengers[i];
       const row = Math.floor(i / 5),
         column = i % 5;
-      let x = hall.x - 47 + column * 25,
-        y = hall.y + 100 + row * 19;
+      let x = person?.x ?? hall.x - 47 + column * 25,
+        y = person?.y ?? hall.y + 48 + row * 19;
       const progress = evacuating
         ? battle?.boarding
           ? battle.clear
@@ -417,18 +838,27 @@ export class Diorama {
         x = Phaser.Math.Linear(x, depot.x - (i % 2 ? 140 : 270), ease);
         y = Phaser.Math.Linear(y, depot.y - 25 - (i % 2 ? 0 : 5), ease);
       }
+      const walking = evacuating || person?.state !== "wait";
+      if (person && walking && Math.abs(guest.x - x) > 0.08)
+        guest.setFlipX(x < guest.x);
       guest
         .setVisible(i < count && progress < 0.985)
         .setPosition(
           x,
-          y - Math.abs(Math.sin(m.age * (evacuating ? 14 : 2.8) + i)) * 1.75,
+          y -
+            Math.abs(Math.sin(m.age * (walking ? 14 : 2.8) + i)) *
+              (walking ? 2 : 0.4),
         )
         .setDepth(y + 1)
         .setAngle(Math.sin(m.age * 2 + i) * 0.9);
     }
     this.queueLabel
-      .setVisible(!evacuating && m.queue > 0)
-      .setPosition(hall.x, hall.y + 53);
+      .setVisible(
+        !evacuating &&
+          m.queue > 0 &&
+          Math.hypot(m.x - hall.x, m.y - hall.y) < 110,
+      )
+      .setPosition(hall.x + 35, hall.y + 18);
     const text = "Очередь: " + m.queue;
     if (text !== this.queueLabel.text) this.queueLabel.setText(text);
   }
@@ -454,10 +884,22 @@ export class Diorama {
       this.detail
         .fillStyle(color, 1)
         .fillRoundedRect(worker.x - 4, worker.y - 50, 8, 6, 2);
-      if (worker.returning)
-        this.detail
-          .fillStyle(0x6e5a45, 1)
-          .fillRoundedRect(worker.x + 7, worker.y - 22, 11, 10, 2);
+      if (worker.returning && worker.job !== "cook") {
+        const k =
+          worker.job === "porter"
+            ? worker.cargo
+            : worker.job === "stoker"
+              ? "coal"
+              : "scrap";
+        for (let j = 0; j < 2; j++)
+          this.item(
+            this.detail,
+            worker.x + (image.flipX ? 7 : -7),
+            worker.y - 18 - j * 3,
+            k,
+            0.54,
+          );
+      }
     }
   }
 
@@ -610,7 +1052,6 @@ export class Diorama {
     const dt = m.age - this.rewardStart;
     this.reward.setVisible(!!this.rewardText && dt >= 0 && dt < 0.95);
     if (dt >= 0 && dt < 0.95) {
-      this.cargoLabel.setVisible(false);
       this.reward
         .setPosition(
           clamp(this.rewardOrigin.x, 80, 880),

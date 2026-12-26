@@ -6,33 +6,18 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <meta name="theme-color" content="#12292e" />
-    <title>Последний вокзал • Северная линия</title>
+    <meta name="theme-color" content="#5598b1" />
+    <title>Последний вокзал</title>
   </head>
   <body>
     <main id="app">
-      <header>
-        <div>
-          <small>СЕВЕРНАЯ ЖЕЛЕЗНАЯ ДОРОГА &nbsp; / &nbsp; ЛИНИЯ 09</small>
-          <h1>Последний вокзал</h1>
-        </div>
-        <button id="pause" aria-label="Пауза">Пауза</button>
-      </header>
-      <section class="console">
-        <div>
-          <small id="chapter">01 / ПЕРВЫЙ ОГОНЬ</small
-          ><strong id="goal"></strong>
-        </div>
-        <button id="route" title="Проложить маршрут к текущей цели"></button>
-        <div id="readout"></div>
-      </section>
-      <div id="dispatch" hidden></div>
       <section id="field" aria-label="Игровой двор">
         <div id="game"></div>
+        <div id="stick" hidden aria-hidden="true"><span></span></div>
         <div id="toast" role="status"></div>
         <div id="modal" hidden>
-          <div>
-            <small>СЕВЕРНАЯ ЛИНИЯ · ДЕПЕША</small>
+          <div class="dialog">
+            <span>СЕВЕРНАЯ ЛИНИЯ</span>
             <h2></h2>
             <p></p>
             <button id="resume">Продолжить</button
@@ -40,18 +25,69 @@
           </div>
         </div>
       </section>
+      <section id="hud" aria-label="Игровой интерфейс">
+        <div class="mission">
+          <div class="chapter" id="chapter">СЕВЕРНАЯ ЛИНИЯ</div>
+          <h1 id="goal">Почини печь</h1>
+          <button id="route" title="Необязательная помощь с маршрутом">
+            Цель
+          </button>
+        </div>
+        <div class="meters" aria-label="Ресурсы">
+          <div class="primary">
+            <div class="meter heat">
+              <i class="icon fire"></i><span id="warmth">85%</span>
+              <div id="heatTrack"><div></div></div>
+            </div>
+            <div class="meter token">
+              <i class="icon coin"></i><span id="tokens">0</span>
+            </div>
+            <button id="pause" aria-label="Пауза">
+              <i class="pause-icon"></i>
+            </button>
+          </div>
+          <div class="inventory">
+            <div title="Доски">
+              <i class="icon logs"></i><span id="wood">0</span>
+            </div>
+            <div title="Металл">
+              <i class="icon metal"></i><span id="scrap">0</span>
+            </div>
+            <div title="Уголь">
+              <i class="icon coal"></i><span id="coal">0</span>
+            </div>
+            <div id="guestCount" title="Согрето пассажиров">
+              <i class="icon guest"></i><span>0</span>
+            </div>
+          </div>
+          <small id="stock" hidden></small>
+        </div>
+        <output id="readout" class="sr-only"></output>
+        <div id="dispatch" hidden></div>
+      </section>
       <details id="plan">
-        <summary>Схема двора · выбрать, куда идти</summary>
+        <summary aria-label="Карта двора">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="m2 6 6-3 8 3 6-3v15l-6 3-8-3-6 3z M8 3v15M16 6v15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            /></svg
+          ><span>Карта</span>
+        </summary>
         <nav id="stops" aria-label="Маршрут по станции"></nav>
       </details>
-      <footer>
+      <div id="context" aria-live="off">
         <div id="hint"></div>
         <div id="actions"></div>
-        <p>
-          WASD / стрелки или касание земли для движения. У объекта работа идёт
-          автоматически.
-        </p>
-      </footer>
+      </div>
+      <div id="controlTip">
+        <span class="desktop-tip">WASD / стрелки · подойди к площадке</span
+        ><span class="touch-tip">Коснись поля и тяни палец, чтобы идти</span>
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

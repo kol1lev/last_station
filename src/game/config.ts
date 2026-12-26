@@ -6,7 +6,7 @@ export function createGame(parent: string) {
     parent,
     width: 960,
     height: 540,
-    backgroundColor: "#c8dbd6",
+    backgroundColor: "#a1c8d0",
     scene: [GameScene],
     audio: { noAudio: true },
     scale: { mode: Phaser.Scale.RESIZE, autoCenter: Phaser.Scale.CENTER_BOTH },

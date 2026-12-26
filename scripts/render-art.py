@@ -1,0 +1,269 @@
+"""Rebuild the original 2.5D station, scenery, people and material racks.
+Uses only the standard library; all meshes, colours and shapes are authored here.
+The train, coaches, beasts etc. from the previous milestone are preserved.
+Run: python scripts/render-art.py from any working directory.
+"""
+from math import pi,cos,sin,sqrt
+from pathlib import Path
+import random,html
+
+DIR=Path(__file__).resolve().parents[1]/'public'/'art'
+gold='#ffbf48'; amber='#e99437'; teak='#b67e4c'; rust='#ef743d'; blue='#396878'; dark='#254959'; ink='#203d4e'; snow='#e9ffff'; pine='#417e79'; glaze='#81bec6'; iron='#7c9ba7'
+def pts(p):return ' '.join(f'{x:.2f},{y:.2f}' for x,y in p)
+def shade(c,light):
+ rgb=tuple(int(c.lstrip("#")[i:i+2],16) for i in (0,2,4));return '#'+''.join(f'{min(255,max(0,round(i*light))):02x}' for i in rgb)
+def iso(p):x,y,z=p;return (.86*x-.72*y,.32*x+.45*y-.96*z)
+class Mesh:
+ def __init__(s):s.faces=[]
+ def face(s,p,col,light=1):
+  p=list(p);depth=sum(x*0.51+y*.62+z*.47 for x,y,z in p)/len(p)
+  s.faces.append((depth,[iso(q) for q in p],shade(col,light)))
+ def box(s,x,y,z,w,d,h,c):
+  x0=x-w/2;x1=x+w/2;y0=y-d/2;y1=y+d/2;u=z+h
+  s.face([(x1,y0,z),(x1,y1,z),(x1,y1,u),(x1,y0,u)],c,.72)
+  s.face([(x0,y1,z),(x1,y1,z),(x1,y1,u),(x0,y1,u)],c,.9)
+  s.face([(x0,y0,u),(x1,y0,u),(x1,y1,u),(x0,y1,u)],c,1.09)
+ def cyl(s,x,y,z,r,h,c,n=12,top=None,r2=None):
+  r2=r if r2 is None else r2;a=[2*pi*(i+.5)/n for i in range(n)];pts0=[(x+r*cos(a1),y+r*sin(a1),z) for a1 in a];pts1=[(x+r2*cos(a1),y+r2*sin(a1),z+h) for a1 in a]
+  for i in range(n):
+   j=(i+1)%n;ang=(a[i]+pi/n);nx,ny=cos(ang),sin(ang)
+   if nx*.51+ny*.62>-.06:s.face([pts0[i],pts0[j],pts1[j],pts1[i]],c,.80+.17*ny-.09*nx)
+  s.face(pts1,top or c,1.09)
+ def ball(s,x,y,z,rx,ry,rz,c):
+  n=12;nn=7
+  def v(i,j):
+   a=2*pi*i/n;t=-pi/2+pi*j/nn;return(x+rx*cos(t)*cos(a),y+ry*cos(t)*sin(a),z+rz*sin(t))
+  for j in range(nn):
+   for i in range(n):
+    a=2*pi*(i+.5)/n;t=-pi/2+pi*(j+.5)/nn
+    vx,vy,vz=cos(t)*cos(a),cos(t)*sin(a),sin(t)
+    if vx*.51+vy*.62+vz*.47<0:continue
+    s.face([v(i,j),v(i+1,j),v(i+1,j+1),v(i,j+1)],c,.81+vy*.11-vx*.13+vz*.18)
+ def blockroof(s,x,y,z,w,d,h,c):
+  l=x-w/2;r=x+w/2;a=y-d/2;b=y+d/2
+  s.face([(r,a,z),(r,b,z),(r,y,z+h)],c,.62);s.face([(l,b,z),(r,b,z),(r,y,z+h),(l,y,z+h)],c,1.04);s.face([(l,a,z),(r,a,z),(r,y,z+h),(l,y,z+h)],c,.89)
+ def content(s):
+  return ''.join('<polygon points="'+pts(p)+'" fill="'+c+'" stroke="'+c+'" stroke-width=".025" stroke-linejoin="round"/>' for _,p,c in s.faces)
+ def svg(s,name,w,h,shadow=.72):
+  pp=[p for _,face,c in s.faces for p in face];left=min(p[0] for p in pp);right=max(p[0] for p in pp);upper=min(p[1] for p in pp);bottom=max(p[1] for p in pp);sc=min(w*.93/(right-left),h*.87/(bottom-upper));tx=w/2-(right+left)*sc/2;ty=h*.91-bottom*sc
+  shadow1=f'<ellipse cx="{w*.51}" cy="{h*.86}" rx="{(right-left)*sc*.44}" ry="{w*.060}" fill="#547b99" opacity=".23"/>'
+  (DIR/(name+'.svg')).write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{shadow1}<g transform="translate({tx:.2f} {ty:.2f}) scale({sc:.3f})">'+s.content()+'</g></svg>')
+def pad(m,w,d):
+ m.box(0,0,0,w,d,.23,'#749ba3');m.box(0,0,.23,w,d,.14,'#d7e9dc')
+def window(m,x,y,z,w,h):
+ m.box(x,y,z,w,.13,h,dark);m.box(x,y+.09,z+.10,w-.15,.06,h-.22,'#ffc65c');m.box(x,y+.15,z+.13,.07,.05,h-.24,'#a96739');m.box(x,y+.15,z+h*.54,w-.14,.04,.065,'#886345')
+def bench(m,x,y,z,w=1.4):
+ for dx in [-w*.35,w*.35]:m.box(x+dx,y,z,.12,.51,.42,ink)
+ for v in range(3):m.box(x,y-.20+v*.17,z+.41,w,.145,.12,'#c18f58')
+ m.box(x,y-.25,z+.47,w,.1,.45,'#bb8050')
+def lamp(m,x,y,z=0,sz=1):
+ m.cyl(x,y,z,.13*sz,.89*sz,dark,8);m.cyl(x,y,z+.89*sz,.24*sz,.37*sz,gold,8);m.cyl(x,y,z+1.26*sz,.28*sz,.15*sz,blue,8,r2=0)
+def stove(on):
+ m=Mesh();pad(m,3.6,3.1);m.box(0,0,.38,2.7,1.89,.33,'#726167');m.box(-.16,-.1,.71,2.05,1.55,1.45,'#a37662' if on else '#597583')
+ if on:
+  m.box(-.2,.7,.9,1.47,.16,.89,'#383d44');m.box(-.2,.84,1.02,1.18,.10,.62,'#ff8d28');m.box(-.18,.91,1.02,.64,.04,.39,'#ffdc74')
+  for x in [-.65,-.33,0,.33]:m.box(x,.98,1.00,.07,.09,.72,'#5b413d')
+ m.cyl(-.16,-.09,2.15,1.02,.16,blue,12);m.cyl(-.16,-.09,2.30,.88,.45,'#c07f56' if on else '#77919a',12,r2=.64)
+ m.cyl(-.2,-.16,2.74,.32,1.22,blue,10)
+ for z in [2.85,3.45,3.9]:m.cyl(-.20,-.16,z,.39,.12,'#9ab1b5',10)
+ m.cyl(-.20,-.16,4.02,.25,.02,ink,10)
+ for x in [.85,1.2]:
+  m.cyl(x,-.45,.5,.18,1.59,'#c68c62',8);m.cyl(x,-.45,2.05,.23,.13,iron,8)
+ if not on:
+  m.box(-.2,.78,.95,1.43,.14,.92,'#2c4c61')
+  for dx in [-.5,0,.5]:m.box(dx,.88,1.02,.1,.06,.7,iron)
+  m.box(.27,.47,2.32,.82,.5,.13,snow)
+ m.svg('stove' if on else 'stove-cold',112,104)
+def hall():
+ m=Mesh();pad(m,7.3,4.8)
+ # Warm wood floor of a cutaway chalet, two walls and open waiting area
+ for i in range(11):m.box(-3.14+i*.63,.03,.39,.59,4.30,.09,'#d4a474' if i%3 else '#dfb482')
+ m.box(0,-1.99,.48,6.67,.27,1.99,'#d4a467');m.box(-3.18,-.03,.48,.28,4.05,1.7,'#bd8756')
+ for x in [-2.5,-.85,.84,2.44]:window(m,x,-1.80,.91,1.29,1.12)
+ for x in [-3.2,-1.69,.1,1.7,3.20]:m.box(x,-1.76,.5,.13,.20,2.1,'#875d48')
+ m.box(-3.16,0,2.18,.46,4.25,.2,'#3e6b78');m.box(-3.17,0,2.38,.50,4.36,.1,snow)
+ m.blockroof(0,-1.99,2.50,7.15,1.34,.65,blue);m.blockroof(0,-2.02,2.65,7.14,1.20,.57,snow)
+ # clock tower (beside, not covering the interior)
+ m.box(-2.67,-1.65,2.5,.95,.85,.82,'#cb8450');m.blockroof(-2.67,-1.65,3.30,1.28,1.26,.57,'#365d74')
+ m.blockroof(-2.67,-1.65,3.40,1.31,1.27,.51,snow);m.ball(-2.67,-1.19,2.96,.31,.07,.31,'#fff0bb');m.box(-2.67,-1.09,2.93,.035,.04,.21,ink);m.box(-2.57,-1.09,2.93,.19,.04,.04,ink)
+ for x in [-1.14,.74]:
+  bench(m,x,.0,.50,1.55);bench(m,x,1.27,.50,1.55)
+ m.box(2.32,-1.1,.51,1.30,.74,.81,'#487582');m.box(2.32,-1.1,1.32,1.43,.82,.15,'#f0c795')
+ for x in [-3.37,3.35]:
+  m.box(x,1.94,.48,.20,.20,1.23,blue);lamp(m,x,1.94,1.71,.62)
+ m.svg('hall',188,139)
+def shed(name,c,style):
+ m=Mesh();pad(m,4.85,3.51);m.box(0,-.15,.38,4.18,2.81,1.95,c)
+ for x in [-1.95,0,1.96]:m.box(x,1.30,.40,.16,.15,1.95,'#6e675e')
+ if style==0:
+  window(m,-1.03,1.34,.81,1.35,.94);m.box(.86,1.35,.39,.98,.15,1.6,ink);m.box(.87,1.46,.39,.70,.1,1.36,'#c79771')
+ elif style==1:
+  m.box(0,1.32,.4,2.85,.2,1.60,'#65594d')
+  for i in range(3):m.box(-.91+i*.90,1.57,.4,.8,.7,.72,'#d4a46d')
+  m.box(.5,1.58,1.12,.82,.73,.65,'#bd8855')
+ else:
+  for x in [-1.1,1.0]:window(m,x,1.33,.9,1.33,1.22)
+  m.box(0,1.68,1.0,3.8,.83,.2,'#b67e4d')
+ roof='#547b8f' if style!=2 else '#b85e49';m.blockroof(0,-.15,2.39,4.8,3.45,1.0,roof)
+ m.blockroof(-.03,-.25,2.58,4.7,3.20,.89,snow)
+ m.box(1.18,-.65,2.9,.45,.46,1.22,'#a86650');m.box(1.18,-.65,4.10,.57,.57,.14,blue)
+ m.svg(name,164,128)
+def person(name,coat,cap,scarf):
+ m=Mesh()
+ for x in [-.22,.22]:m.ball(x,.09,.22,.21,.30,.19,'#304e60');m.cyl(x,0,.3,.155,.47,blue,8)
+ m.ball(0,-.03,1.02,.47,.35,.55,coat);m.cyl(0,0,.66,.41,.16,shade(coat,.74),10,r2=.43);m.ball(0,-.35,1.10,.31,.17,.38,'#955e40')
+ for x in [-.49,.49]:
+  m.ball(x,.03,1.10,.17,.2,.31,coat);m.ball(x,.13,.83,.16,.18,.17,'#533f36')
+ m.cyl(0,.0,1.42,.36,.13,scarf,12);m.box(.14,.33,1.19,.12,.06,.29,scarf)
+ m.ball(0,0,1.78,.42,.39,.39,'#ebb18a');m.ball(.06,.369,1.75,.11,.10,.085,'#d69372')
+ for x in [-.14,.19]:m.ball(x,.34,1.81,.037,.033,.047,'#313e46')
+ m.ball(0,0,2.01,.46,.405,.31,cap);m.cyl(0,0,1.93,.458,.115,shade(cap,.82),14)
+ if name=='keeper':
+  m.box(.02,.37,1.95,.43,.16,.10,ink);m.ball(.02,.382,2.07,.10,.04,.10,'#ffd66b')
+ else:m.ball(0,-.025,2.31,.115,.115,.105,scarf)
+ m.svg(name,52,66)
+def resources():
+ for n in ['wood','scrap','coal']:
+  m=Mesh();pad(m,3.7,2.85)
+  for y in [-.75,.72]:m.box(0,y,.4,3.47,.25,.19,'#7b655d')
+  if n=='wood':
+   for j in range(4):
+    for i in range(4-(1 if j==3 else 0)):
+     m.box(-.1+(i%2)*.05,-.72+i*.46,.58+j*.23,2.93 if j<3 else 2.64,.39,.21,['#cf985f','#e2ac70','#bc8154'][(i+j)%3])
+  elif n=='scrap':
+   for j in range(3):
+    for i in range(3):
+     y=-.7+i*.66;z=.6+j*.39;m.box(-.1,y,z,2.95,.47,.1,iron);m.box(-.1,y,z+.10,2.93,.11,.18,blue);m.box(-.1,y,z+.28,2.95,.47,.1,'#91acb2')
+  else:
+   for y in [-1,1]:m.box(0,y,.60,3.2,.20,.53,'#64828c')
+   for layer in range(2):
+    for j in range(3-layer):
+     for i in range(4-layer):
+      m.ball(-1.08+i*.72+layer*.25,-.59+j*.61+layer*.2,.85+layer*.42,.45,.41,.4,['#314b60','#456277','#385367'][(i+j)%3])
+  m.svg(n,112,104)
+stove(True);stove(False);hall();shed('workshop','#b18a6b',0);shed('store','#b99c72',1);shed('canteen','#efa665',2);person('keeper','#ed7133','#274e65','#ffe095');person('guest','#758fb3','#8e607a','#ffe1a7');person('helper','#429991','#d48a43','#ffce84');resources()
+def terrain():
+ rng=random.Random(912);a=[]
+ def path(d,c,extra=''):a.append(f'<path d="{d}" fill="{c}" {extra}/>')
+ def poly(q,c,extra=''):a.append('<polygon points="'+pts(q)+'" fill="'+c+'" '+extra+'/>')
+ def line(d,c,w,extra=''):path(d,'none',f'stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round" '+extra)
+ def ell(x,y,rx,ry,c,o=1):a.append(f'<ellipse cx="{x}" cy="{y}" rx="{rx}" ry="{ry}" fill="{c}" opacity="{o}"/>')
+ def tile(x,y,w,d,h,c,side):
+  poly([(x-w,y),(x,y+d),(x,y+d+h),(x-w,y+h)],side);poly([(x,y+d),(x+w,y),(x+w,y+h),(x,y+d+h)],shade(side,.88));poly([(x-w,y),(x,y-d),(x+w,y),(x,y+d)],c)
+ def sign(x,y):
+  m=Mesh();m.box(0,0,0,.25,.23,1.15,blue);m.box(0,0,1.15,.64,.32,.73,'#3d6374');m.box(0,.18,1.27,.40,.06,.43,'#ffd17a');m.blockroof(0,0,1.89,.82,.49,.24,snow)
+  a.append(f'<g transform="translate({x} {y}) scale(12)">{m.content()}</g>')
+ def tree(x,y,s):
+  ell(x+3*s,y+1.2*s,12*s,4.3*s,'#7998aa',.32)
+  path(f'M{x-1.4*s} {y}v{-12*s}h{3*s}v{12*s}z','#697981')
+  for j,(h,w) in enumerate([(29,14),(35,11),(40,8)]):
+   v=y-(j*8+4)*s;top=y-h*s
+   poly([(x,top),(x+w*s,v-1*s),(x+1*s,v+3*s),(x-w*s,v)],'#57887f');poly([(x,top),(x+1*s,v+3*s),(x+w*s,v-1*s)],'#427373')
+   poly([(x,top-1*s),(x+w*.67*s,v-5*s),(x+3*s,v-5*s),(x+1*s,v-3*s),(x-4*s,v-4*s),(x-w*.62*s,v-3*s)],'#e8f7f5')
+ a.append('<defs><linearGradient id="snow" x2=".8" y2="1"><stop stop-color="#c3dfec"/><stop offset="1" stop-color="#d7eee8"/></linearGradient><pattern id="walk" width="39" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><rect width="39" height="24" fill="#c6d2c7"/><path d="M0 0H40M0 12H40M6 0v12m20 0v12" fill="none" stroke="#b9c7bd" stroke-width="1"/></pattern></defs>')
+ a.append('<rect width="960" height="540" fill="url(#snow)"/>')
+ # Glacial escarpments at outer edges
+ for q in [[(-25,108),(20,118),(58,178),(63,236),(27,297),(0,314),(-25,306)],[(700,540),(771,510),(822,501),(866,503),(898,492),(970,484),(975,551)],[(0,420),(81,448),(137,498),(222,540),(0,543)]]:
+  poly(q,'#9cc5d1');poly([(x,y-7) for x,y in q],'#b6dce2');poly([(x,y-13) for x,y in q],'#e0f0ec')
+ # gentle caps and powder fields
+ for j in range(115):
+  x=rng.randrange(960);y=rng.randrange(540);s=rng.randrange(5,24);line(f'M{x} {y}q{s*.45} {-s*.15} {s} {-s*.07}','#ebf6f0',rng.choice([1,1.4]),'opacity=".66"')
+ # tracks run behind raised station platform, with sleepers and steel highlighted bevel
+ for yy in [27,59]:
+  d=f'M-64 {yy}L1010 {yy+44}';line(d,'#94b0b5',22);line(d,'#78959c',17);line(d,'#91a9ab',13)
+  for i in range(-2,86):
+   x=i*12;y=yy+(x+64)*.041;poly([(x-3,y-9),(x+1,y-9),(x+6,y+9),(x+2,y+9)],'#627f88')
+  for v in [-5.7,5.7]:
+   line(f'M-64 {yy+v}l1074 44','#4e707c',3.4);line(f'M-64 {yy+v-1}l1074 44','#cde3e2',1.3)
+ # Raised transfer deck with visible front retaining wall, planks, edge hazard stripes, steps.
+ poly([(314,80),(771,98),(887,136),(429,119)],'#dca875')
+ poly([(429,119),(887,136),(887,147),(429,130)],'#9c7358');poly([(314,80),(429,119),(429,130),(314,91)],'#a17a61')
+ for i in range(37):
+  x=320+i*12.2;y=80+(x-314)*.041;line(f'M{x} {y}l100 34','#b9936e',1.5)
+ line('M426 119l457 18','#ffda98',3)
+ for i in range(6):
+  x=511+i*59;line(f'M{x} {124+(x-429)*.04}l19 .8','#875941',2.4)
+ for x in [484,606,764]:
+  for j in range(3):poly([(x-21-j*1.2,129+j*2.6),(x+19+j*2.0,131+j*2.6),(x+24+j*2,133+j*2.6),(x-18-j*1.5,132+j*2.6)],'#bd9975')
+ # Paths physically connect buildings, incl hand-set basalt pavers as worn routes
+ paths=['M-20 357 Q76 317 178 345 Q250 369 316 361 Q364 356 422 288 Q475 241 581 208 Q679 181 802 139','M76 140 Q116 171 177 207 Q258 227 337 245 Q390 260 435 281 Q523 300 593 356 Q650 388 750 398 Q812 403 904 459','M352 464 Q341 414 332 378 Q325 334 371 305 Q410 282 433 282','M593 452 Q602 393 589 348 Q578 311 616 289 Q670 256 778 245','M183 204 Q139 275 177 344','M592 207 Q658 214 719 235 Q760 255 791 286','M317 128 Q326 163 345 185']
+ for d in paths:
+  line(d,'#b4cfcf',30);line(d,'#e0eeee',27);line(d,'url(#walk)',18);line(d,'#d0dcd1',9,'opacity=".55"')
+ # Utility grounds are raised snow-edged trapezoidal platforms, not labels/flat icons.
+ grounds=[(184,180,69,26),(354,435,75,29),(755,373,69,27),(433,265,61,24),(589,190,96,37),(181,339,74,29),(584,447,69,26),(776,227,65,24),(874,445,55,21)]
+ for n,(x,y,w,d) in enumerate(grounds):
+  tile(x,y,w,d,4,'#eaf6eb','#8eacb3');tile(x,y,w-4,d-1,2,'#becfc7' if n not in [3,4] else '#cec7ad','#b0bebb')
+  for i in range(1,6):
+   t=i/6;line(f'M{x-w+w*t:.1f} {y-d*t:.1f}l{w:.1f} {d:.1f}','#e1e8db',1)
+ # Low picket fragments echo avenues. Keep all away from service pads.
+ def fence(x,y,count,dx,dy):
+  for k in range(count-1):
+   xx=x+k*dx;yy=y+k*dy;line(f'M{xx} {yy-5}l{dx} {dy}','#827e70',3)
+  for k in range(count):
+   xx=x+k*dx;yy=y+k*dy;poly([(xx-2,yy),(xx-2,yy-13),(xx,yy-15),(xx+3,yy-13),(xx+3,yy)],'#909185');line(f'M{xx-1.5} {yy-12.5}l2 -1 1.5 .5','#f6fff5',2.1)
+ fence(54,203,5,8,3.2);fence(647,179,5,8,2.6);fence(790,343,5,8,3.2);fence(270,484,5,8,-2.7);fence(481,460,4,7,3)
+ for x,y in [(109,264),(268,234),(384,320),(505,223),(652,272),(704,386),(261,394)]:sign(x,y)
+ for x,y,s in [(5,37,.88),(42,46,.52),(146,54,.72),(202,53,.55),(256,53,.78),(897,66,.6),(945,72,.9),(10,144,.97),(36,156,.75),(57,172,.53),(2,214,.7),(10,375,.92),(32,387,1.05),(56,400,.6),(256,526,.79),(279,537,.8),(489,537,.66),(808,536,.73),(930,207,.93),(955,217,.69),(938,333,.77),(954,346,.58),(901,518,.75),(936,515,.98)]:tree(x,y,s)
+ for x,y in [(97,215),(290,313),(488,355),(687,440),(887,294),(208,456),(83,409),(919,389)]:
+  poly([(x-7,y),(x-4,y-6),(x+3,y-7),(x+8,y-2),(x+2,y+2)],'#a7bdbe');poly([(x-6,y-3),(x-3,y-7),(x+3,y-8),(x+7,y-4),(x,y-2)],'#f0faf3')
+ # island embankment wood struts, snow
+ (DIR/'yard.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">'+''.join(a)+'</svg>')
+terrain()
+for level,n in [(0,'stove-base'),(1,'stove-frame')]:
+ m=Mesh();pad(m,3.6,3.1);m.box(0,0,.4,2.2,1.75,.32,'#786e67')
+ for i in range(3):m.box(-.66+i*.62,-.59,.72,.55,.38,.32,'#b88365')
+ for y in [-.86,.86]:
+  for x in [-1.2,1.2]:m.box(x,y,.38,.14,.16,.70+level*.50,'#7894a2')
+ if level:
+  m.box(-.18,-.08,.70,1.82,1.42,1.2,'#a97c67');m.box(-.18,.69,.93,1.10,.13,.76,'#354f5f');m.cyl(-.2,-.14,1.9,.57,.34,blue,10);m.cyl(-.2,-.14,2.22,.29,.43,iron,10)
+ else:
+  for i in range(2):m.box(.52,.28+i*.2,.72,1.05,.17,.13,teak)
+ # All stages share the same scale: the chimney position is a transparent extent, not scaled-to-fit scaffolding.
+ m.faces.append((0,[(0,-3.87)],'#000'))
+ m.svg(n,112,104)
+def rack(n):
+ m=Mesh();pad(m,3.8,2.9)
+ for j in range(6):m.box(-1.48+j*.60,.05,.40,.55,2.48,.13,'#c19768')
+ for x in [-1.52,1.52]:
+  m.box(x,-.92,.52,.14,.14,1.24,'#607f8d')
+ if n=='wood':
+  m.box(-.28,-1.05,1.05,2.95,.54,.19,'#357d83');m.box(-.92,-1.05,.54,.18,.30,.53,blue)
+  m.ball(-.30,-1.10,1.34,.39,.09,.4,'#9ab2b5');m.ball(-.30,-1.0,1.34,.13,.1,.13,iron)
+ elif n=='coal':
+  m.box(-.76,-1.04,1.15,1.6,.62,.35,blue);m.box(-.76,-1.05,1.51,2,.78,.39,'#548793');m.box(-.76,-1.06,1.89,2.17,.87,.12,'#bad4cf')
+  m.box(-.76,-.64,1.19,.61,.11,.39,'#293e4e')
+ else:
+  m.box(0,-.94,1.72,3.23,.25,.18,'#da945b');m.box(.72,-.9,1.24,.07,.06,.49,'#4c6a77');m.box(.45,-.91,1.14,.59,.10,.10,iron)
+ m.svg(n,112,104)
+for n in ['coal','wood','scrap']:rack(n)
+# Non-interactive landmarks give the station scale and break long runs of blank snow.
+m=Mesh()
+for x in [-.83,.83]:
+ for y in [-.78,.78]:
+  m.box(x,y,0,.47,.47,.20,'#819aa3');m.box(x,y,.20,.24,.23,2.22,'#806953')
+for z in [.62,1.55,2.3]:m.box(0,0,z,2.12,1.94,.15,'#917657')
+m.cyl(0,0,2.41,1.32,1.60,'#c06c46',16)
+for z in [2.55,3.18,3.8]:m.cyl(0,0,z,1.36,.115,'#517386',16)
+m.cyl(0,0,4.00,1.47,.48,blue,16,r2=.14);m.cyl(0,0,4.11,1.40,.43,snow,16,r2=.10)
+for x in [.1,.57]:m.box(x,1.27,.13,.06,.08,3.63,ink)
+for z in [.25,.55,.85,1.15,1.45,1.75,2.05,2.35,2.65,2.95,3.25,3.55]:m.box(.335,1.29,z,.47,.08,.055,iron)
+m.svg('water-tower',90,132)
+m=Mesh();bench(m,0,0,0,1.9)
+m.box(1.48,-.14,.1,.54,.40,.68,'#547780');m.box(1.48,-.14,.75,.62,.46,.09,blue)
+m.svg('platform-bench',76,47)
+m=Mesh()
+for x in [-.73,.78]:
+ for y in [-.45,.45]:m.ball(x,y,.14,.18,.11,.2,ink)
+m.box(0,0,.3,2.3,1.1,.15,'#9f7452')
+for x,y,w,d,h,c in [(-.47,.0,.9,.78,.53,'#cf754b'),(.53,-.12,.9,.58,.76,'#72888e'),(-.33,.03,.65,.52,.35,'#dba45d')]:
+ z=.45 if w==.9 else .99;m.box(x,y,z,w,d,h,c);m.box(x-.17,y,z+h-.01,.08,d+.03,.04,'#f2ca92');m.box(x+.16,y,z+h-.01,.07,d+.03,.04,'#f2ca92')
+m.box(1.05,-.36,.36,.09,.12,1.1,blue);m.box(1.05,.35,.36,.09,.12,1.1,blue);m.box(1.05,0,1.44,.13,.8,.12,blue)
+m.svg('baggage',62,51)
+m=Mesh();pad(m,4.2,2.87)
+for x in [-1.71,1.7]:
+ for y in [-1.16,1.16]:
+  m.box(x,y,.38,.19,.19,.66,'#926c4e');m.box(x,y,1.04,.20,.2,.10,'#e1bd7a')
+m.box(0,-1.14,.77,3.5,.15,.17,'#cf995d')
+for j in range(4):m.box(-.35,-.29+(j%2)*.24,.37+j//2*.14,1.7,.24,.13,'#aa7d57')
+m.box(.7,-.4,.37,.71,.63,.52,'#7b939f');m.box(.72,-.4,.90,.76,.68,.1,snow)
+m.svg('worksite',145,87)

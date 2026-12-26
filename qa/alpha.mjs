@@ -16,6 +16,20 @@ function tick(dt, dx, dy) {
 function wait(n) {
   for (let f = 0; f < n * 20; f++) tick(0.05, 0, 0);
 }
+function purchase(key) {
+  m.purchase(key);
+  let used = 0;
+  while (
+    m.construction.some((c) => c.key === key) &&
+    used < 5 &&
+    !m.done &&
+    !m.lost
+  ) {
+    wait(0.05);
+    used += 0.05;
+  }
+  if (key === "deposit") wait(2);
+}
 function visit(id, sec = 0) {
   let t = sites.find((i) => i.id === id);
   assert(m.visible().includes(t), "visible " + id);
@@ -35,18 +49,18 @@ visit("stove", 4.5);
 visit("hall", 44);
 assert.equal(m.phase, 2);
 visit("store");
-m.purchase("porter");
+purchase("porter");
 visit("stove");
-m.purchase("stoker");
+purchase("stoker");
 visit("hall", 31);
 visit("canteen");
-m.purchase("cook");
+purchase("cook");
 visit("hall", 70);
 visit("workshop");
-m.purchase("mechanic");
+purchase("mechanic");
 assert.equal(m.crew.length, 4);
 visit("train");
-m.purchase("dispatch");
+purchase("dispatch");
 assert.equal(m.phase, 3);
 const shots = new Set();
 function capture(name) {
@@ -58,9 +72,9 @@ function capture(name) {
 }
 const phase3time = Math.round(m.age);
 visit("defense");
-m.purchase("tower");
-m.purchase("guard");
-m.purchase("wall");
+purchase("tower");
+purchase("guard");
+purchase("wall");
 assert(m.battle.towers);
 let built = [];
 for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
@@ -73,7 +87,7 @@ for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
   }
   if (b.integrity < 75 && m.stock.wood >= 2) {
     visit("defense");
-    m.purchase("patch");
+    purchase("patch");
   }
   if (
     b.towers < 3 &&
@@ -82,43 +96,43 @@ for (let j = 0; j < 1250 && !m.done && !m.lost; j++) {
     m.coins >= 12
   ) {
     visit("defense");
-    m.purchase("tower");
+    purchase("tower");
   }
   if (!b.cart && m.stock.wood >= 3 && m.stock.scrap >= 2 && m.coins >= 14) {
     visit("yardCart");
-    m.purchase("cart");
+    purchase("cart");
   }
   if (b.gates < 1 && m.stock.wood >= 2 && m.coins >= 8) {
     visit("defense");
-    m.purchase("gate");
+    purchase("gate");
   }
   if (b.repair < 5 && m.canAfford(partCost(b.repair))) {
     visit("train");
-    m.purchase("repair");
+    purchase("repair");
     built.push([Math.round(m.age), b.repair]);
   }
   if (m.inspection) {
     visit(m.inspection);
-    m.purchase("inspect");
+    purchase("inspect");
   }
   if (b.canBoard) {
     visit("train");
-    m.purchase("board");
+    purchase("board");
   }
   if (b.embarkable) {
     visit("train");
     capture("ready");
-    m.purchase("depart");
+    purchase("depart");
     continue;
   }
   if (b.monsters.length) {
     visit("defense");
-    m.purchase("beam");
+    purchase("beam");
   } else if (b.repair < 5 && m.bag.wood + m.bag.scrap < 2 * m.capacity) {
     visit("siding", 1.5);
   } else if (b.repair < 5) {
     visit("store");
-    m.purchase("deposit");
+    purchase("deposit");
   }
   wait(1);
 }

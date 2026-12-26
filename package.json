@@ -1,7 +1,7 @@
 {
   "name": "last-station",
   "private": true,
-  "version": "0.1.0-alpha",
+  "version": "0.2.0-alpha",
   "type": "module",
   "engines": {
     "node": ">=20.19.0"
@@ -12,7 +12,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "offline": "npm run build && node scripts/offline.mjs",
-    "test:game": "node qa/gray-box.mjs && node qa/second-shift.mjs && node qa/alpha.mjs && node qa/battle-loss.mjs && node qa/save.mjs && node qa/analytics.mjs"
+    "test:game": "node qa/gray-box.mjs && node qa/second-shift.mjs && node qa/alpha.mjs && node qa/battle-loss.mjs && node qa/save.mjs && node qa/analytics.mjs && node qa/physical-yard.mjs"
   },
   "dependencies": {
     "phaser": "4.2.1"

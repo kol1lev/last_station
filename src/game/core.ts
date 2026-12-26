@@ -1,4 +1,10 @@
 import { B } from "./balance.ts";
+import {
+  walkPassenger,
+  type Passenger,
+  type Transfer,
+  type Resource,
+} from "./physical.ts";
 export type Source = "coal" | "wood" | "scrap";
 export type Place =
   | Source
@@ -30,7 +36,7 @@ export const source = (id: Place): id is Source =>
   id === "wood" || id === "coal" || id === "scrap";
 export class CoreShift {
   x = 350;
-  y = 210;
+  y = 320;
   age = 0;
   heat = 85;
   coins = 0;
@@ -41,6 +47,61 @@ export class CoreShift {
   last = "";
   bag = { coal: 0, wood: 0, scrap: 0 };
   fixed = false;
+  stoveBuild = { wood: 0, scrap: 0 };
+  sourcePiles = { wood: 9, coal: 9, scrap: 9 };
+  private restockClock = 0;
+
+  transfer?: Transfer;
+  transfers: Transfer[] = [];
+  private transferId = 0;
+  passengers: Passenger[] = [];
+  private nextPassenger = 1;
+  resetPassengerIds() {
+    this.nextPassenger = Math.max(0, ...this.passengers.map((p) => p.id)) + 1;
+  }
+  fly(
+    resource: Resource,
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+  ) {
+    this.transfer = {
+      fromX,
+      fromY,
+      toX,
+      toY,
+      resource,
+      seq: ++this.transferId,
+      age: this.age,
+    };
+    this.transfers.push(this.transfer);
+    if (this.transfers.length > 12) this.transfers.shift();
+  }
+  private crowd(dt: number) {
+    this.passengers = this.passengers.filter(
+      (p) => p.state !== "leave" || p.x > 505,
+    );
+    let waiting = this.passengers.filter((p) => p.state !== "leave");
+    while (waiting.length < this.queue && this.passengers.length < 25) {
+      const p: Passenger = {
+        id: this.nextPassenger++,
+        x: 675 + (waiting.length % 2) * 17,
+        y: 95,
+        state: "arrive",
+      };
+      this.passengers.push(p);
+      waiting.push(p);
+    }
+    for (let [i, p] of waiting.entries()) {
+      const x = 613 + (i % 2) * 22,
+        y = 235 + Math.floor(i / 2) * 19;
+      if (walkPassenger(p, x, y, dt)) p.state = "wait";
+      else if (p.state === "wait") p.state = "arrive";
+    }
+    for (const p of this.passengers)
+      if (p.state === "leave") walkPassenger(p, 498, 166, dt);
+  }
   fuelled = false;
   done = false;
   lost = false;
@@ -72,7 +133,11 @@ export class CoreShift {
   }
   get goal() {
     return !this.fixed
-      ? "Почини печь: 2 доски + 1 металл."
+      ? "Почини печь: доски " +
+          this.stoveBuild.wood +
+          "/2 · металл " +
+          this.stoveBuild.scrap +
+          "/1"
       : this.served === 0
         ? "Принеси уголь к печи, затем подойди к вокзалу."
         : "Согрей пассажиров: " + this.served + " / 5";
@@ -95,8 +160,14 @@ export class CoreShift {
     this.age += dt;
     let len = Math.hypot(dx, dy);
     if (len) {
-      this.x = Math.max(43, Math.min(920, this.x + (dx / len) * B.speed * dt));
-      this.y = Math.max(90, Math.min(512, this.y + (dy / len) * B.speed * dt));
+      this.x = Math.max(
+        43,
+        Math.min(920, this.x + (dx / Math.max(1, len)) * B.speed * dt),
+      );
+      this.y = Math.max(
+        90,
+        Math.min(512, this.y + (dy / Math.max(1, len)) * B.speed * dt),
+      );
     }
     this.heat = Math.max(0, this.heat - this.drain * dt);
     if (this.heat <= 0) {
@@ -108,6 +179,13 @@ export class CoreShift {
       this.clock = 0;
       this.queue = Math.min(B.maxQueue, this.queue + 1);
     }
+    this.restockClock += dt;
+    if (this.restockClock >= 1.1) {
+      this.restockClock = 0;
+      for (let k of ["wood", "coal", "scrap"] as const)
+        this.sourcePiles[k] = Math.min(9, this.sourcePiles[k] + 1);
+    }
+    this.crowd(dt);
     const site = this.near();
     if (site?.id !== this.last) {
       this.last = site?.id ?? "";
@@ -115,29 +193,54 @@ export class CoreShift {
     }
     if (!site) return;
     this.work += dt;
-    if (this.work < B.actionSec) return;
+    if (
+      this.work <
+      (source(site.id) || site.id === "siding"
+        ? B.pickupSec
+        : site.id === "stove" || site.id === "store"
+          ? B.unloadSec
+          : B.actionSec)
+    )
+      return;
     this.work = 0;
     const id = site.id;
     if (source(id)) {
-      if (this.bag[id] < this.capacity) {
+      if (this.bag[id] < this.capacity && this.sourcePiles[id] > 0) {
+        this.sourcePiles[id]--;
         this.bag[id]++;
+        this.fly(id, site.x, site.y - 25, this.x, this.y - 15);
         this.say("+1 · " + site.name);
       }
       return;
     }
     if (id === "stove") {
       if (!this.fixed) {
-        if (this.bag.wood >= 2 && this.bag.scrap >= 1) {
-          this.bag.wood -= 2;
-          this.bag.scrap--;
-          this.fixed = true;
-          this.heat = 28;
-          this.say("Печь починена! Теперь ей нужен уголь.");
+        const material =
+          this.stoveBuild.wood < 2 && this.bag.wood > 0
+            ? "wood"
+            : this.stoveBuild.scrap < 1 && this.bag.scrap > 0
+              ? "scrap"
+              : undefined;
+        if (material) {
+          this.bag[material]--;
+          this.stoveBuild[material]++;
+          this.fly(material, this.x, this.y - 22, site.x, site.y);
+          if (this.stoveBuild.wood === 2 && this.stoveBuild.scrap === 1) {
+            this.fixed = true;
+            this.heat = 28;
+            this.say("Печь починена! Теперь ей нужен уголь.");
+          } else
+            this.say(
+              "Ремонт печи: " +
+                (this.stoveBuild.wood + this.stoveBuild.scrap) +
+                "/3",
+            );
         }
         return;
       }
       if (this.bag.coal && this.heat < 96) {
         this.bag.coal--;
+        this.fly("coal", this.x, this.y - 20, site.x, site.y - 18);
         this.fuelled = true;
         this.heat = Math.min(100, this.heat + B.coalHeat);
         this.say("Огонь разгорелся · +18 тепла");
@@ -155,8 +258,12 @@ export class CoreShift {
       this.fixed &&
       this.fuelled &&
       this.queue > 0 &&
+      this.passengers.some((p) => p.state === "wait") &&
       this.heat >= 10
     ) {
+      const p = this.passengers.find((p) => p.state === "wait")!;
+      p.state = "leave";
+      this.fly("coin", p.x, p.y - 24, this.x, this.y - 32);
       this.queue--;
       this.heat -= B.passengerHeat;
       this.served++;

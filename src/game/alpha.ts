@@ -1,3 +1,4 @@
+import type { MoneyCost } from "./physical.ts";
 import { B } from "./balance.ts";
 import { Shift } from "./model.ts";
 import { sites, type Place, type Source } from "./core.ts";
@@ -88,25 +89,13 @@ export class AlphaShift extends Shift {
       this.coins >= p.coins
     );
   }
-  private pay(p: Defence) {
-    if (!this.canAfford(p)) {
-      let need = [
-        Math.max(0, p.wood - this.available("wood")) + " дос.",
-        Math.max(0, p.scrap - this.available("scrap")) + " мет.",
-        Math.max(0, p.coins - this.coins) + " жет.",
-      ].filter((x) => !x.startsWith("0 "));
-      this.say(
-        "Не хватает: " + need.join(", ") + ". Материалы есть на разъезде.",
-      );
-      return false;
-    }
-    for (let k of ["wood", "scrap"] as const) {
-      let n = Math.min(this.bag[k], p[k]);
-      this.bag[k] -= n;
-      this.stock[k] -= p[k] - n;
-    }
-    this.coins -= p.coins;
-    return true;
+  protected override price(key: string): MoneyCost | undefined {
+    const b = this.battle;
+    if (!b) return super.price(key);
+    if (key === "repair" && b.repair < trainParts.length)
+      return partCost(b.repair);
+    if (blueprints[key]) return blueprints[key];
+    return super.price(key);
   }
   get inspection(): Place | undefined {
     const b = this.battle;
@@ -172,11 +161,9 @@ export class AlphaShift extends Shift {
     }
     return a;
   }
-  override purchase(key: string) {
-    if (this.done || this.lost) return;
+  protected override performPurchase(key: string) {
     let b = this.battle;
-    if (!b) return super.purchase(key);
-    if (!this.actions(this.near()?.id).some((a) => a.key === key)) return;
+    if (!b) return super.performPurchase(key);
     if (key === "inspect") {
       b.inspectedWave = b.wave;
       this.stock.scrap += 2;
@@ -190,7 +177,7 @@ export class AlphaShift extends Shift {
     }
     if (key === "repair") {
       const p = partCost(b.repair);
-      if (this.pay(p)) {
+      {
         b.repair++;
         this.say(
           p.name + " восстановлен · " + b.repair + " / " + trainParts.length,
@@ -215,15 +202,14 @@ export class AlphaShift extends Shift {
     }
     const d = blueprints[key];
     if (d) {
-      if (this.pay(d)) {
-        b.build(key);
-        this.say(d.name + " · готово");
-      }
+      b.build(key);
+      this.say(d.name + " · готово");
       return;
     }
-    return super.purchase(key);
+    return super.performPurchase(key);
   }
   protected override extraWork(id: Place) {
+    super.extraWork(id);
     if (id === "siding" && this.battle) {
       const before = this.bag.wood + this.bag.scrap;
       this.bag.wood = Math.min(this.capacity, this.bag.wood + 1);

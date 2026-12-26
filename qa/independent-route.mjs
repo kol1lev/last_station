@@ -21,6 +21,12 @@ function go(id) {
 function act(id, key) {
   go(id);
   m.purchase(key);
+  for (
+    let i = 0;
+    i < 300 && m.construction.some((c) => c.key === key) && !m.done && !m.lost;
+    i++
+  )
+    m.tick(dt, 0, 0);
 }
 function until(f, secs = 150) {
   for (let i = 0; i < secs * 60 && !f() && !m.lost; i++) m.tick(dt, 0, 0);

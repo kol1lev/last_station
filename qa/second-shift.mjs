@@ -4,6 +4,20 @@ const m = new Shift();
 function wait(n) {
   for (let f = 0; f < n * 20; f++) m.tick(0.05, 0, 0);
 }
+function purchase(key) {
+  m.purchase(key);
+  let used = 0;
+  while (
+    m.construction.some((c) => c.key === key) &&
+    used < 5 &&
+    !m.done &&
+    !m.lost
+  ) {
+    wait(0.05);
+    used += 0.05;
+  }
+  if (key === "deposit") wait(2);
+}
 function visit(id, sec = 0) {
   let t = sites.find((i) => i.id === id);
   assert(m.visible().includes(t), "visible " + id);
@@ -19,9 +33,9 @@ visit("stove", 4.5);
 visit("hall", 45);
 assert.equal(m.phase, 2);
 visit("store");
-m.purchase("porter");
+purchase("porter");
 visit("stove");
-m.purchase("stoker");
+purchase("stoker");
 assert.equal(m.crew.length, 2);
 let start = { ...m.crew[0] };
 wait(2);
@@ -30,7 +44,7 @@ visit("hall", 120);
 assert(m.served >= 14);
 assert(m.stock.wood >= 2);
 visit("train");
-m.purchase("dispatch");
+purchase("dispatch");
 console.log(
   "phase 2 passed; crew routes, stock, faster arrivals, depot access at",
   Math.round(m.age),

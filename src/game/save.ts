@@ -116,6 +116,113 @@ export function restore(text: string): AlphaShift | undefined {
       });
       m.battle = b;
     }
+    // Legacy saves had an all-or-nothing stove repair.
+    if (m.fixed) m.stoveBuild = { wood: 2, scrap: 1 };
+    else if (
+      obj(v.stoveBuild) &&
+      finite(v.stoveBuild.wood, 0, 2) &&
+      finite(v.stoveBuild.scrap, 0, 1)
+    )
+      m.stoveBuild = {
+        wood: Number(v.stoveBuild.wood),
+        scrap: Number(v.stoveBuild.scrap),
+      };
+    if (
+      obj(v.sourcePiles) &&
+      finite(v.sourcePiles.wood, 0, 9) &&
+      finite(v.sourcePiles.coal, 0, 9) &&
+      finite(v.sourcePiles.scrap, 0, 9)
+    )
+      m.sourcePiles = {
+        wood: Number(v.sourcePiles.wood),
+        coal: Number(v.sourcePiles.coal),
+        scrap: Number(v.sourcePiles.scrap),
+      };
+    if (Array.isArray(v.passengers) && v.passengers.length <= 25) {
+      const ids = new Set<number>();
+      for (let p of v.passengers) {
+        if (
+          !obj(p) ||
+          !finite(p.id, 0, 1e7) ||
+          !finite(p.x, -100, 1060) ||
+          !finite(p.y, -100, 640) ||
+          !["arrive", "wait", "leave"].includes(String(p.state)) ||
+          ids.has(Number(p.id))
+        )
+          continue;
+        if (
+          p.state !== "leave" &&
+          m.passengers.filter((q) => q.state !== "leave").length >= m.queue
+        )
+          continue;
+        ids.add(Number(p.id));
+        m.passengers.push({
+          id: Number(p.id),
+          x: Number(p.x),
+          y: Number(p.y),
+          state: p.state as "arrive" | "wait" | "leave",
+        });
+      }
+      m.resetPassengerIds();
+    }
+    if (Array.isArray(v.construction)) {
+      for (const c of v.construction.slice(0, 15)) {
+        if (
+          !obj(c) ||
+          typeof c.key !== "string" ||
+          typeof c.label !== "string" ||
+          c.label.length > 100 ||
+          !m.visible().some((s) => s.id === c.site) ||
+          !obj(c.remaining) ||
+          !finite(c.progress, 0, 1000) ||
+          !finite(c.total, 1, 1000)
+        )
+          continue;
+        const site = m.visible().find((s) => s.id === c.site)!;
+        const cost = m.costFor(c.key);
+        const valid =
+          m.actions(site.id).some((a) => a.key === c.key) ||
+          (c.key === "patch" && site.id === "defense" && m.phase === 3);
+        if (
+          !valid ||
+          !cost ||
+          Number(c.total) !== cost.wood + cost.scrap + cost.coins ||
+          m.construction.some((o) => o.site === site.id && o.key === c.key)
+        )
+          continue;
+        let k = c.remaining;
+        if (
+          !finite(k.coins, 0, 1000) ||
+          !finite(k.wood, 0, 1000) ||
+          !finite(k.scrap, 0, 1000)
+        )
+          continue;
+        const remaining = {
+          coins: Number(k.coins),
+          wood: Number(k.wood),
+          scrap: Number(k.scrap),
+        };
+        if (
+          Number(c.progress) +
+            remaining.coins +
+            remaining.wood +
+            remaining.scrap !==
+            Number(c.total) ||
+          remaining.wood > cost.wood ||
+          remaining.scrap > cost.scrap ||
+          remaining.coins > cost.coins
+        )
+          continue;
+        m.construction.push({
+          key: c.key,
+          site: site.id,
+          label: c.label,
+          progress: Number(c.progress),
+          total: Number(c.total),
+          remaining,
+        });
+      }
+    }
     if (typeof v.runId === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(v.runId))
       m.runId = v.runId;
     m.say("Продолжаем сохранённую смену.");
