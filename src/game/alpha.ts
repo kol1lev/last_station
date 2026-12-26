@@ -41,9 +41,10 @@ export class AlphaShift extends Shift {
   override get title(): string {
     return this.phase < 3 ? super.title : "03 / ПОСЛЕДНИЙ РЕЙС";
   }
-  /** Invoked only by the successfully paid first train construction order. */
+  /** A paid frame and all rescued-worker prerequisites may arrive in either
+   * order. Award the opening supplies and begin the siege exactly once. */
   private beginDefenseAfterFrame() {
-    if(!this.trainUnlocked||this.battle)return;
+    if(!this.trainFrameBuilt||!this.trainPrerequisites.ready||this.phase!==2||this.battle)return;
     this.phase = 3;
     this.battle = new Battle();
     this.battle.repair=1;
@@ -119,7 +120,7 @@ export class AlphaShift extends Shift {
   }
   protected override price(key: string): MoneyCost | undefined {
     const b = this.battle;
-    if (!b) return key==="repair"&&this.trainUnlocked?partCost(0):super.price(key);
+    if (!b) return key==="repair"&&this.canBuildTrainFrame?partCost(0):super.price(key);
     if (key === "repair" && b.repair < trainParts.length)
       return partCost(b.repair);
     if(key==="archerTower"&&!b.archerTower)return blueprints[key];
@@ -145,7 +146,7 @@ export class AlphaShift extends Shift {
     let b = this.battle;
     if (!b) {
       const a=super.actions(id);
-      if(id==="train"&&this.trainUnlocked){const p=partCost(0);a.push({key:"repair",label:"Собрать: "+p.name+" · "+abbreviated(p)});}
+      if(id==="train"&&this.canBuildTrainFrame){const p=partCost(0);a.push({key:"repair",label:"Собрать: "+p.name+" · "+abbreviated(p)});}
       return a;
     }
     if (b.departure >= 0) return [];
@@ -192,7 +193,12 @@ export class AlphaShift extends Shift {
   protected override performPurchase(key: string, site?: Place) {
     let b = this.battle;
     if (!b) {
-      if(key==="repair"&&site==="train"&&this.trainUnlocked){this.beginDefenseAfterFrame();return;}
+      if(key==="repair"&&site==="train"&&this.canBuildTrainFrame){
+        this.trainFrameBuilt=true;
+        this.say("Рама поезда готова · работяги "+this.trainPrerequisites.guests+"/"+B.unlockTrainGuests);
+        this.beginDefenseAfterFrame();
+        return;
+      }
       return super.performPurchase(key,site);
     }
     if (key === "inspect") {
@@ -227,6 +233,8 @@ export class AlphaShift extends Shift {
     return super.performPurchase(key,site);
   }
   override recipeAt(id:Place){
+    if(id==="train"&&this.phase===2&&this.trainFrameBuilt)
+      return [{icon:"guest",current:this.trainPrerequisites.guests,needed:B.unlockTrainGuests}];
     if(id==="archerTower"&&this.battle){
       const b=this.battle,key=b.archerTower?"archer":"archerTower",cost=this.price(key),c=this.orderAt(id,key);
       if(!cost)return [];
@@ -477,6 +485,7 @@ export class AlphaShift extends Shift {
     }
     const previousBattle=this.battle;
     super.tick(dt, dx, dy);
+    if(!this.done&&!this.lost)this.beginDefenseAfterFrame();
     advanceTutorial(this);
     let b = this.battle;
     if (this.done || this.lost || !b) return;

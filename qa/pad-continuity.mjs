@@ -64,11 +64,11 @@ for(const [key,site,max,initial] of [["axe","wood",2,200],["pick","coal",2,200],
 }
 let low=fresh(2);low.coins=0;low.stock.wood=low.costFor("axe").wood;let a=low.pads.find(p=>p.key==="axe");at(low,a);for(let i=0;i<120&&!(low.toolLevels.wood===1&&low.orderAt("wood","axe"));i++)tick(low,.05);assert.equal(low.toolLevels.wood,1);assert(low.orderAt("wood","axe"));assert.equal(low.coins,0);assert.equal(low.stock.wood,0);
 low.coins=24;tick(low,3);assert.equal(low.toolLevels.wood,2);assert.equal(low.coins,0);
-// No manual dispatch before the required crew and residents. Once all three
-// requirements are met, the first real train part starts phase III.
+// No manual dispatch: hiring all three opens the exact first-frame pad,
+// but paying for it starts phase III only when the rescue quota is met.
 let train=fresh(2);train.crew=[hire("porter"),hire("stoker"),hire("cook")];train.crew.forEach(w=>w.wait=300);train.stock={wood:300,scrap:300,coal:300};train.coins=500;
 const oldTrainTile={x:POINTS.train.x-30,y:POINTS.train.y+18};
-at(train,oldTrainTile);tick(train,2);assert.equal(train.phase,2);assert.equal(train.purchasePadAt(),undefined);assert(!train.pads.some(p=>p.site==="train"));
+at(train,oldTrainTile);tick(train,2);assert.equal(train.phase,2);assert.equal(train.purchasePadAt(),undefined);assert(train.pads.some(p=>p.site==="train"));assert(!train.orderAt("train","repair"));
 train.served=23;train.queue=1;train.passengers=[{id:1,x:1292,y:719,state:"wait"}];assert(train.serve());assert.equal(train.phase,2);assert(train.trainUnlocked&&!train.battle);
 let tp=train.pads.find(p=>p.key==="repair");assert.deepEqual([tp.x,tp.y,tp.radius],[POINTS.train.x,POINTS.train.y+1,19]);
 assert.equal(train.pads.filter(p=>p.site==="train").length,1);

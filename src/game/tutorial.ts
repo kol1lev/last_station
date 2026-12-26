@@ -119,7 +119,8 @@ export function tutorialGoal(m:AlphaShift):TutorialGoal|undefined{
     // first show the real coal/fuel objective, then resume the missing hire or build.
     if(!m.fuelled||m.heat<18)return fuelGoal(m);
     if(job)return hireGoal(m,job);
-    if(m.trainUnlocked)return paymentGoal(m,"train","repair","train","Рама поезда","Собери первую часть");
+    if(m.canBuildTrainFrame)return paymentGoal(m,"train","repair","train","Рама поезда","Собери первую часть");
+    if(m.trainFrameBuilt)return hallGoal(m,"hall","Рама готова",[row("guest",m.served,B.unlockTrainGuests)],"Согрей работяг");
     return;
   }
   if(m.tutorialDone)return;

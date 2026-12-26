@@ -180,15 +180,15 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
   if (!m.visible().some((s) => s.id === id)) {
     info.body =
       id === "train"
-        ? "Прими 24 работяг, найми повара, кочегара и хотя бы одного носильщика, затем собери первую часть поезда."
+        ? "Найми повара, кочегара и носильщика, чтобы начать раму. Для остальных частей и обороны нужно спасти 24 работяг."
         : id === "defense" || id === "siding" || id === "yardCart" || id==="archerTower"
           ? "Откроется в третьей фазе после сборки первой части поезда."
           : "Откроется после приёма 5 пассажиров.";
     info.recipeTitle = "Открытие";
   } else if(id==="train"&&m.phase===2){
-    info.body="Депо открыто. Собери ходовую раму поезда: после полной оплаты начнётся оборона.";
-    info.effect="До завершения этой части волн нет. Подготовь ресурсы и команду заранее.";
-    info.recipeTitle="Первая часть поезда";
+    info.body=m.trainFrameBuilt?"Рама готова! Остаётся согреть "+(B.unlockTrainGuests-m.trainPrerequisites.guests)+" работяг.":"Депо открыто. Собери ходовую раму поезда уже сейчас.";
+    info.effect="Оборона и следующие части откроются, когда рама готова и спасены 24 работяги.";
+    info.recipeTitle=m.trainFrameBuilt?"Работяги до обороны":"Первая часть поезда";
   } else if (id === "stove") {
     if (m.fixed) {
       info.body = m.fuelled
@@ -236,7 +236,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
     if(action==="bottomless"&&id==="hall")info.body="Бездонный рюкзак покупается за монеты. Стой на площадке до заполнения индикатора."
     if(action==="stokerBoost"&&id==="stove")info.body="После найма кочегара отдельная площадка улучшения доступна в третьей фазе. Стой на ней до заполнения индикатора."
     if(action==="cookCart"&&id==="canteen")info.body="Площадка улучшения повара доступна в третьей фазе после найма. Стой на ней, пока заполнится индикатор."
-    info.effect = action==="repair"&&id==="train"&&m.phase===2?"Внеси доски, металл и уголь на площадке. После полной сборки начнётся оборона.":actionEffect[action];
+    info.effect = action==="repair"&&id==="train"&&m.phase===2?"Внеси доски, металл и уголь. После сборки рамы и спасения 24 работяг начнётся оборона.":actionEffect[action];
     const p = m.orderAt(id, action),
       cost = m.costFor(action);
     if (!p && !m.actions(id).some((a) => a.key === action)) {

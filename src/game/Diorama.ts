@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
-import { guidanceGoal,isPurchasePadVisible,showGuideArrow } from "./guidance.ts";
+import { automaticGuideGoal,guidanceGoal,isPurchasePadVisible,type AutomaticGuide } from "./guidance.ts";
 import {padFootprint,diamondFootprint,serviceFoundation,goalServiceSite,destinationServiceSite,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,type GuidePriceRect} from "./world-markers.ts";
 import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
 import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
@@ -455,7 +455,8 @@ export class Diorama {
     const active = m.near()?.id;
     const lesson = tutorialGoal(m);
     const objective = lesson ?? guidanceGoal(m);
-    const targetService=dest?destinationServiceSite(dest):goalServiceSite(objective);
+    const autoGuide=automaticGuideGoal(m,objective);
+    const targetService=dest?destinationServiceSite(dest):autoGuide?goalServiceSite(autoGuide):undefined;
     const available = new Set(m.visible().map((s) => s.id));
     const repairPadSites=new Set(m.pads.filter(p=>p.key==="rebuild"||p.key==="patch").map(p=>p.site));
     this.floor.clear();
@@ -517,7 +518,8 @@ export class Diorama {
       const structural=shown&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
       const ruined=!!structural&&structural.hp<=0;
       const normal=site.id as ArtKey;
-      const desired:ArtKey=site.id==="train"?((battle?.repair??0)>=5?"train":`train-stage-${battle?.repair??0}` as ArtKey):site.id==="archerTower"?(m.battle?.archerTower?"archerTower":"archer-tower-base"):ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):site.id==="hall"&&m.phase===1?"hall-cold":normal;
+      const trainStage=battle?.repair??Number(m.trainFrameBuilt);
+      const desired:ArtKey=site.id==="train"?(trainStage>=5?"train":`train-stage-${trainStage}` as ArtKey):site.id==="archerTower"?(m.battle?.archerTower?"archerTower":"archer-tower-base"):ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):site.id==="hall"&&m.phase===1?"hall-cold":normal;
       if ((shown||site.id==="train"&&preview) && site.id !== "stove" && site.id!=="scrap" && image.texture.key !== tex(desired)) {
         image
           .setTexture(tex(desired))
@@ -686,7 +688,7 @@ export class Diorama {
     this.renderWeather(m,cue);
     this.renderTransfers(m);
     this.purchasePads(m,cue);
-    if(!dest&&!(m.battle&&m.battle.departure>=0))this.renderTutorial(m,objective);
+    if(autoGuide&&!dest&&!(m.battle&&m.battle.departure>=0))this.renderTutorial(m,autoGuide);
   }
 
   departureRoof(){
@@ -1512,10 +1514,11 @@ export class Diorama {
     for(const [k,v] of this.padIcons)if(!seen.has(k))v.setVisible(false);
     for(const [k,v] of this.padPriceIcons)if(!seen.has(k))v.setVisible(false);
   }
-  private renderTutorial(m:Shift,goal:TutorialGoal){
+  private renderTutorial(m:Shift,goal:AutomaticGuide){
     if(m.lost||m.done||goal.strength<=0)return;
     const alpha=clamp(goal.strength),p=goal.point,t=m.age;
-    const wave=this.reducedMotion?0:.5+.5*Math.sin(t*3.2);
+    const quiet=this.reducedMotion||goal.quiet===true,scale=goal.arrowScale??1;
+    const wave=quiet?0:.5+.5*Math.sin(t*3.2);
     const isResource=goal.nodeId!==undefined||goal.dropId!==undefined;
     const atHall=goal.stage==="hall"||goal.stage.startsWith("earn-");
     const pad=goalPurchasePad(m.pads,goal),service=goalServiceSite(goal);
@@ -1531,16 +1534,15 @@ export class Diorama {
         const points=(extra:number)=>(foundation?diamondFootprint(foundation,extra):padFootprint(pad!,extra)).map(q=>new Phaser.Math.Vector2(q.x,q.y));
         g.lineStyle(5,0x785134,.82*alpha).strokePoints(points(gap),true)
           .lineStyle(2.7,0xffd775,.99*alpha).strokePoints(points(gap),true);
-        if(!this.reducedMotion)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokePoints(points(gap+4+wave*5),true);
+        if(!quiet)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokePoints(points(gap+4+wave*5),true);
       }else{
         const y=p.y+3,w=radius*2,h=radius*.64;
         g.fillStyle(0xfebc4c,.12*alpha).fillEllipse(p.x,y,w+10,h+6)
           .lineStyle(5,0x785134,.68*alpha).strokeEllipse(p.x,y,w,h)
           .lineStyle(2.7,0xffd775,.97*alpha).strokeEllipse(p.x,y,w,h);
-        if(!this.reducedMotion)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokeEllipse(p.x,y,w+8+wave*13,h+4+wave*5);
+        if(!quiet)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokeEllipse(p.x,y,w+8+wave*13,h+4+wave*5);
       }
     }
-    if(!showGuideArrow(m))return;
     const b=guideBearing(m,goal.destination);
     if(!b||b.d<Math.max(42,goal.reach*.9))return;
     const cam=this.scene.cameras.main,z=Math.max(.1,cam.zoom),view=cam.worldView;
@@ -1557,10 +1559,10 @@ export class Diorama {
     // covers all candidates. Never draw an occluded trail and another arrow.
     const center=candidates.find(q=>clear(q.x,q.y))??candidates[0];
     if(!center)return;
-    const points=guideArrowShape(center,b,z).map(q=>new Phaser.Math.Vector2(q.x,q.y));
+    const points=guideArrowShape(center,b,z/scale).map(q=>new Phaser.Math.Vector2(q.x,q.y));
     const paint=this.tutorialAccent;
     paint.fillStyle(0xffd36c,(.87+.12*wave)*alpha).fillPoints(points,true)
-      .lineStyle(3/z,0x765231,.96*alpha).strokePoints(points,true);
+      .lineStyle(3*scale/z,0x765231,.96*alpha).strokePoints(points,true);
   }
   private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"mechanic"|"archer"|"beast"|"freight",x:number,y:number){
     const old=this.directionPos.get(im);this.directionPos.set(im,{x,y});

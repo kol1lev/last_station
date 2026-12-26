@@ -21,12 +21,16 @@ export class Shift extends CoreShift {
   zoneSelection?: { site: Place; key: string };
   private buildClock = 0;
   private unloadBatch?:Record<Source,number>;
-  /** A ready crew and 24 rescued residents unlock the depot, not the siege. */
+  /** A ready crew unlocks the depot. Twenty-four residents and a paid
+   * frame together unlock the siege, at the first actual phase entry. */
+  trainFrameBuilt=false;
   get trainPrerequisites(){
     const guests=Math.min(B.unlockTrainGuests,this.served),cook=this.crew.some(w=>w.job==="cook"),stoker=this.crew.some(w=>w.job==="stoker"),porter=this.crew.some(w=>w.job==="porter");
-    return {guests,cook,stoker,porter,ready:guests>=B.unlockTrainGuests&&cook&&stoker&&porter};
+    const crewReady=cook&&stoker&&porter;
+    return {guests,cook,stoker,porter,crewReady,ready:guests>=B.unlockTrainGuests&&crewReady};
   }
-  get trainUnlocked(){return this.phase===2&&this.trainPrerequisites.ready;}
+  get trainUnlocked(){return this.phase===2&&this.trainPrerequisites.crewReady;}
+  get canBuildTrainFrame(){return this.trainUnlocked&&!this.trainFrameBuilt;}
   readonly padStateVersion=2;
   private heldPad?: string;
   private padClock = 0;
@@ -295,7 +299,7 @@ export class Shift extends CoreShift {
     // Unfinished upgrades never draw a single coin outside their own pad.
     const eligible=(v:Construction)=>{
       if(v.playerApproved===false||((v.key==="mechanic"||v.key==="mechanic2")&&this.phase<3)||
-        (v.site==="train"&&v.key==="repair"&&this.phase<3&&!this.trainUnlocked))return false;
+        (v.site==="train"&&v.key==="repair"&&this.phase<3&&!this.canBuildTrainFrame))return false;
       if(pad&&(pad.key==="patch"||pad.key==="rebuild")&&v.site===pad.site&&v.key!==pad.key&&!isUpgrade(v.key))return false;
       const exact=!!pad&&pad.site===v.site&&pad.key===v.key&&this.upgradeReady(v.site,v.key);
       // Material-only work starts on its exact rendered square. A click near
@@ -328,7 +332,7 @@ export class Shift extends CoreShift {
     }
   }
   protected completeOrder(c:Construction) {
-    if(units(c.remaining)!==0 || !this.construction.includes(c) || (c.site==="train"&&c.key==="repair"&&this.phase<3&&!this.trainUnlocked))return false;
+    if(units(c.remaining)!==0 || !this.construction.includes(c) || (c.site==="train"&&c.key==="repair"&&this.phase<3&&!this.canBuildTrainFrame))return false;
     this.construction=this.construction.filter(v=>v!==c);
     if(this.heldPad===c.site+":"+c.key&&this.padLatched)this.padCompleted=true;
     this.buildClock=0;
@@ -358,8 +362,8 @@ export class Shift extends CoreShift {
     if(!req.cook)return "Для открытия депо найми повара в столовой.";
     if(!req.stoker)return "Для открытия депо найми кочегара у печи.";
     if(!req.porter)return "Для открытия депо найми носильщика на складе.";
-    if(!req.ready)return "До открытия депо: согрей "+req.guests+" / "+B.unlockTrainGuests+" работяг.";
-    return "Депо открыто! Собери первую часть поезда, чтобы начать оборону.";
+    if(this.trainFrameBuilt)return "Рама готова. До обороны согрей "+req.guests+" / "+B.unlockTrainGuests+" работяг.";
+    return "Депо открыто! Собери раму поезда и согрей "+B.unlockTrainGuests+" работяг.";
   }
   override visible() {
     return this.phase === 1
@@ -638,8 +642,7 @@ export class Shift extends CoreShift {
   protected stepMechanic(_w:Worker,_dt:number){}
   protected automatedWorkFactor(_w:Worker){return 1;}
   override tick(dt: number, dx: number, dy: number) {
-    // Phase II remains peaceful even when all depot prerequisites are met.
-    // Only the actual completed first train construction starts phase III.
+    // Phase II remains peaceful until both the frame and rescue quota are ready.
     const x0=this.x,y0=this.y;
     if(this.near()?.id!=="store")this.unloadBatch=undefined;
     super.tick(dt, dx, dy);

@@ -835,6 +835,7 @@ export class GameScene extends Phaser.Scene {
       dy = 0;
     if (this.playable()) {
       const previousPhase=m.phase;
+      const frameBuilt=m.trainFrameBuilt,firstFramePaid=(m.orderAt("train","repair")?.progress??0)>0;
       let k = this.keys;
       if (k) {
         dx = +(k.D.isDown || k.RIGHT.isDown) - +(k.A.isDown || k.LEFT.isDown);
@@ -878,6 +879,10 @@ export class GameScene extends Phaser.Scene {
       if(this.dest&&this.guidedRoute){this.dest=advanceGuidedDestination(m,this.guidedRoute);if(!this.dest)this.guidedRoute=undefined;}
       // Capture the completed phase entry before pausing simulation for its camera overview.
       this.rememberPhaseEntry();
+      if(previousPhase===2&&m.phase===2&&((!frameBuilt&&m.trainFrameBuilt)||(!firstFramePaid&&(m.orderAt("train","repair")?.progress??0)>0))){
+        // Persist both new milestones immediately (not five seconds later).
+        persist(m,this.phaseCheckpoint);this.nextSave=m.age+5;
+      }
       if(previousPhase<3&&m.phase===3){this.beginSiegeTour();dx=dy=0;}
     }
     const cam = this.cameras.main;

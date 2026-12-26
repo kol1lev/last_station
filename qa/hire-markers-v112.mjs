@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {AlphaShift} from "../src/game/alpha.ts";
 import {Battle} from "../src/game/battle.ts";
 import {HireFeedbackFeed,HIRE_MARKER_SECONDS} from "../src/game/hire-feedback.ts";
-import {showGuideArrow,guidanceGoal} from "../src/game/guidance.ts";
+import {showGuideArrow,guidanceGoal,automaticGuideGoal} from "../src/game/guidance.ts";
 import {serialize,restore} from "../src/game/save.ts";
 import {SPAWN} from "../src/game/layout.ts";
 const m=Object.assign(new AlphaShift(),{phase:2,fixed:true,fuelled:true,heat:100,age:10,served:5,coins:1000,
@@ -22,9 +22,9 @@ function observe(kind,slot){
 assert(showGuideArrow(m));assert.equal(guidanceGoal(m).action,"cook");assert(!feed.observe(m));assert.equal(feed.markers.length,0);
 pay("porter");observe("porter",0);assert(showGuideArrow(m));assert.equal(guidanceGoal(m).action,"cook");
 pay("cook");observe("cook",1);assert(showGuideArrow(m));assert.equal(guidanceGoal(m).action,"stoker");
-pay("stoker");observe("stoker",2);assert(!showGuideArrow(m));assert.equal(m.phase,2);assert(!m.trainUnlocked);
-pay("porter2");observe("porter",3);assert(!showGuideArrow(restore(serialize(m))));
-m.served=24;assert(m.trainUnlocked);assert(!showGuideArrow(m));assert.equal(m.phase,2);
+pay("stoker");observe("stoker",2);assert(showGuideArrow(m));assert.equal(m.phase,2);assert(m.trainUnlocked);assert.equal(automaticGuideGoal(m).site,"train");
+pay("porter2");observe("porter",3);assert.equal(automaticGuideGoal(restore(serialize(m))).site,"train");
+m.served=24;assert(m.trainUnlocked);assert(showGuideArrow(m));assert.equal(m.phase,2);
 m.phase=3;m.battle=new Battle();m.battle.repair=1;m.battle.rest=1000;m.battle.archerTower=true;assert(showGuideArrow(m));
 pay("mechanic");pay("mechanic2");
 // Newly observed together: both appear now rather than queueing visually.
@@ -35,4 +35,4 @@ const size=feed.markers.length;assert(size>0);feed.observe(m);assert.equal(feed.
 m.age+=HIRE_MARKER_SECONDS+.01;feed.observe(m);assert.equal(feed.markers.length,0);
 const loaded=restore(serialize(m));feed.reset(loaded);assert(!feed.observe(loaded));assert.equal(feed.markers.length,0);
 const fresh=new AlphaShift();feed.reset(fresh);assert(!feed.observe(fresh));assert.equal(feed.markers.length,0);assert(showGuideArrow(fresh));
-console.log("PASS all ten real hire slots (including simultaneous notices), independent expiry, silent loaded roster; phase-2 arrow gated by all three distinct paid roles only.");
+console.log("PASS all ten real hire slots (including simultaneous notices), independent expiry, silent loaded roster; phase-2 arrow targets train after all three roles.");

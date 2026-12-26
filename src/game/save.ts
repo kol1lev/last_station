@@ -163,6 +163,9 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
       return worker;
     });
     for(const job of Object.keys(roles))if(m.crew.filter(w=>w.job===job).length>(job==="mechanic"||job==="porter"?2:1))throw Error("crew duplicate");
+    // The first train part can now be finished in phase II. Old saves have
+    // no flag and retain their existing, possibly dormant, exact ledger.
+    m.trainFrameBuilt=v.trainFrameBuilt===true&&(m.phase===3||(m.phase===2&&m.trainPrerequisites.crewReady));
     m.cookCart=v.cookCart===true&&m.phase===3&&m.crew.some(w=>w.job==="cook");
     const cook=m.crew.find(w=>w.job==="cook");
     if(cook){
@@ -514,7 +517,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         // Older phase-II saves could pay the first frame before hiring a
         // porter. Conserve the exact paid ledger while the depot is locked;
         // the model will not spend or complete it until all three hires.
-        const dormantFrame=obj(c)&&m.phase===2&&!m.trainUnlocked&&c.site==="train"&&c.key==="repair";
+        const dormantFrame=obj(c)&&m.phase===2&&!m.trainUnlocked&&!m.trainFrameBuilt&&c.site==="train"&&c.key==="repair";
         if (
           !obj(c) ||
           typeof c.key !== "string" ||

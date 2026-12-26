@@ -6,14 +6,27 @@ import { harvestRadius } from "./harvest.ts";
 import { isUpgrade } from "./upgrades.ts";
 import { aimNear, fuelGoal, hallGoal, paymentGoal, resourceGoal, stoveGoal, tutorialGoal, type TutorialGoal, type TutorialPoint } from "./tutorial.ts";
 const distance=(a:TutorialPoint,b:TutorialPoint)=>Math.hypot(a.x-b.x,a.y-b.y);
-/** Only the automatic in-world arrow ends after the development hires.
- * Voluntary navigation, task text and the actual train unlock stay independent. */
+/** The automatic train arrow has fulfilled its purpose when the frame
+ * is ready. Voluntary navigation and objective text remain available. */
 export function showGuideArrow(m:Shift):boolean{
-  if(m.phase!==2)return true;
-  const {cook,stoker,porter}=m.trainPrerequisites;
-  return !(cook&&stoker&&porter);
+  return !(m.phase===2&&m.trainFrameBuilt);
 }
-/** The same actual objective drives HUD wording, ground markers and route CTA. */
+export type AutomaticGuide=TutorialGoal&{arrowScale?:number;quiet?:boolean};
+/** Once the development crew are hired, visually point to the real depot
+ * square whether or not the player carries all the necessary materials.
+ * Keep the optional manual supply route and its objective text independent. */
+export function automaticGuideGoal(m:Shift,fallback=guidanceGoal(m)):AutomaticGuide|undefined{
+  if(!showGuideArrow(m))return;
+  if(m.phase===2&&m.trainUnlocked){
+    const pad=m.pads.find(p=>p.site==="train"&&p.key==="repair");
+    if(!pad)return;
+    const point={x:pad.x,y:pad.y},quiet=(m.orderAt("train","repair")?.progress??0)>0;
+    return {stage:"train",site:"train",point,destination:point,action:pad.key,title:"Рама поезда",rows:[],hint:"Собери первую часть",reach:pad.radius,
+      strength:quiet?.66:1,arrowScale:quiet?.6:1,quiet};
+  }
+  return fallback;
+}
+/** Actual objective drives HUD wording and route CTA. */
 export function guidanceGoal(m:Shift):TutorialGoal{
   const lesson=tutorialGoal(m);if(lesson)return lesson;
   const siteGoal=(site:Place,title:string,hint:string,action?:string):TutorialGoal=>{

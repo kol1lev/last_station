@@ -15,8 +15,8 @@ assert(m.serve());assert.equal(m.served,24);assert.equal(m.phase,2);assert(!m.ba
 assert.match(taskDisplay(m),/24\/24/);assert.match(taskDisplay(m),/Повар/);assert.match(taskDisplay(m),/Кочегар/);assert.match(taskDisplay(m),/Носильщик/);
 for(const guests of [23,24,39])for(const jobs of [[],["cook"],["stoker"],["porter"],["cook","stoker"],["cook","porter"],["stoker","porter"],["cook","stoker","porter"],["cook","stoker","porter","porter"]]){
  let a=fresh();a.served=guests;a.crew=jobs.map(hire);a.stock={wood:10,scrap:20,coal:30};at(a,{x:1590,y:548});let s=restore(serialize(a));assert(s&&s.phase===2);tick(s,.05);
- const unlocked=guests>=24&&["cook","stoker","porter"].every(job=>jobs.includes(job));
- assert.equal(s.trainUnlocked,unlocked);assert.equal(s.phase,2);assert(!s.battle);assert.equal(s.coins,100);assert.deepEqual(s.stock,{wood:10,scrap:20,coal:30});
+ const unlocked=["cook","stoker","porter"].every(job=>jobs.includes(job));
+ assert.equal(s.trainUnlocked,unlocked);assert.equal(s.trainPrerequisites.ready,unlocked&&guests>=24);assert.equal(s.phase,2);assert(!s.battle);assert.equal(s.coins,100);assert.deepEqual(s.stock,{wood:10,scrap:20,coal:30});
  assert.equal(s.pads.some(p=>p.site==="train"),unlocked);assert.equal(!!s.costFor("repair"),unlocked);
  const same=restore(serialize(s));tick(same,.05);assert.equal(same.coins,s.coins);assert.deepEqual(same.stock,s.stock);
 }
@@ -48,7 +48,7 @@ assert(oldFrame.trainUnlocked);assert.equal(oldFrame.coins,90);assert.equal(oldF
 oldFrame.crew.forEach(w=>w.wait=1000);at(oldFrame,oldFrame.pads.find(p=>p.key==="repair"));for(let i=0;i<600&&!oldFrame.battle;i++)tick(oldFrame,.05);
 assert.equal(oldFrame.phase,3);assert.equal(oldFrame.battle.repair,1);assert.equal(oldFrame.battle.rest,B.openingAlarmSec);
 assert.deepEqual(oldFrame.stock,{wood:30,scrap:19,coal:18});assert.equal(oldFrame.coins,102);oldMeter.observe(oldFrame);oldMeter.observe(oldFrame);assert.deepEqual(oldEvents.map(e=>[e.event,e.phase,e.properties]),[["worker_hired",2,{role:"porter"}],["phase_enter",3,{from:2,to:3}]]);
-console.log("PASS 24 rescued+three actual hires unlock first train part only, second porter optional, legacy dormant ledger conserved, exact last payment starts phase III at repair1/rest35; former phase3 saves unchanged");
+console.log("PASS three actual hires unlock first train part only; 24 rescued required for phase III; second porter optional, legacy dormant ledger conserved, exact last payment when quota met starts phase III at repair1/rest35; former phase3 saves unchanged");
 for(const pack of [0,2])for(let a=0;a<24;a++){
  const q=fresh();q.pack=pack;at(q,{x:POINTS.hall.x+44*Math.cos(a*Math.PI/12),y:POINTS.hall.y+44*Math.sin(a*Math.PI/12)});tick(q,2);assert.equal(q.pack,pack);assert.equal(q.coins,100);assert(!q.bottomless);assert(!q.orderAt("hall",pack===2?"bottomless":"pack"));
 }

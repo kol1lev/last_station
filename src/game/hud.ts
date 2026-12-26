@@ -21,15 +21,16 @@ const badge = (icon: string, value: string | number, title: string) =>
 const phase2Requirements=(m:AlphaShift)=>{
  const r=m.trainPrerequisites;
  const role=(name:string,icon:string,ready:boolean)=>'<span class="phase-role" data-ready="'+ready+'" title="'+name+(ready?' нанят':' нужен')+'"><i class="icon '+icon+'"></i><span>'+name+'</span><b>'+Number(ready)+'/1</b></span>';
- return badge("guest",r.guests+"/"+B.unlockTrainGuests,"Работяг для открытия депо")+role("Повар","meal",r.cook)+role("Кочегар","fire",r.stoker)+role("Носильщик","crew",r.porter);
+ return badge("guest",r.guests+"/"+B.unlockTrainGuests,"Работяг до обороны")+(r.crewReady?"":role("Повар","meal",r.cook)+role("Кочегар","fire",r.stoker)+role("Носильщик","crew",r.porter));
 };
 export function taskDisplay(m: AlphaShift): string {
+  if(m.phase===2&&m.trainFrameBuilt)return '<span class="task-word">Рама готова</span>'+phase2Requirements(m);
   const tutorial=tutorialGoal(m);
   if(tutorial){
-    const label=tutorial.stage==="train"?"Рама → оборона":["wood","metal","coal","repair","fuel","hall"].includes(tutorial.stage)?tutorial.hint:tutorial.stage.startsWith("earn-")?"Монеты":tutorial.title;
+    const label=tutorial.stage==="train"?"Рама поезда":["wood","metal","coal","repair","fuel","hall"].includes(tutorial.stage)?tutorial.hint:tutorial.stage.startsWith("earn-")?"Монеты":tutorial.title;
     const teaching='<span class="tutorial-label" title="'+tutorial.title+' · '+tutorial.hint+'">'+label+'</span>'+tutorial.rows.map(r=>badge(r.icon,r.current+"/"+r.needed,tutorial.title+" · "+tutorial.hint)).join("");
     // Retain the phase objective/defence counters during an optional guide.
-    return teaching+(m.battle?badge("shield",Math.ceil(m.battle.integrity),"Прочность перрона")+badge("rail",m.battle.repair+"/5","Собрано частей поезда"):m.phase===2&&!m.trainUnlocked?phase2Requirements(m):"");
+    return teaching+(m.battle?badge("shield",Math.ceil(m.battle.integrity),"Прочность перрона")+badge("rail",m.battle.repair+"/5","Собрано частей поезда"):m.phase===2&&!m.trainPrerequisites.ready?phase2Requirements(m):"");
   }
   if (!m.fixed)
     return (
@@ -37,7 +38,7 @@ export function taskDisplay(m: AlphaShift): string {
       badge("logs", m.stoveBuild.wood + "/2", "Доски для ремонта") +
       badge("metal", m.stoveBuild.scrap + "/1", "Металл для ремонта")
     );
-  if(m.phase===2)return '<span class="task-word">До депо</span>'+phase2Requirements(m);
+  if(m.phase===2)return '<span class="task-word">До обороны</span>'+phase2Requirements(m);
   // The station shield is always visible in phase III, even when fuel runs out.
   if (m.battle) {
     return (

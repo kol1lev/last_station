@@ -109,7 +109,7 @@ admitUntil(()=>m.coins>=18);
 
 admitUntil(()=>m.coins>=20);
 act("store","porter2");
-admitUntil(()=>m.trainUnlocked,400);assert(m.trainUnlocked&&m.phase===2&&!m.battle);
+admitUntil(()=>m.trainPrerequisites.ready,400);assert(m.trainUnlocked&&m.trainPrerequisites.ready&&m.phase===2&&!m.battle);
 // Build a genuine first chassis while there are still no waves. Prepare
 // bag and tool capacity in the safe phase, then pay the exact material ledger.
 if(m.coins<58)admitUntil(()=>m.coins>=58,240);
