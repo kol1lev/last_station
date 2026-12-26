@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="151" viewBox="0 0 196 151">
+<defs>
+<radialGradient id="light"><stop offset="0" stop-color="#ffc766" stop-opacity=".54"/><stop offset=".42" stop-color="#ffcc72" stop-opacity=".24"/><stop offset="1" stop-color="#ffb657" stop-opacity="0"/></radialGradient>
+<radialGradient id="window"><stop offset="0" stop-color="#ffca7d" stop-opacity=".30"/><stop offset=".50" stop-color="#ffce77" stop-opacity=".16"/><stop offset="1" stop-color="#ffc571" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="24" cy="53" rx="12" ry="13" fill="url(#light)"/>
+<ellipse cx="121.3" cy="89.3" rx="12" ry="13" fill="url(#light)"/>
+<ellipse cx="64.8" cy="60.4" rx="15" ry="11" fill="url(#window)"/>
+<ellipse cx="134" cy="86.2" rx="15" ry="11" fill="url(#window)"/>
+</svg>

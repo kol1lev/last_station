@@ -19,10 +19,12 @@ import { Diorama } from "./Diorama";
 import Phaser from "phaser";
 import { AlphaShift as Shift } from "./alpha.ts";
 import { source } from "./core.ts";
+import { PhaseCue } from "./phase-cue.ts";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 export class GameScene extends Phaser.Scene {
   private shift = new Shift();
+  private readonly phaseCue=new PhaseCue();
   private metrics = metricsForPage();
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private diorama!: Diorama;
@@ -118,6 +120,7 @@ export class GameScene extends Phaser.Scene {
   create() {
     const resumed = readShift();
     this.shift = resumed ?? this.shift;
+    this.phaseCue.reset(this.shift.phase);
     this.metrics.begin(this.shift, !!resumed);
     this.nextSave = this.shift.age + 5;
     window.addEventListener("pagehide", () => persist(this.shift));
@@ -196,6 +199,9 @@ export class GameScene extends Phaser.Scene {
       this.finishedSaved = false;
       this.nextSave = 5;
       this.shift = new Shift();
+      this.phaseCue.reset(this.shift.phase);
+      delete $("app").dataset.phaseCue;
+      $("app").style.removeProperty("--phase-cue-strength");
       this.metrics.begin(this.shift, false);
       this.dest = undefined;
       this.stick.reset();
@@ -607,11 +613,17 @@ export class GameScene extends Phaser.Scene {
       persist(m);
       this.finishedSaved = true;
     }
+    const cue=this.phaseCue.update(m.phase,m.age,this.halted||m.done||m.lost);
+    const app=$("app");
+    if(cue.kind){if(app.dataset.phaseCue!==cue.kind)app.dataset.phaseCue=cue.kind;}
+    else if(app.dataset.phaseCue)delete app.dataset.phaseCue;
+    const strength=cue.strength.toFixed(2);
+    if(app.style.getPropertyValue("--phase-cue-strength")!==strength)app.style.setProperty("--phase-cue-strength",strength);
     this.diorama.render(
       m,
       !!(dx || dy),
       this.halted || m.done || m.lost,
-      this.dest,
+      this.dest,cue,
     );
     if (m.noticeId !== this.lastNotice) {
       this.lastNotice = m.noticeId;

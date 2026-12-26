@@ -1601,3 +1601,14 @@ body:has(#modal:not([hidden])) #plan {
 #actions button[data-action="depart"] .action-word{display:inline!important;font-size:15px!important;max-width:none;overflow:visible;text-overflow:clip;white-space:nowrap}
 #actions button[data-action="depart"]>.icon{width:25px;height:25px}
 @media(max-height:490px) and (orientation:landscape){#actions:has(button[data-action="depart"]){max-height:64px}#actions button[data-action="depart"]{min-height:53px}}
+
+/* Phase atmosphere lives below all controls and keeps the game fully interactive.
+   One calm warning, no pulsing/strobe or layout-changing title. */
+#field::before,#field::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0}
+#field::before{background:rgba(32,81,126,.09);transition:opacity .35s ease}
+#app[data-phase="3"] #field::before{opacity:1}
+#app[data-phase-cue="siege"] #field::after{opacity:var(--phase-cue-strength,0);box-shadow:inset 0 0 0 3px #b73e43,inset 0 0 38px 9px #bb45476e}
+#chapter{transition:background-color .22s ease,color .22s ease,box-shadow .22s ease}
+#app[data-phase-cue="development"] #chapter{background:#266e51;color:#fcf6d8;box-shadow:inset 0 -2px #1b4a39,0 0 9px #ffdb9290}
+#app[data-phase-cue="siege"] #chapter{background:#a03c3d;color:#fff2d1;box-shadow:inset 0 -2px #632627,0 0 9px #e8947288}
+@media(prefers-reduced-motion:reduce){#field::before,#chapter{transition:none}#app[data-phase-cue="siege"] #field::after{opacity:calc(var(--phase-cue-strength,0)*.6)}}

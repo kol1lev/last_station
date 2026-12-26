@@ -10,6 +10,7 @@ import type {Battle} from "./battle.ts";
 import {PLATFORM_ATTACK_POINT,structureId,structurePoint,type StructureId} from "./structures.ts";
 import { RESOURCE_FACES } from "./resource-figures.ts";
 import { orbitTargets } from "./orbit.ts";
+import type { PhaseCueFrame } from "./phase-cue.ts";
 import { isUpgrade, isArchery, needsLongHold, UPGRADE_PADS } from "./upgrades.ts";
 import { WORLD, POINTS, SPAWN, EXPANSION, MINE,PASSENGER_EXIT } from "./layout";
 
@@ -41,6 +42,7 @@ const ART = {
   "stove-base": [132, 126, 0x9c8d78],
   "stove-frame": [132, 126, 0x928273],
   hall: [196, 151, 0xa8795b],
+  "hall-cold":[196,151,0x546f83],"hall-glow":[196,151,0xe6b253],
   "ruined-hall":[196,151,0x91847b],
   "ruined-stove":[132,126,0x88756a],
   "ruined-workshop":[164,128,0x8c8078],
@@ -184,6 +186,9 @@ export class Diorama {
   private readonly floor: Phaser.GameObjects.Graphics;
   private readonly detail: Phaser.GameObjects.Graphics;
   private readonly weather: Phaser.GameObjects.Graphics;
+  private readonly hallGlow:Phaser.GameObjects.Image;
+  private lastRenderedCue?:PhaseCueFrame["kind"];
+  private readonly reducedMotion=typeof matchMedia!=="undefined"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
   private readonly reward: Phaser.GameObjects.Text;
   private readonly rewardCoin:Phaser.GameObjects.Image;
   private readonly handCargo: Phaser.GameObjects.Graphics;
@@ -247,6 +252,7 @@ export class Diorama {
     this.detail = scene.add.graphics().setDepth(1650);
     this.sourceStacks = scene.add.graphics().setDepth(1615);
     this.weather = scene.add.graphics().setDepth(1780);
+    this.hallGlow=this.image("hall-glow",POINTS.hall.x,POINTS.hall.y-9,1.05).setDepth(POINTS.hall.y-9.5).setVisible(false);
     this.chips = scene.add.graphics().setDepth(1818);
     this.gear = scene.add.graphics().setDepth(1819);
     this.signs = scene.add.graphics().setDepth(1635);
@@ -423,11 +429,12 @@ export class Diorama {
     return image;
   }
 
-  render(m: Shift, moving: boolean, frozen: boolean, dest?: Point): void {
+  render(m: Shift, moving: boolean, frozen: boolean, dest?: Point,cue:PhaseCueFrame={elapsed:0,strength:0,reveal:1}): void {
     const t = m.age;
     const battle = (m as Shift & { battle?: BattleView }).battle;
     // Update a freshly created shift even when it starts on a pause screen.
-    if (frozen && t === this.lastTime && m.noticeId === this.lastNotice) return;
+    if (frozen && t === this.lastTime && m.noticeId === this.lastNotice&&cue.kind===this.lastRenderedCue) return;
+    this.lastRenderedCue=cue.kind;
     if (t < this.lastTime || m.phase < this.lastPhase) {
       this.lastNotice = -1;
       this.rewardStart = -10;
@@ -452,6 +459,7 @@ export class Diorama {
     this.goalTag.setVisible(false);
     this.orderTag.setVisible(false);
     this.weather.clear();
+    this.hallGlow.setVisible(false);
 
     const extract = m as Shift & Extract;
     // Resource footprints are part of the baked yard texture.
@@ -496,7 +504,7 @@ export class Diorama {
       const structural=shown&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
       const ruined=!!structural&&structural.hp<=0;
       const normal=site.id as ArtKey;
-      const desired:ArtKey=site.id==="train"?((battle?.repair??0)>=5?"train":`train-stage-${battle?.repair??0}` as ArtKey):site.id==="archerTower"?(m.battle?.archerTower?"archerTower":"archer-tower-base"):ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):normal;
+      const desired:ArtKey=site.id==="train"?((battle?.repair??0)>=5?"train":`train-stage-${battle?.repair??0}` as ArtKey):site.id==="archerTower"?(m.battle?.archerTower?"archerTower":"archer-tower-base"):ruined?(site.id==="hall"?"ruined-hall":site.id==="stove"?"ruined-stove":"ruined-workshop"):site.id==="hall"&&m.phase===1?"hall-cold":normal;
       if ((shown||site.id==="train"&&preview) && site.id !== "stove" && site.id!=="scrap" && image.texture.key !== tex(desired)) {
         image
           .setTexture(tex(desired))
@@ -523,6 +531,14 @@ export class Diorama {
           );
       }
       if(shown)this.fadeBehindKeeper(image,m.x,m.y);
+      const newlyOpened=cue.kind==="development"&&["workshop","store","canteen"].includes(site.id);
+      if(shown&&newlyOpened)image.setAlpha(image.alpha*(.29+.71*cue.reveal));
+      if(shown&&site.id==="hall"&&m.phase>=2&&!ruined){
+        // Overlay uses the exact original SVG origin and follows any keeper
+        // occlusion fade. The windows and lamps belong to the building.
+        const glow=cue.kind==="development"?.25+.75*cue.reveal:1;
+        this.hallGlow.setVisible(true).setPosition(image.x,image.y).setDepth(image.depth+.5).setAlpha(image.alpha*glow);
+      }
       if(site.id==="archerTower"&&shown&&m.battle?.archerTower){
         this.figure("archer.count",site.x,site.y-117,m.battle.archers.length+"/3","#315c4d",12);
       }
@@ -645,9 +661,9 @@ export class Diorama {
     this.renderPlayer(m, moving);
     this.renderTools(m, extract);
     this.renderFeedback(m);
-    this.renderWeather(m);
+    this.renderWeather(m,cue);
     this.renderTransfers(m);
-    this.purchasePads(m);
+    this.purchasePads(m,cue);
     this.wayfinder(m, objective);
   }
 
@@ -1293,6 +1309,7 @@ export class Diorama {
     h: number,
     color: number,
     lit: boolean,
+    opacity=1,
   ) {
     const g = this.floor,
       vertices = [
@@ -1301,11 +1318,11 @@ export class Diorama {
         [x + w, y],
         [x, y + h],
       ];
-    g.fillStyle(color, lit ? 0.27 : 0.11).fillPoints(
+    g.fillStyle(color, (lit ? 0.27 : 0.11)*opacity).fillPoints(
       vertices.map(([x, y]) => new Phaser.Math.Vector2(x, y)),
       true,
     );
-    g.lineStyle(lit ? 2.4 : 1.4, color, lit ? 0.96 : 0.6);
+    g.lineStyle(lit ? 2.4 : 1.4, color, (lit ? 0.96 : 0.6)*opacity);
     for (let i = 0; i < 4; i++) {
       const a = vertices[i],
         b = vertices[(i + 1) % 4];
@@ -1363,7 +1380,7 @@ export class Diorama {
       this.item(this.chips,x,y,e.resource,.85+.18*arc);
     }
   }
-  private purchasePads(m: Shift) {
+  private purchasePads(m: Shift,cue:PhaseCueFrame) {
     const pads =
       (
         m as Shift & {
@@ -1389,21 +1406,24 @@ export class Diorama {
         m.zoneSelection?.key === p.key && m.zoneSelection?.site === p.site;
       const close = Math.hypot(m.x - x, m.y - y) < 94,
         inside = activePad?.site===p.site&&activePad?.key===p.key;
+      // New worker tiles fade in with their buildings; the physical square
+      // is already active and is always identifiable even on the first frame.
+      const reveal=cue.kind==="development"&&["workshop","store","canteen","stove"].includes(p.site)? .5+.5*cue.reveal:1;
       if(isUpgrade(p.key)){
         // Large ground square under the marker; never lost behind the icon.
         const pts=[new Phaser.Math.Vector2(x-r*1.28,y),new Phaser.Math.Vector2(x,y-r*.7),
           new Phaser.Math.Vector2(x+r*1.28,y),new Phaser.Math.Vector2(x,y+r*.7)];
         const active=inside||selected;
-        this.floor.fillStyle(0x335c62,.25).fillPoints(pts.map(q=>new Phaser.Math.Vector2(q.x,q.y+2)),true);
-        this.floor.fillStyle(active?0xffd78b:0xa0cdb9,active?.85:.65).fillPoints(pts,true)
-          .lineStyle(3,active?0xbb8936:0x347a65).strokePoints(pts,true);
+        this.floor.fillStyle(0x335c62,.25*reveal).fillPoints(pts.map(q=>new Phaser.Math.Vector2(q.x,q.y+2)),true);
+        this.floor.fillStyle(active?0xffd78b:0xa0cdb9,(active?.85:.65)*reveal).fillPoints(pts,true)
+          .lineStyle(3,active?0xbb8936:0x347a65,reveal).strokePoints(pts,true);
         const f=inside&&!m.orderAt(p.site,p.key)?m.purchaseHoldProgress:0;
         if(f>0){
           this.signs.fillStyle(0x244b51,.85).fillRoundedRect(x-r*.78,y+6,r*1.56,6,3)
             .fillStyle(0xffd268).fillRoundedRect(x-r*.78+1,y+7,(r*1.56-2)*f,4,2);
         }
       }else {
-        this.pad(x,y,r*1.3,r*.65,inside||selected?0xffcf71:0x66bc93,inside||selected);
+        this.pad(x,y,r*1.3,r*.65,inside||selected?0xffcf71:0x66bc93,inside||selected,reveal);
         const f=inside&&needsLongHold(p.key)&&!m.orderAt(p.site,p.key)?m.purchaseHoldProgress:0;
         if(f>0)this.signs.fillStyle(0x244b51,.95).fillRoundedRect(x-r*.82,y+9,r*1.64,7,3)
           .fillStyle(0xffd268).fillRoundedRect(x-r*.82+1,y+10,(r*1.64-2)*f,5,2);
@@ -1414,15 +1434,15 @@ export class Diorama {
         this.badge(g,x,y-26,0xe9f6dc,17);
         let im=this.padIcons.get(identity);
         if(!im){im=this.image(asset,x,y,.55).setOrigin(.5).setDepth(1642);this.padIcons.set(identity,im);}
-        im.setVisible(true).setPosition(x-5,y-28).setDisplaySize(26,26);
+        im.setVisible(true).setPosition(x-5,y-28).setDisplaySize(26,26).setAlpha(reveal);
         // Two upward chevrons always mean an improvement, not a building or service.
         if(!isArchery(p.key)){g.fillStyle(0x28775a).fillRoundedRect(x+8,y-37,15,20,4);
         for(let j=0;j<2;j++)g.lineStyle(2,0xf5f6df).beginPath()
           .moveTo(x+11,y-30+j*7).lineTo(x+15,y-34+j*7).lineTo(x+19,y-30+j*7).strokePath();}else im.setPosition(x,y-28);
       } else
-        g.fillStyle(0x1c745d, 0.92)
+        g.fillStyle(0x1c745d, 0.92*reveal)
           .fillCircle(x, y, 8)
-          .lineStyle(2.1, 0xfaf1bd, 0.98)
+          .lineStyle(2.1, 0xfaf1bd, 0.98*reveal)
           .lineBetween(x - 4, y, x + 4, y)
           .lineBetween(x, y - 4, x, y + 4);
       const order = m.construction.find(
@@ -1912,7 +1932,7 @@ export class Diorama {
     }
   }
 
-  private renderWeather(m: Shift) {
+  private renderWeather(m: Shift,cue:PhaseCueFrame) {
     // Constant snow count across desktop/mobile. Updated positions are derived
     // from elapsed simulation time, so pausing or replaying never adds objects.
     const t = m.age;
@@ -1925,6 +1945,18 @@ export class Diorama {
       this.weather
         .fillStyle(0xffffff, 0.28 + (i % 4) * 0.13)
         .fillCircle(x, y, 1.1 + (i % 3) * 0.55);
+    }
+    // A single short gust at the start of the siege. It is viewport-local,
+    // uses fixed inexpensive streaks rather than allocating particle objects,
+    // and has a smooth envelope, not a flash or repeated pulse.
+    if(cue.kind==="siege"&&cue.strength>0&&!this.reducedMotion){
+      const v=this.scene.cameras.main.worldView;
+      if(v.width>0&&v.height>0)for(let i=0;i<52;i++){
+        const u=(i*.61803398875+cue.elapsed*.38)%1,w=(i*.41421356237+cue.elapsed*.19)%1;
+        const x=v.left+u*v.width,y=v.top+w*v.height,len=7+i%4*3;
+        this.weather.lineStyle(1.1+(i%3)*.3,0xeafaff,(.22+(i%4)*.11)*cue.strength)
+          .lineBetween(x,y,x+len,y+len*.28);
+      }
     }
   }
 }
