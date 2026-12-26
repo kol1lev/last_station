@@ -1,0 +1,47 @@
+import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
+import { join, resolve, basename } from "node:path";
+const dir = resolve("dist"),
+  out = resolve("local-play");
+let html = await readFile(join(dir, "index.html"), "utf8");
+const ascii = Object.create(null);
+for (const name of await readdir(join(dir, "art"))) {
+  if (name.endsWith(".svg"))
+    ascii[basename(name, ".svg")] =
+      "data:image/svg+xml;base64," +
+      (await readFile(join(dir, "art", name))).toString("base64");
+}
+const script = html.match(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/);
+const style = html.match(
+  /<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/,
+);
+if (!script || !style)
+  throw Error("Vite output does not contain its expected JS and CSS inputs.");
+const js = await readFile(join(dir, script[1]), "utf8"),
+  css = await readFile(join(dir, style[1]), "utf8");
+html = html
+  .replace(style[0], () => "<style>" + css + "</style>")
+  .replace(
+    script[0],
+    () =>
+      "<script>globalThis.__STATION_ART__=" +
+      JSON.stringify(ascii) +
+      ';</script><script type="module" src="data:text/javascript;base64,' +
+      Buffer.from(js, "utf8").toString("base64") +
+      '"></script>',
+  );
+const license = await readFile(join(dir, "THIRD_PARTY.txt"), "utf8");
+html = html.replace(
+  "</body>",
+  () =>
+    '<script type="text/plain" id="licenses">' +
+    license.replace(/<\/script/gi, "<\\/script") +
+    "</script></body>",
+);
+await mkdir(out, { recursive: true });
+await writeFile(join(out, "Последний вокзал.html"), html);
+console.log(
+  "Offline HTML:",
+  Buffer.byteLength(html),
+  "bytes; embedded SVGs:",
+  Object.keys(ascii).length,
+);

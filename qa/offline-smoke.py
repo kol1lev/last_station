@@ -1,0 +1,17 @@
+"""Open the generated single file directly using a real Chromium (no HTTP server)."""
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path=os.environ.get('STATION_CHROMIUM'),args=['--no-sandbox','--disable-gpu','--single-process','--no-zygote'])
+ page=b.new_page(viewport={'width':1180,'height':820}); errors=[];net=[];warnings=[]
+ page.on('pageerror',lambda x:errors.append(str(x)))
+ page.on('request',lambda r:net.append(r.url[:100]) if r.url.startswith(('https:','http:')) else None)
+ page.on('console',lambda x:warnings.append(x.text[:160]) if x.type in ['error','warning'] else None)
+ page.goto((Path(__file__).resolve().parents[1]/'local-play'/'Последний вокзал.html').as_uri());page.wait_for_timeout(500)
+ if errors:raise RuntimeError(str(errors))
+ page.locator('canvas').wait_for();page.locator('#route').click();page.wait_for_timeout(3800);hint=page.locator('#hint').inner_text()
+ print('offline file:',hint,page.locator('#readout').inner_text(),errors,net,warnings)
+ assert 'заготовка' in hint and not errors and not net and not warnings
+ if os.environ.get('STATION_SCREEN'):page.screenshot(path=os.environ['STATION_SCREEN'])
+ b.close()

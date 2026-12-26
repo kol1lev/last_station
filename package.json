@@ -1,7 +1,7 @@
 {
-  "name": "game-dev-starter",
+  "name": "last-station",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0-alpha",
   "type": "module",
   "engines": {
     "node": ">=20.19.0"
@@ -10,7 +10,9 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "offline": "npm run build && node scripts/offline.mjs",
+    "test:game": "node qa/gray-box.mjs && node qa/second-shift.mjs && node qa/alpha.mjs && node qa/battle-loss.mjs && node qa/save.mjs && node qa/analytics.mjs"
   },
   "dependencies": {
     "phaser": "4.2.1"
