@@ -158,9 +158,9 @@ const lengths:Record<SoundKind,number> = {
 };
 /** Synthesize a cached one-shot buffer. Each one-shot uses one buffer source
  * only, so the 12-voice cap is also a hard cap on active effect sources. */
-function createEffect(ctx:AudioContext,kind:SoundKind):AudioBuffer {
-  const sr=ctx.sampleRate||44100,len=lengths[kind],b=ctx.createBuffer(1,Math.ceil(sr*len),sr);
-  const out=b.getChannelData(0),rand=rng(32781+kind.charCodeAt(0)*101);
+function effectSamples(sr:number,kind:SoundKind):Float32Array {
+  const len=lengths[kind],out=new Float32Array(Math.ceil(sr*len));
+  const rand=rng(32781+kind.charCodeAt(0)*101);
   let lp=0,lp2=0;
   for(let i=0;i<out.length;i++){
     const t=i/sr,u=t/len,n=rand();
@@ -218,11 +218,14 @@ function createEffect(ctx:AudioContext,kind:SoundKind):AudioBuffer {
     }
     out[i]=cap(sample*attack*fade,-.9,.9);
   }
-  return b;
+  return out;
 }
-function createWind(ctx:AudioContext):AudioBuffer {
-  const rate=ctx.sampleRate||44100,n=Math.ceil(rate*5),b=ctx.createBuffer(1,n,rate);
-  const a=b.getChannelData(0),random=rng(0x851ca29);
+function createEffect(ctx:AudioContext,kind:SoundKind):AudioBuffer {
+  const rate=ctx.sampleRate||44100,pcm=effectSamples(rate,kind),b=ctx.createBuffer(1,pcm.length,rate);
+  b.getChannelData(0).set(pcm);return b;
+}
+function windSamples(rate:number):Float32Array {
+  const n=Math.ceil(rate*5),a=new Float32Array(n),random=rng(0x851ca29);
   let slow=0,fast=0;
   for(let i=0;i<n;i++){
     const r=random();
@@ -236,7 +239,152 @@ function createWind(ctx:AudioContext):AudioBuffer {
     const f=i/seam;a[i]=end*(1-f)+a[i]*f;
     const j=n-1-i;a[j]=end*(1-f)+a[j]*f;
   }
-  return b;
+  return a;
+}
+function createWind(ctx:AudioContext):AudioBuffer {
+  const rate=ctx.sampleRate||44100,pcm=windSamples(rate),b=ctx.createBuffer(1,pcm.length,rate);
+  b.getChannelData(0).set(pcm);return b;
+}
+
+const MEDIA_RATE=22050;
+/** Portable mono PCM16 WAV. No network, file, protected sample, or WebAudio
+ * dependency: it is the exact same procedural synthesis as the primary engine. */
+function wavData(samples:Float32Array,level:number):string {
+  const bytes=new Uint8Array(44+samples.length*2),v=new DataView(bytes.buffer);
+  const str=(offset:number,t:string)=>{for(let i=0;i<t.length;i++)bytes[offset+i]=t.charCodeAt(i);};
+  str(0,"RIFF");v.setUint32(4,bytes.length-8,true);str(8,"WAVE");str(12,"fmt ");
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,MEDIA_RATE,true);v.setUint32(28,MEDIA_RATE*2,true);
+  v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,"data");
+  v.setUint32(40,samples.length*2,true);
+  for(let i=0;i<samples.length;i++)v.setInt16(44+i*2,Math.round(cap(samples[i]*level,-1,1)*32767),true);
+  // Avoid spreading the full audio buffer into a single call stack.
+  let raw="";
+  for(let i=0;i<bytes.length;i+=0x4000)raw+=String.fromCharCode(...bytes.subarray(i,i+0x4000));
+  return "data:audio/wav;base64,"+btoa(raw);
+}
+function appleMobile():boolean {
+  if(typeof navigator==="undefined")return false;
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent)||/Mac/i.test(navigator.platform??"")&&navigator.maxTouchPoints>1;
+}
+const priority:Record<SoundKind,number>={warning:9,train:10,coin:7,build:6,melee:5,archer:4,ore:3,coal:2,wood:1};
+/** WebKit media-element fallback: one stable wind element and one stable
+ * effect element, authorized synchronously in a real gesture. Reusing the same
+ * elements matters on iOS, where each new element may need a fresh gesture. */
+class StationMediaSound {
+  private ambient:HTMLAudioElement;
+  private effect:HTMLAudioElement;
+  private enabled=false;
+  private windReady=false;
+  private fxReady=false;
+  private windPending=false;
+  private windFailed=false;
+  private fxBusy=false;
+  private fxKind?:SoundKind;
+  private windToken=0;
+  private fxToken=0;
+  private windKey="";
+  private volume=DEFAULT_VOLUME;
+  private phase=1;
+  private windPCM?:Float32Array;
+  private effectPCM=new Map<SoundKind,Float32Array>();
+  private uriCache=new Map<string,string>();
+  get ready(){return this.enabled&&this.windReady&&!this.ambient.paused&&this.fxReady;}
+  get effectsReady(){return this.enabled&&this.fxReady;}
+  constructor(){
+    this.ambient=new Audio();this.effect=new Audio();
+    for(const el of [this.ambient,this.effect]){
+      el.preload="auto";el.muted=false;
+      el.setAttribute("playsinline","");el.setAttribute("webkit-playsinline","");
+      if(typeof HTMLElement!=="undefined"&&el instanceof HTMLElement&&document.body){
+        el.hidden=true;el.setAttribute("aria-hidden","true");document.body.appendChild(el);
+      }
+    }
+    this.ambient.loop=true;
+    this.ambient.addEventListener("pause",()=>{if(this.ambient.paused)this.windReady=false;});
+    this.ambient.addEventListener("error",()=>{this.windReady=false;this.windPending=false;this.windFailed=true;});
+    this.effect.addEventListener("ended",()=>{this.fxBusy=false;this.fxKind=undefined;});
+    this.effect.addEventListener("error",()=>{this.fxReady=false;this.fxBusy=false;});
+  }
+  private pause(el:HTMLAudioElement):void {try{el.pause();}catch{}}
+  stopEffects():void {
+    this.fxToken++;this.pause(this.effect);this.fxBusy=false;this.fxKind=undefined;
+  }
+  private stop():void {
+    this.windToken++;this.windReady=false;this.windPending=false;this.windFailed=false;
+    this.pause(this.ambient);this.stopEffects();
+  }
+  private windLevel():number{return this.phase===3?.32:this.phase===2?.23:.18;}
+  private windUrl():string {
+    this.windPCM??=windSamples(MEDIA_RATE);
+    return wavData(this.windPCM,this.windLevel()*this.volume);
+  }
+  private soundUrl(cue:SoundCue):string {
+    let pcm=this.effectPCM.get(cue.kind);
+    if(!pcm){pcm=effectSamples(MEDIA_RATE,cue.kind);this.effectPCM.set(cue.kind,pcm);}
+    // Quantization bounds the URI cache while preserving quiet spatial falloff.
+    const raw=cap(cue.gain*this.volume*.8,0,.8);
+    const gain=raw<.025?raw:Math.round(raw*40)/40;
+    const key=cue.kind+":"+gain.toFixed(4);
+    let uri=this.uriCache.get(key);
+    if(!uri){
+      uri=wavData(pcm,gain);
+      if(this.uriCache.size>=12){const first=this.uriCache.keys().next().value;if(first!==undefined)this.uriCache.delete(first);}
+      this.uriCache.set(key,uri);
+    }
+    return uri;
+  }
+  /** Both element play() calls execute directly in the explicit tap; never
+   * chain the effect primer after the ambient Promise (activation would expire). */
+  sync(active:boolean,volume:number,phase:number,gesture=false,forcePrimer=false):void {
+    const oldVolume=this.volume;
+    this.enabled=active&&volume>0;this.volume=volume;this.phase=phase;
+    if(!this.enabled){this.stop();return;}
+    if(oldVolume!==volume)this.stopEffects();
+    const key=phase+":"+Math.round(volume*100);
+    if(key!==this.windKey){
+      this.windToken++;this.pause(this.ambient);this.windReady=false;this.windPending=false;this.windFailed=false;
+      this.windKey=key;this.ambient.src=this.windUrl();
+    }
+    if((this.ambient.paused||!this.windReady)&&(!this.windPending||gesture)&&(!this.windFailed||gesture)){
+      const token=++this.windToken;this.windPending=true;this.windFailed=false;
+      const ok=()=>{
+        if(token!==this.windToken)return;
+        this.windPending=false;
+        if(this.enabled&&!this.ambient.paused){this.windReady=true;this.windFailed=false;}else{this.windReady=false;if(!this.enabled)this.pause(this.ambient);}
+      };
+      const fail=()=>{
+        if(token!==this.windToken)return;
+        this.windPending=false;this.windReady=false;this.windFailed=true;
+      };
+      try{const result=this.ambient.play();if(result)void result.then(ok).catch(fail);else ok();}
+      catch{fail();}
+    }
+    if(gesture&&(!this.fxReady||forcePrimer&&!this.fxBusy))this.prime();
+  }
+  private prime():void {
+    this.stopEffects();const token=++this.fxToken;
+    this.fxReady=false;this.fxBusy=true;
+    // Has an audio track, is not muted, and contains zero PCM samples.
+    // 40 ms is long enough for the media decoder to open the output path.
+    this.effect.src=wavData(new Float32Array(Math.ceil(MEDIA_RATE*.04)),0);
+    const ok=()=>{if(token!==this.fxToken)return;this.fxReady=this.enabled;if(!this.enabled)this.pause(this.effect);};
+    const fail=()=>{if(token===this.fxToken){this.fxReady=false;this.fxBusy=false;}};
+    try{const result=this.effect.play();if(result)void result.then(ok).catch(fail);else ok();}
+    catch{fail();}
+  }
+  play(cue:SoundCue):void {
+    if(!this.effectsReady)return;
+    const important=priority[cue.kind]>=9;
+    if(this.fxBusy&&!this.effect.paused&&!this.effect.ended&&(!important||this.fxKind&&priority[this.fxKind]>=9))return;
+    this.stopEffects();
+    const token=++this.fxToken;this.fxBusy=true;this.fxKind=cue.kind;
+    this.effect.src=this.soundUrl(cue);
+    const ok=()=>{if(token===this.fxToken){this.fxReady=this.enabled;if(!this.enabled)this.pause(this.effect);}};
+    const fail=()=>{if(token===this.fxToken){this.fxReady=false;this.fxBusy=false;this.fxKind=undefined;}};
+    try{const result=this.effect.play();if(result)void result.then(ok).catch(fail);else ok();}
+    catch{fail();}
+  }
 }
 
 type Voice={source:AudioBufferSourceNode;gain:GainNode;pan?:StereoPannerNode};
@@ -246,10 +394,11 @@ export class StationSound {
   get muted():boolean{return this.prefs.muted;}
   /** Unmuted intent is separate from the browser granting audio playback. */
   get needsUnlock():boolean {
-    return !this.unsupported&&this.active&&!this.prefs.muted&&this.prefs.volume>0
-      &&(!this.context||this.context.state!=="running");
+    return this.active&&!this.prefs.muted&&this.prefs.volume>0
+      &&(this.media?!this.media.ready:(!this.context||this.context.state!=="running"));
   }
   private context?:AudioContext;
+  private media?:StationMediaSound;
   private master?:GainNode;
   private effectGain=.075;
   private windBuffer?:AudioBuffer;
@@ -261,6 +410,7 @@ export class StationSound {
   private phase=1;
   private unlocked=false;
   private unsupported=false;
+  private attemptedWeb=false;
   private transportToken=0;
   private resumePendingAt=-Infinity;
   private primeSource?:AudioBufferSourceNode;
@@ -343,14 +493,27 @@ export class StationSound {
   /** Call synchronously inside a trusted click, touchend or key gesture.
    * Do not await loading or persist operations before this call. */
   unlock(forcePrimer=false):void {
-    if(this.unsupported||!this.active||typeof document!=="undefined"&&document.hidden)return;
+    if(!this.active||typeof document!=="undefined"&&document.hidden||this.prefs.muted||this.prefs.volume<=0)return;
+    if(this.media){this.media.sync(this.canPlay(),this.prefs.volume,this.phase,true,forcePrimer);return;}
     const state=String(this.context?.state??"");
+    // iPhone Chrome also uses WebKit. Prefer the independent media-element
+    // path there from the very first tap; an explicit blocked-context retry
+    // can switch other devices to it as well, never running both engines.
+    if(typeof Audio!=="undefined"&&(appleMobile()||this.unsupported||forcePrimer&&this.attemptedWeb&&state!=="running")){
+      try{
+        this.releaseContext();
+        this.media=new StationMediaSound();this.unlocked=true;
+        this.media.sync(this.canPlay(),this.prefs.volume,this.phase,true,true);
+        return;
+      }catch{this.media=undefined;}
+    }
+    if(this.unsupported)return;
     // WebKit can leave resume() pending indefinitely after interruption.
     // A *new user gesture* may recreate that broken context synchronously.
     if(state==="closed"||state==="interrupted"||
       state!=="running"&&Number.isFinite(this.resumePendingAt)&&performance.now()-this.resumePendingAt>1200)
       this.releaseContext();
-    if(!this.context&&!this.createContext())return;
+    if(!this.context){this.attemptedWeb=true;if(!this.createContext())return;}
     const first=!this.unlocked;
     this.unlocked=true;
     if(this.canPlay()&&(forcePrimer||first||this.context?.state!=="running"))this.prime();
@@ -371,12 +534,18 @@ export class StationSound {
   }
   reset(m:AlphaShift):void {
     this.events.reset(m);this.phase=m.phase;
-    this.stopEffects();
+    this.stopEffects();this.media?.stopEffects();
     this.syncTransport();
   }
   observe(m:AlphaShift,active:boolean):void {
     this.setActive(active);
-    if(m.phase!==this.phase){this.phase=m.phase;this.updateWind();}
+    if(m.phase!==this.phase){this.phase=m.phase;if(this.media)this.syncTransport();else this.updateWind();}
+    if(this.media){
+      const cues=this.events.observe(m,this.canPlay()&&this.media.effectsReady);
+      const best=cues.sort((a,b)=>priority[b.kind]-priority[a.kind]||b.gain-a.gain)[0];
+      if(best&&this.canPlay())this.media.play(best);
+      return;
+    }
     const ready=this.canPlay()&&this.context?.state==="running";
     const cues=this.events.observe(m,Boolean(ready));
     if(ready)for(const cue of cues)this.play(cue);
@@ -399,6 +568,7 @@ export class StationSound {
     this.wind=undefined;
   }
   private syncTransport(gesture=false):void {
+    if(this.media){this.media.sync(this.canPlay(),this.prefs.volume,this.phase,gesture);return;}
     const c=this.context,master=this.master;
     if(!c||!master)return;
     const token=++this.transportToken;

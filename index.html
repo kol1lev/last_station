@@ -35,6 +35,8 @@
             <h2></h2>
             <p></p>
             <div id="audioSettings" class="audio-settings"><label for="soundVolume">Громкость</label><input type="range" id="soundVolume" min="0" max="100" step="5" value="55" aria-label="Громкость звуков игры"><output id="soundVolumeValue" for="soundVolume">55%</output></div>
+            <div class="analytics-option" data-analytics-consent hidden><label><input type="checkbox"> Разрешить статистику (Яндекс Метрика)</label><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Подробнее</a></div>
+            <button id="exportAnalytics" type="button" hidden>Скачать локальные события</button>
             <button id="resume">Продолжить</button
             ><button id="again">Новая смена</button>
           </div>
@@ -161,6 +163,7 @@
           <div class="intro-bottom">
             <p id="introStory">Наступила вечная зима.<br>Ты хранитель последнего тёплого вокзала.<br>Согрей работяг и отправь их на юг.<br>Не дай пламени погаснуть.</p>
             <button id="introStart" type="button">Начать</button>
+            <div class="analytics-option" data-analytics-consent hidden><label><input type="checkbox"> Разрешить статистику (Яндекс Метрика)</label><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Подробнее</a></div>
           </div>
         </div>
       </section>

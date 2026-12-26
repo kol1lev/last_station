@@ -82,13 +82,15 @@ export class GameScene extends Phaser.Scene {
     // Keep Safari's transient activation: start/resume WebAudio directly
     // inside the CTA click, before persistence or rebuilding the UI.
     this.introOpen=false;
+    // Clear previous-run effects before the trusted media primer, not after
+    // it: cancelling that short primer would leave iOS audio pending.
+    this.stationAudio.reset(this.shift);
     this.stationAudio.setActive(this.audioActive());
     if(trusted)this.stationAudio.unlock(true);
     this.setEntry(false);this.metrics.begin(this.shift,false);
     // Mark the user's actual start immediately, even before the first normal
     // autosave, so reload never repeats the welcome for this active run.
     persist(this.shift);
-    this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());
     this.renderUI();
   }
   private showInfo(choice: InfoChoice) {
@@ -289,7 +291,11 @@ export class GameScene extends Phaser.Scene {
     });
     $("introStart").onclick=(e)=>{e.stopPropagation();this.startShift(e.isTrusted);};
     $("intro").addEventListener("keydown",e=>{
-      if(e.key==="Tab"){e.preventDefault();$("introStart").focus({preventScroll:true});}
+      if(e.key==="Tab"){
+        const items=[...$("intro").querySelectorAll<HTMLElement>("button,input,a[href]")].filter(el=>el.getClientRects().length&&!el.matches(":disabled"));
+        const current=items.indexOf(document.activeElement as HTMLElement);
+        if(items.length){e.preventDefault();items[(current+(e.shiftKey?-1:1)+items.length)%items.length].focus({preventScroll:true});}
+      }
       e.stopPropagation(); // native Enter/Space button activation still works.
     });
     $("intro").addEventListener("keyup",e=>e.stopPropagation());
