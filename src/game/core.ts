@@ -8,6 +8,7 @@ import {
   type GatherNode,
   type Strike,
   type HarvestResource,
+  toolGroup, type ToolGroup,
   type GroundDrop,
 } from "./harvest.ts";
 import { B } from "./balance.ts";
@@ -34,7 +35,7 @@ export type Site = { id: Place; name: string; x: number; y: number };
 export const sites: Site[] = [
   { id: "coal", name: "Карьер", ...POINTS.coal },
   { id: "wood", name: "Лес", ...POINTS.wood },
-  { id: "scrap", name: "Металл", ...POINTS.scrap },
+  { id: "scrap", name: "Шахта", ...POINTS.scrap },
   { id: "stove", name: "Печь", ...POINTS.stove },
   { id: "hall", name: "Вокзал", ...POINTS.hall },
   { id: "workshop", name: "Мастерская", ...POINTS.workshop },
@@ -63,7 +64,7 @@ export class CoreShift {
   bag = { coal: 0, wood: 0, scrap: 0 };
   fixed = false;
   stoveBuild = { wood: 0, scrap: 0 };
-  // Wood and coal are supplied by independently depleted trees and rocks. The old piles remain for scrap only.
+  // Legacy save field; all three materials now come from independently depleted nodes.
   sourcePiles = { wood: 9, coal: 9, scrap: 9 };
   nodes: GatherNode[] = createNodes();
   drops: GroundDrop[] = [];
@@ -93,7 +94,7 @@ export class CoreShift {
         pile.count <= 0 ||
         this.bag[pile.resource] >= this.capacityFor(pile.resource) ||
         Math.hypot(pile.x - this.x, pile.y - this.y) >
-          62 + this.toolLevels[pile.resource] * 9
+          62 + this.toolLevelFor(pile.resource) * 9
       )
         continue;
       const n = Math.min(
@@ -106,7 +107,7 @@ export class CoreShift {
         this.bag[pile.resource] += n;
         this.fly(pile.resource, pile.x, pile.y - 4, this.x, this.y - 15);
         this.say(
-          "+" + n + " · " + (pile.resource === "wood" ? "Доски" : "Уголь"),
+          "+" + n + " · " + (pile.resource === "wood" ? "Доски" : pile.resource==="coal"?"Уголь":"Металл"),
         );
       }
       // Pick up from at most one stack per step so each has a visible transfer.
@@ -115,12 +116,13 @@ export class CoreShift {
     this.drops = this.drops.filter((p) => p.count > 0);
   }
 
-  toolLevels: Record<HarvestResource, number> = { wood: 0, coal: 0 };
+  toolLevels: Record<ToolGroup, number> = { wood: 0, coal: 0 };
   strikes: Strike[] = [];
   private strikeSeq = 0;
   private miningClock = 0;
+  toolLevelFor(k:HarvestResource){return this.toolLevels[toolGroup(k)];}
   capacityFor(k: Source) {
-    return this.capacity + (k === "scrap" ? 0 : this.toolLevels[k] * 3);
+    return this.capacity + this.toolLevelFor(k) * 3;
   }
   get admission() {
     const readyPassengers = this.passengers.filter(
@@ -193,7 +195,7 @@ export class CoreShift {
         (n) =>
           n.hp > 0 &&
           Math.hypot(n.x - this.x, n.y - this.y) <=
-            harvestRadius(this.toolLevels[n.resource]),
+            harvestRadius(this.toolLevelFor(n.resource)),
       )
       .sort(
         (a, b) =>
@@ -205,7 +207,7 @@ export class CoreShift {
       return;
     }
     const k = chosen.resource,
-      level = this.toolLevels[k];
+      level = this.toolLevelFor(k);
     // Hand tools are swung when the keeper stops next to the node.
     // Orbital tools keep working while walking; returning for ground piles
     // with a hand tool does not create new drops before reaching them.
@@ -218,8 +220,6 @@ export class CoreShift {
     this.miningClock = 0;
     this.gatherAt(this.x, this.y, k, 1 + level, harvestRadius(level), true);
   }
-
-  private restockClock = 0;
 
   transfer?: Transfer;
   transfers: Transfer[] = [];
@@ -361,11 +361,6 @@ export class CoreShift {
       this.clock = 0;
       this.queue = Math.min(B.maxQueue, this.queue + 1);
     }
-    this.restockClock += dt;
-    if (this.restockClock >= 1.1) {
-      this.restockClock = 0;
-      this.sourcePiles.scrap = Math.min(9, this.sourcePiles.scrap + 1);
-    }
     regrowNodes(this.nodes, dt);
     this.gather(dt, len > 0.35);
     this.collectDrops(dt);
@@ -382,22 +377,14 @@ export class CoreShift {
       (source(site.id) || site.id === "siding"
         ? B.pickupSec
         : site.id === "store" ? B.storeUnloadSec : site.id === "stove"
-          ? B.unloadSec
+          ? (this.fixed?B.fuelUnloadSec:B.unloadSec)
           : B.actionSec)
     )
       return;
     this.work = 0;
     const id = site.id;
-    if (id === "wood" || id === "coal") return;
-    if (id === "scrap") {
-      if (this.bag[id] < this.capacity && this.sourcePiles[id] > 0) {
-        this.sourcePiles[id]--;
-        this.bag[id]++;
-        this.fly(id, site.x, site.y - 25, this.x, this.y - 15);
-        this.say("+1 · " + site.name);
-      }
-      return;
-    }
+    // Resource sites use node strikes and conserved drops only.
+    if (source(id)) return;
     if (id === "stove") {
       if (!this.fixed) {
         const material =
@@ -412,7 +399,7 @@ export class CoreShift {
           this.fly(material, this.x, this.y - 22, site.x, site.y);
           if (this.stoveBuild.wood === 2 && this.stoveBuild.scrap === 1) {
             this.fixed = true;
-            this.heat = 28;
+            this.heat = B.repairHeat;
             this.say("Печь починена! Теперь ей нужен уголь.");
           } else
             this.say(
@@ -423,12 +410,12 @@ export class CoreShift {
         }
         return;
       }
-      if (this.bag.coal && this.heat < 96) {
+      if (this.bag.coal && this.heat <= 100-B.coalHeat) {
         this.bag.coal--;
         this.fly("coal", this.x, this.y - 20, site.x, site.y - 18);
         this.fuelled = true;
         this.heat = Math.min(100, this.heat + B.coalHeat);
-        this.say("Огонь разгорелся · +18 тепла");
+        this.say("Огонь разгорелся · +"+B.coalHeat+" тепла");
       }
       return;
     }

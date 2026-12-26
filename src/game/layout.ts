@@ -6,7 +6,7 @@ export const WORLD = {
   right: 2477,
   top: 90,
   bottom: 1597,
-  revision: 4,
+  revision: 5,
 } as const;
 export const EXPANSION = { x:340,y:240 } as const;
 export const SPAWN = { x:1260,y:820 } as const;
@@ -17,7 +17,10 @@ export const v3Points = {
   train:{x:1280,y:290},siding:{x:410,y:350},yardCart:{x:630,y:310},
 } as const;
 const expanded=(x:number,y:number)=>({x:x+EXPANSION.x,y:y+EXPANSION.y});
-export const POINTS = Object.fromEntries(Object.entries(v3Points).map(([k,p])=>[k,expanded(p.x,p.y)])) as Record<keyof typeof v3Points,{x:number;y:number}>;
+export const v4Points = Object.fromEntries(Object.entries(v3Points).map(([k,p])=>[k,expanded(p.x,p.y)])) as Record<keyof typeof v3Points,{x:number;y:number}>;
+export const MINE = {x:1850,y:640,portalY:565} as const;
+export const POINTS = {...v4Points,scrap:{x:MINE.x,y:MINE.y}};
+
 // Stable IDs in the original centre do not change as the map grows.
 export const RESOURCE_POCKETS = {
   wood: [
@@ -31,7 +34,7 @@ export const RESOURCE_POCKETS = {
 } as const;
 export const NEW_POCKETS = {
   wood:[{x:370,y:1230},{x:2080,y:1320},{x:1440,y:1420}],
-  coal:[{x:300,y:500},{x:430,y:865},{x:1850,y:640}],
+  coal:[{x:300,y:500},{x:430,y:865},{x:430,y:250}],
 } as const;
 export const previousPoints = {
   coal: { x: 475, y: 445 },
@@ -62,6 +65,7 @@ export const oldPoints = {
   yardCart: { x: 320, y: 129 },
 } as const;
 export function migratePosition(x: number, y: number, from: number = 1) {
+  if(from===4)return {x:Math.max(WORLD.left,Math.min(WORLD.right,x)),y:Math.max(WORLD.top,Math.min(WORLD.bottom,y))};
   if(from===3)return { x:Math.max(WORLD.left,Math.min(WORLD.right,x+EXPANSION.x)), y:Math.max(WORLD.top,Math.min(WORLD.bottom,y+EXPANSION.y)) };
   const old = from === 2 ? previousPoints : oldPoints;
   const key = (Object.keys(old) as (keyof typeof oldPoints)[]).sort(

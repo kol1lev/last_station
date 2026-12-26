@@ -576,9 +576,9 @@ export class GameScene extends Phaser.Scene {
         if (feedback.includes("+6 монет")) {
           icon = "coin";
           value = "+6";
-        } else if (feedback.includes("Тепло +18")) {
+        } else if (feedback.includes("Тепло +"+B.coalHeat)) {
           icon = "fire";
-          value = "+18";
+          value = "+"+B.coalHeat;
         } else if (feedback.startsWith("Топоры")) {
           icon = "axe";
           value = "+1";

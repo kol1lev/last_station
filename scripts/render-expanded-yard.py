@@ -66,7 +66,7 @@ def terrain():
    poly([(x,top-1*s),(x+w*.67*s,v-5*s),(x+3*s,v-5*s),(x+1*s,v-3*s),(x-4*s,v-4*s),(x-w*.62*s,v-3*s)],'#e8f7f5')
  # Wide, original winter basin with a small crossroads around the keeper.
  W,H=2520,1640
- new_biomes=[(370,1230,True),(2080,1320,True),(1440,1420,True),(300,500,False),(430,865,False),(1850,640,False)]
+ new_biomes=[(370,1230,True),(2080,1320,True),(1440,1420,True),(300,500,False),(430,865,False),(430,250,False),(1850,640,False)]
  all_biomes=new_biomes+[(1260,1000,True),(1015,816,False),(820,1190,True),(1730,1220,True),(600,880,False),(745,430,False)]
  def safe(x,y):
   return all(((x-cx)/220)**2+((y-cy)/165)**2>1.15 for cx,cy,_ in all_biomes)
@@ -93,6 +93,7 @@ def terrain():
  # Every annex has snow paths linking old and new work areas, following curves.
  new_paths=[
  'M300 500 Q370 584 418 679 Q480 745 600 880',
+ 'M300 500 Q303 409 360 354 Q394 316 430 250',
  'M430 865 Q452 989 500 1070 Q562 1160 620 1190',
  'M370 1230 Q435 1245 490 1250 Q534 1220 620 1190',
  'M820 1190 Q940 1330 1090 1396 Q1240 1460 1440 1420',
@@ -172,6 +173,9 @@ def terrain():
    if forest:
     line(f'M{x-3} {y+1}l-2 -4 m3 4 l4 -5','#7a9d77',1.6,'opacity=".73"')
     if i%4==0:ell(x+3,y+2,8,2.5,'#e6efe1',.68)
+   elif cx==1850 and cy==640:
+    poly([(x-6,y),(x+1,y-4.5),(x+5,y),(x+1,y+2)],'#e9eeee' if i%3 else '#a8b4ba')
+    line(f'M{x-4} {y}l5 -3','#fafdfb',1.0)
    else:
     poly([(x-5,y),(x+1,y-3.5),(x+4,y),(x+1,y+2)],'#8aabb4' if i%3 else '#738f9f')
     if i%3==0:line(f'M{x-5} {y}l6 -3.5','#d6e6e5',1.2)
@@ -209,7 +213,19 @@ def terrain():
  # New harvest areas are entirely live node footprints, not painted impostors.
 
  for cx,cy,forest in new_biomes:
-  biome(cx,cy,185,115,'#aac6a7' if forest else '#aebfc6','#d1e4c9' if forest else '#d4e6e3',forest)
+  if cx==1850 and cy==640:
+   biome(cx,cy,185,115,'#c4cdcf','#e5ece8',False)
+  else:biome(cx,cy,185,115,'#aac6a7' if forest else '#aebfc6','#d1e4c9' if forest else '#d4e6e3',forest)
+ # Mine spur from the portal apron to the extraction area, visible silver rails.
+ d='M1850 563 Q1854 600 1859 634 Q1866 655 1908 672'
+ line(d,'#a09c90',21);line(d,'#ccd8d3',17)
+ for j in range(9):
+  y=576+j*9;x=1851+(y-570)*.12+max(0,y-635)*.62
+  line(f'M{x-8:.1f} {y}l16 1','#987f68',2.6)
+ line('M1845 563 Q1849 600 1854 634 Q1861 655 1903 672','#5c7884',3)
+ line('M1855 563 Q1859 600 1864 634 Q1871 655 1913 672','#5c7884',3)
+ line('M1845 562 Q1849 599 1854 633 Q1861 654 1903 671','#eef6ef',1.1)
+ line('M1855 562 Q1859 599 1864 633 Q1871 654 1913 671','#eef6ef',1.1)
  # Subtle snow tracing and little groves on the new land, avoiding source pockets.
  for j in range(870):
   x=rng.randrange(W);y=rng.randrange(H);s=rng.randrange(6,23)

@@ -1,5 +1,7 @@
 import { POINTS, RESOURCE_POCKETS, NEW_POCKETS, EXPANSION } from "./layout.ts";
-export type HarvestResource = "wood" | "coal";
+export type HarvestResource = "wood" | "coal" | "scrap";
+export type ToolGroup="wood"|"coal";
+export const toolGroup=(resource:HarvestResource):ToolGroup=>resource==="wood"?"wood":"coal";
 export type GatherNode = {
   id: number;
   resource: HarvestResource;
@@ -136,7 +138,7 @@ export function createNodes(): GatherNode[] {
     coords.forEach(([x,y],i)=>{
       const id=i<49?k*100+i:(k?400:200)+i-49;
       if(roadClearance[id])[x,y]=roadClearance[id];
-      if(i>=49&&nodes.some(n=>n.resource===resource&&Math.hypot(n.x-x,n.y-y)<32))return;
+      if(i>=49&&!(id>=473&&id<=496)&&nodes.some(n=>n.resource===resource&&Math.hypot(n.x-x,n.y-y)<32))return;
       nodes.push({
       id,
       resource,
@@ -148,6 +150,15 @@ export function createNodes(): GatherNode[] {
       });
     });
   }
+  const oreOffsets=[
+    [-150,-50],[-95,-54],[96,-48],[150,-52],
+    [-136,-12],[-81,-14],[-25,-9],[31,-5],[86,-12],[142,-8],
+    [-150,34],[-92,30],[-34,34],[24,36],[83,31],[141,39],
+    [-141,76],[-85,79],[-29,78],[28,79],[86,77],[142,78],
+    [-100,111],[-40,111],[40,108],[100,108],
+  ];
+  for(const [i,[x,y]] of oreOffsets.entries())
+    nodes.push({id:600+i,resource:"scrap",x:POINTS.scrap.x+x,y:POINTS.scrap.y+y,hp:4,maxHp:4,regrow:0});
   return nodes;
 }
 export const harvestRadius = (level: number) => [52, 70, 84, 98][level] ?? 98;

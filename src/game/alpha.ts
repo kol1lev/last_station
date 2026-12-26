@@ -217,7 +217,7 @@ export class AlphaShift extends Shift {
     if (id === "siding" && this.battle) {
       const before = this.bag.wood + this.bag.scrap;
       this.bag.wood = Math.min(this.capacityFor("wood"), this.bag.wood + 1);
-      this.bag.scrap = Math.min(this.capacity, this.bag.scrap + 1);
+      this.bag.scrap = Math.min(this.capacityFor("scrap"), this.bag.scrap + 1);
       if (before < this.bag.wood + this.bag.scrap)
         this.say("Разъезд · +материал в рюкзак");
     }

@@ -9,7 +9,7 @@ import { FORT_SITES, fortById, guardPosition, type FortId } from "./perimeter.ts
 import type { Battle } from "./battle.ts";
 import { RESOURCE_FACES } from "./resource-figures.ts";
 import { isUpgrade, UPGRADE_PADS } from "./upgrades.ts";
-import { WORLD, POINTS, SPAWN, EXPANSION } from "./layout";
+import { WORLD, POINTS, SPAWN, EXPANSION, MINE } from "./layout";
 
 const ART = {
   fir: [67, 92, 0x427968],
@@ -17,6 +17,8 @@ const ART = {
   stump: [38, 29, 0xb48055],
   shale: [60, 42, 0x445c70],
   slate: [60, 42, 0x587489],
+  ore:[60,42,0x939da1], "ore-rich":[60,42,0xb5c0c4],"ore-chips":[42,21,0x909b9f],
+  mine:[150,120,0x657c83],
   "shale-chips": [42, 21, 0x718999],
   yard: [WORLD.width, WORLD.height, 0xdce9e1],
   "water-tower": [90, 132, 0xbd7753],
@@ -63,7 +65,7 @@ const ART = {
 } as const;
 type ArtKey = keyof typeof ART;
 type Point = { x: number; y: number };
-type Ore = "wood" | "coal";
+type Ore = "wood" | "coal" | "scrap";
 type NodeView = {
   id: number;
   resource: Ore;
@@ -96,7 +98,7 @@ type Extract = {
   ) => Array<{ icon: string; current: number; needed: number }>;
   nodes?: NodeView[];
   strikes?: StrikeView[];
-  toolLevels?: Record<Ore, number>;
+  toolLevels?: Record<"wood"|"coal", number>;
 };
 type BattleView = {
   monsters: Array<Point & { id: number; hp: number; maxHp: number }>;
@@ -244,12 +246,12 @@ export class Diorama {
               : 1.05;
       const isTrain = site.id === "train";
       const image = this.image(
-        fortById(site.id) ? "worksite" : site.id as ArtKey,
+        fortById(site.id) ? "worksite" : site.id==="scrap"?"mine":site.id as ArtKey,
         site.x,
-        site.y - (isTrain ? 20 : 9),
+        site.id==="scrap"?MINE.portalY:site.y - (isTrain ? 20 : 9),
         scale,
       )
-        .setDepth(site.y - 10)
+        .setDepth((site.id==="scrap"?MINE.portalY:site.y)-10)
         .setVisible(false);
       if (isTrain) image.setRotation(0.041);
       if (source(site.id))
@@ -445,7 +447,7 @@ export class Diorama {
       // It never changes model collision, interaction or unlock state.
       const preview = !shown && ["workshop","store","canteen","train","defense","siding","yardCart"].includes(site.id);
       image.setVisible(shown||preview).setAlpha(shown?1:.29);
-      if (shown && site.id !== "stove" && image.texture.key !== tex(site.id as ArtKey)) {
+      if (shown && site.id !== "stove" && site.id!=="scrap" && image.texture.key !== tex(site.id as ArtKey)) {
         image
           .setTexture(tex(site.id as ArtKey))
           .setDisplaySize(ART[site.id as ArtKey][0] * 1.05, ART[site.id as ArtKey][1] * 1.05);
@@ -546,29 +548,7 @@ export class Diorama {
           k = clamp(n / Math.max(1, total));
         this.dockMeter(x, y + 8, k);
       }
-      if (source(site.id)) {
-        // Do not paint fake goods into the rack: each individual piece
-        // corresponds to the source simulation and can be carried away.
-        const g = this.piles.get(site.id)!;
-        g.clear();
-        const stock =
-          (
-            m as Shift & {
-              sourcePiles?: Record<"coal" | "wood" | "scrap", number>;
-            }
-          ).sourcePiles?.[site.id] ?? 9;
-        for (let j = 0; j < stock; j++) {
-          let lane = j % 3,
-            layer = Math.floor(j / 3);
-          this.item(
-            g,
-            x + 12 - lane * 7,
-            y - 28 + lane * 3.8 - layer * 5,
-            site.id,
-            site.id === "coal" ? 1.06 : 1.23,
-          );
-        }
-      }
+      if (source(site.id)) this.piles.get(site.id)?.clear();
       if (selected && (source(site.id) || site.id === "hall") && m.work > 0) {
         this.dockMeter(
           x,
@@ -637,7 +617,7 @@ export class Diorama {
       }
       const wood = node.resource === "wood",
         dead = node.hp <= 0;
-      const k: ArtKey = wood
+      const k: ArtKey = node.resource==="scrap" ? dead?"ore-chips":node.id%2?"ore-rich":"ore" : wood
         ? dead
           ? "stump"
           : node.id % 2
@@ -724,7 +704,7 @@ export class Diorama {
             18 * Math.sin(t * Math.PI) +
             t * t * 4;
         g.fillStyle(
-          k % 2 ? (wood ? 0xffcf86 : 0x54636a) : wood ? 0xcb9053 : 0x293b45,
+          k % 2 ? (wood ? 0xffcf86 : e.resource==="scrap"?0xdfe5e6:0x54636a) : wood ? 0xcb9053 : e.resource==="scrap"?0x83959d:0x293b45,
           1 - t,
         ).fillTriangle(px - 1.5, py, px + 1.4, py - 1.6, px + 2.3, py + 1.1);
       }
@@ -1196,11 +1176,11 @@ export class Diorama {
         (e) =>
           t - e.age < 0.58 &&
           t >= e.age &&
-          !(levels[e.resource] ?? 0) &&
+          !levels[e.resource==="wood"?"wood":"coal"] &&
           Math.hypot((e.actorX ?? m.x) - m.x, (e.actorY ?? m.y) - m.y) < 22,
       );
     const next = nodes
-      .filter((q) => q.hp > 0 && !levels[q.resource])
+      .filter((q) => q.hp > 0 && !levels[q.resource==="wood"?"wood":"coal"])
       .sort(
         (a, b) =>
           Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y),
@@ -1427,7 +1407,7 @@ export class Diorama {
     const cam = this.scene.cameras.main,
       view = cam.worldView;
     if (!m.near() && !view.contains(to.x, to.y) && d > 90) {
-      if (id === "wood" || id === "coal") {
+      if (id === "wood" || id === "coal" || id==="scrap") {
         const g = this.goalArrow;
         this.badge(g, wx + nx * 13, wy + ny * 13, 0x486c72, 7);
         this.tool(g, wx + nx * 13 - 2, wy + ny * 13 + 2, -0.63, id, 0.28, true);
@@ -1578,7 +1558,7 @@ export class Diorama {
             : worker.job === "stoker"
               ? "coal"
               : worker.cargo;
-        for (let j = 0; j < 2; j++)
+        for (let j = 0; j < Math.min(4,worker.load); j++)
           this.item(
             this.detail,
             worker.x + (image.flipX ? 7 : -7),

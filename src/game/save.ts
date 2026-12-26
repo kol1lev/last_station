@@ -4,6 +4,7 @@ import {
   POINTS,
   oldPoints,
   v3Points,
+  v4Points,
   previousPoints,
   migratePosition,
 } from "./layout.ts";
@@ -47,13 +48,13 @@ export function restore(text: string): AlphaShift | undefined {
     let v = env.state,
       m = new AlphaShift();
     const from =
-      v.layoutVersion === 3 ? 3 : v.layoutVersion === 2
+      v.layoutVersion === 4 ? 4 : v.layoutVersion === 3 ? 3 : v.layoutVersion === 2
         ? 2
         : v.layoutVersion === WORLD.revision
           ? WORLD.revision
           : 1;
     const legacy = from !== WORLD.revision;
-    const old = from === 3 ? v3Points : from === 2 ? previousPoints : oldPoints;
+    const old = from === 4 ? v4Points : from === 3 ? v3Points : from === 2 ? previousPoints : oldPoints;
 
     if (
       !finite(
@@ -88,7 +89,7 @@ export function restore(text: string): AlphaShift | undefined {
       "pack",
     ]);
     if (legacy) {
-      if (from === 2 || from === 3) {
+      if (from === 2 || from === 3 || from===4) {
         const local=from===3 && m.phase===3 ? FORT_SITES.find(s=>{const p=oldFortCenter(s.id)!;return Math.hypot(p.x-m.x,p.y-m.y)<82;}) : undefined;
         if(local){const old=oldFortCenter(local.id)!;m.x+=local.x-old.x;m.y+=local.y-old.y;}
         else Object.assign(m, migratePosition(m.x, m.y, from));
@@ -112,11 +113,12 @@ export function restore(text: string): AlphaShift | undefined {
       if (!["coal", "scrap", "wood"].includes(String(w.cargo)))
         throw Error("cargo");
       worker.cargo = w.cargo as typeof worker.cargo;
-      worker.load = finite(w.load, 0, 2)
+      worker.load = finite(w.load, 0, worker.job==="stoker"?4:2)
         ? Number(w.load)
         : worker.returning && worker.job !== "cook"
           ? 2
           : 0;
+      if(worker.job==="stoker"&&(w.fuelSource==="store"||w.fuelSource==="coal"))worker.fuelSource=w.fuelSource;
       if(worker.job==="mechanic"&&m.phase===3&&obj(w.mechanicTask)){
         const t=w.mechanicTask;
         const site=sites.find(s=>s.id===t.site)?.id;
@@ -320,10 +322,11 @@ export function restore(text: string): AlphaShift | undefined {
           m.actions(site.id).some((a) => a.key === c.key) ||
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
+        const repriced=c.key==="bottomless"&&!m.bottomless&&[80,150].includes(Number(c.total));
         if (
           !valid ||
           !cost ||
-          Number(c.total) !== cost.wood + cost.scrap + cost.coins ||
+          (!repriced&&Number(c.total) !== cost.wood + cost.scrap + cost.coins) ||
           m.construction.some((o) => o.site === site.id && o.key === c.key)
         )
           continue;
@@ -347,15 +350,23 @@ export function restore(text: string): AlphaShift | undefined {
             Number(c.total) ||
           remaining.wood > cost.wood ||
           remaining.scrap > cost.scrap ||
-          remaining.coins > cost.coins
+          remaining.coins > (repriced?Number(c.total):cost.coins)
         )
           continue;
+        // Authorised price cut: keep the actual paid portion, refund any
+        // excess once, and still require a fresh hold on the upgrade pad.
+        let paid=Number(c.progress),total=Number(c.total);
+        if(repriced){
+          const refund=Math.max(0,paid-cost.coins);
+          m.coins+=refund;paid=Math.min(paid,cost.coins);
+          total=cost.coins;remaining.coins=cost.coins-paid;
+        }
         m.construction.push({
           key: c.key,
           site: site.id,
           label: c.label,
-          progress: Number(c.progress),
-          total: Number(c.total),
+          progress: paid,
+          total,
           remaining,
           ...(typeof c.playerApproved==="boolean"?{playerApproved:c.playerApproved}:{}),
         });

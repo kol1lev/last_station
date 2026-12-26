@@ -1,11 +1,11 @@
 import { isUpgrade, UPGRADE_PADS } from "./upgrades.ts";
 import { fortById } from "./perimeter.ts";
 import { POINTS } from "./layout.ts";
-import { toolPrice, type HarvestResource } from "./harvest.ts";
+import { toolPrice, type ToolGroup } from "./harvest.ts";
 import { bill, units, type MoneyCost, type Construction } from "./physical.ts";
 import { CoreShift, sites, source, type Place, type Source } from "./core.ts";
 import { B } from "./balance.ts";
-import { hire, roles, stepWorker, type Job, type Worker } from "./crew.ts";
+import { hire, roles, stepWorker, walkWorker, type Job, type Worker } from "./crew.ts";
 export { sites, source };
 export type { Place, Source };
 export class Shift extends CoreShift {
@@ -69,14 +69,10 @@ export class Shift extends CoreShift {
         { icon: "wood", current: this.stoveBuild.wood, needed: 2 },
         { icon: "scrap", current: this.stoveBuild.scrap, needed: 1 },
       ];
-    if (id === "stove" && this.fixed)
-      return [
-        {
-          icon: "coal",
-          current: this.fuelled && this.heat >= 96 ? 1 : 0,
-          needed: 1,
-        },
-      ];
+    if(id==="stove"&&this.fixed){
+      const need=Math.floor((100-this.heat)/B.coalHeat);
+      return need>0?[{icon:"coal",current:Math.min(this.bag.coal,need),needed:need}]:[];
+    }
     if (id === "hall") return [];
     if (!this.visible().some((s) => s.id === id)) {
       if (["workshop", "store", "canteen"].includes(id))
@@ -160,7 +156,7 @@ export class Shift extends CoreShift {
       if (lv < 3) return bill(toolPrice[lv]);
     }
     if (key === "pack") return bill(8);
-    if (key === "bottomless") return bill(150);
+    if (key === "bottomless") return bill(B.bottomlessPrice);
     if (key === "sword" && this.sword < 3) return bill([24,45,80][this.sword]);
     if (Object.hasOwn(roles, key)) return bill(roles[key as Job].cost);
   }
@@ -200,6 +196,7 @@ export class Shift extends CoreShift {
       this.buildClock = 0;
       return;
     }
+    if(this.completeOrder(c))return;
     this.buildClock += dt;
     if (this.buildClock < B.purchaseSec) return;
     this.buildClock = 0;
@@ -236,7 +233,7 @@ export class Shift extends CoreShift {
     return this.phase === 1 ? B.firstArrivalSec : B.rushArrivalSec;
   }
   override get drain() {
-    return this.phase === 1 ? super.drain : B.rushCold;
+    return this.phase===1?super.drain:this.phase===2?B.rushCold+Math.min(.12,Math.max(0,this.served-5)*.004):B.siegeCold+Math.min(.15,Math.max(0,this.served-14)*.003);
   }
   override get title() {
     return this.phase === 1 ? super.title : "02 / ЖИВОЙ ВОКЗАЛ";
@@ -292,7 +289,7 @@ export class Shift extends CoreShift {
     if (id === "store" && this.pack < 2 && !this.bottomless)
       a.push({ key: "pack", label: "Рюкзак +2 · 8 жет." });
     if (id === "store" && this.pack >= 2 && !this.bottomless)
-      a.push({ key: "bottomless", label: "Бездонный рюкзак · 150 жет." });
+      a.push({ key: "bottomless", label: "Бездонный рюкзак · "+B.bottomlessPrice+" жет." });
     if (this.phase >= 2 && id === "workshop" && this.sword < 3)
       a.push({ key: "sword", label: "Вращающийся меч · " + [24,45,80][this.sword] + " жет." });
     if (this.phase >= 2) {
@@ -354,7 +351,7 @@ export class Shift extends CoreShift {
     if (key === "bottomless") { this.bottomless = true; this.say("Бездонный рюкзак · ∞"); return; }
     if (key === "sword") { this.sword++; this.say("Меч · " + this.sword); return; }
     if (key === "axe" || key === "pick") {
-      const k: HarvestResource = key === "axe" ? "wood" : "coal";
+      const k: ToolGroup = key === "axe" ? "wood" : "coal";
       this.toolLevels[k] = Math.min(3, this.toolLevels[k] + 1);
       this.say(
         (k === "wood" ? "Топоры" : "Кирки") +
@@ -411,9 +408,9 @@ export class Shift extends CoreShift {
     if (this.phase === 1 && this.served >= B.firstGuests) {
       this.phase = 2;
       this.clock = 0;
-      this.heat = Math.min(100, this.heat + 22);
+      this.heat = Math.min(100, this.heat + B.phase2Heat);
       this.say(
-        "Глава II · поезд привёз брикеты (+22 тепла). Открыты вакансии!",
+        "Глава II · поезд привёз брикеты (+"+B.phase2Heat+" тепла). Открыты вакансии!",
       );
     }
   }
@@ -422,6 +419,34 @@ export class Shift extends CoreShift {
       ? super.ending
       : "Линия восстановлена, вокзал снова работает.";
   }
+  /** A stoker fetches real coal from storage first, or mines it when storage
+   * is empty. Every carried unit is burnt only when a full heat unit fits. */
+  private stepStoker(w:Worker,dt:number){
+    if(w.wait>0){w.wait=Math.max(0,w.wait-dt);return;}
+    if(w.returning||w.load>0){
+      w.returning=true;
+      if(!walkWorker(w,POINTS.stove.x+10,POINTS.stove.y+10,dt,B.stokerSpeed))return;
+      if(w.load<=0){w.returning=false;w.fuelSource=undefined;w.trips++;w.wait=.25;return;}
+      if(this.heat<=100-B.coalHeat){
+        w.load--;this.heat=Math.min(100,this.heat+B.coalHeat);this.fuelled=true;
+        this.fly("coal",w.x,w.y-22,POINTS.stove.x,POINTS.stove.y-17);
+        w.wait=B.fuelUnloadSec;
+      }else w.wait=.25; // Wait with the unburnt fuel, never waste it.
+      return;
+    }
+    w.fuelSource??=this.stock.coal>0?"store":"coal";
+    const target=POINTS[w.fuelSource];
+    if(!walkWorker(w,target.x+10,target.y+10,dt,B.stokerSpeed))return;
+    if(w.fuelSource==="store"){
+      const n=Math.min(B.stokerCarry,this.stock.coal);
+      if(!n){w.fuelSource="coal";return;}
+      this.stock.coal-=n;w.load=n;
+      this.fly("coal",POINTS.store.x,POINTS.store.y-16,w.x,w.y-20,Math.min(n,4));
+    }else w.load=this.gatherAt(w.x,w.y,"coal",B.stokerCarry,86,false);
+    if(w.load>0){w.cargo="coal";w.returning=true;w.fuelSource=undefined;w.wait=.35;}
+    else w.wait=.45;
+  }
+
   protected stepMechanic(_w:Worker,_dt:number){}
   override tick(dt: number, dx: number, dy: number) {
     if(this.near()?.id!=="store")this.unloadBatch=undefined;
@@ -433,6 +458,7 @@ export class Shift extends CoreShift {
     if (this.phase === 1) return;
     for (let w of this.crew) {
       if(w.job==="mechanic"){this.stepMechanic(w,dt);continue;}
+      if(w.job==="stoker"){this.stepStoker(w,dt);continue;}
       stepWorker(
         w,
         dt,
@@ -440,27 +466,11 @@ export class Shift extends CoreShift {
           if (u.job === "porter") {
             this.stock[u.cargo] += u.load;
             this.fly(u.cargo, u.x, u.y - 20, u.x + 15, u.y + 8);
-          } else if (u.job === "stoker") {
-            if (u.load <= 0) return;
-            this.fly(
-              "coal",
-              u.x,
-              u.y - 22,
-              POINTS.stove.x,
-              POINTS.stove.y - 17,
-            );
-            this.heat = Math.min(100, this.heat + 12.5 * u.load);
-            this.fuelled = true;
           } else if (u.job === "cook") this.serve();
         },
         (u) => {
-          if (u.cargo === "wood" || u.cargo === "coal") {
-            // Crews use standard hand tools and draw from the same regenerating nodes.
-            return this.gatherAt(u.x, u.y, u.cargo, 2, 65, false);
-          }
-          const n = Math.min(this.sourcePiles.scrap, 2);
-          this.sourcePiles.scrap -= n;
-          return n;
+          // Porters gather actual wood, coal or silver ore from the same nodes as the hero.
+          return this.gatherAt(u.x,u.y,u.cargo,2,65,false);
         },
       );
     }
