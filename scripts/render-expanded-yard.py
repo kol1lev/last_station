@@ -66,10 +66,48 @@ def terrain():
    poly([(x,top-1*s),(x+w*.67*s,v-5*s),(x+3*s,v-5*s),(x+1*s,v-3*s),(x-4*s,v-4*s),(x-w*.62*s,v-3*s)],'#e8f7f5')
  # Wide, original winter basin with a small crossroads around the keeper.
  W,H=2520,1640
- new_biomes=[(370,1230,True),(2080,1320,True),(1440,1420,True),(300,500,False),(430,865,False),(430,250,False),(1850,640,False)]
- all_biomes=new_biomes+[(1260,1000,True),(1015,816,False),(820,1190,True),(1730,1220,True),(600,880,False),(745,430,False)]
+ # The game owns harvest coordinates. Read them from the same TypeScript
+ # model used by gameplay, avoiding a second offset table in the art source.
+ import json,subprocess
+ from pathlib import Path
+ repo=Path(__file__).resolve().parents[1]
+ nodes=json.loads(subprocess.check_output([
+  'node','--input-type=module','-e',
+  "import {createNodes} from './src/game/harvest.ts'; import {POINTS,RESOURCE_POCKETS,NEW_POCKETS} from './src/game/layout.ts'; console.log(JSON.stringify({nodes:createNodes(),centers:Object.fromEntries(['wood','coal','scrap'].map(r=>[r,r==='scrap'?[POINTS.scrap]:[POINTS[r],...RESOURCE_POCKETS[r],...NEW_POCKETS[r]]]))}))"
+ ],cwd=repo,text=True))
+ groups={}
+ for resource,centers in nodes['centers'].items():
+  for c in centers:groups[(resource,c['x'],c['y'])]=[]
+ for node in nodes['nodes']:
+  k=min((k for k in groups if k[0]==node['resource']),key=lambda k:(k[1]-node['x'])**2+(k[2]-node['y'])**2)
+  groups[k].append(node)
+ def cross(o,a,b):return (a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0])
+ def hull(points):
+  ps=sorted(set(points));lower=[];upper=[]
+  for p in ps:
+   while len(lower)>1 and cross(lower[-2],lower[-1],p)<=0:lower.pop()
+   lower.append(p)
+  for p in reversed(ps):
+   while len(upper)>1 and cross(upper[-2],upper[-1],p)<=0:upper.pop()
+   upper.append(p)
+  return lower[:-1]+upper[:-1]
+ def contains(poly,p):
+  return all(cross(poly[i-1],poly[i],p)>=-1e-6 for i in range(len(poly)))
+ def corners(n,pad):
+  # Sprite bases, not their tall silhouettes. Give every tree/stone some
+  # ground beyond its visible width, including ice-shadow and soil rim.
+  down=28 if n['resource']=='wood' else 14
+  return [(n['x']+dx,n['y']+dy) for dx in [-38-pad,38+pad] for dy in [-28-pad,down+pad]]
+ all_biomes={}
+ for k,ns in groups.items():
+  if not ns:continue
+  inner=hull([p for n in ns for p in corners(n,8)])
+  edge=hull([p for n in ns for p in corners(n,19)])
+  assert all(contains(inner,p) for n in ns for p in corners(n,0)),k
+  all_biomes[k]=(inner,edge)
  def safe(x,y):
-  return all(((x-cx)/220)**2+((y-cy)/165)**2>1.15 for cx,cy,_ in all_biomes)
+  # Margin keeps painted background trees, stakes and rocks out of live plots.
+  return not any(any(contains(edge,(x+dx,y+dy)) for dx in [-18,0,18] for dy in [-18,0,18]) for _,edge in all_biomes.values())
  a.append('<defs><linearGradient id="snow" x2=".8" y2="1"><stop stop-color="#b8dbea"/><stop offset=".70" stop-color="#daecdf"/><stop offset="1" stop-color="#c5e2de"/></linearGradient><pattern id="walk" width="42" height="25" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><rect width="42" height="25" fill="#c0cec2"/><path d="M0 0H42M0 12H42M6 0v12m22 0v12" fill="none" stroke="#9fb6ae" stroke-width="1.1"/></pattern></defs>')
  a.append(f'<rect width="{W}" height="{H}" fill="url(#snow)"/>')
  # The expanded basin has its own perimeter: a partially frozen western river,
@@ -90,7 +128,32 @@ def terrain():
  for y in range(72,1560,74):
   x=150+65*sin(y*.012)+max(0,y-880)*.14
   line(f'M{x-10} {y}l10 -5 -3 -6 12 -8','#85b9cc',1.2,'opacity=".45"')
- # Every annex has snow paths linking old and new work areas, following curves.
+ # Each irregular source field contains its actual runtime nodes, even
+ # after a later relocation for clearance. Snow edging stays outside the hull.
+ def biome(resource,cx,cy,base,edge,hulls):
+  inner,outer=hulls
+  poly([(x,y+9) for x,y in outer],'#9bbdc3')
+  poly(outer,edge);poly(inner,base)
+  loX,hiX=min(x for x,y in inner),max(x for x,y in inner)
+  loY,hiY=min(y for x,y in inner),max(y for x,y in inner)
+  centerX=(loX+hiX)/2;centerY=(loY+hiY)/2
+  rx=(hiX-loX)/2;ry=(hiY-loY)/2
+  for i in range(145):
+   a2=i*2.39996;f=sqrt((i+.25)/145)*.97
+   x=centerX+cos(a2)*rx*f;y=centerY+sin(a2)*ry*f
+   if not contains(inner,(x,y)):continue
+   if resource=='wood':
+    line(f'M{x-3} {y+1}l-2 -4 m3 4 l4 -5','#7a9d77',1.6,'opacity=".73"')
+    if i%4==0:ell(x+3,y+2,8,2.5,'#e6efe1',.68)
+   elif resource=='scrap':
+    poly([(x-6,y),(x+1,y-4.5),(x+5,y),(x+1,y+2)],'#e9eeee' if i%3 else '#a8b4ba')
+    line(f'M{x-4} {y}l5 -3','#fafdfb',1.0)
+   else:
+    poly([(x-5,y),(x+1,y-3.5),(x+4,y),(x+1,y+2)],'#8aabb4' if i%3 else '#738f9f')
+    if i%3==0:line(f'M{x-5} {y}l6 -3.5','#d6e6e5',1.2)
+ for (resource,cx,cy),hulls in all_biomes.items():
+  base,edge={'wood':('#aac6a7','#d1e4c9'),'coal':('#aebfc6','#d4e6e3'),'scrap':('#c4cdcf','#e5ece8')}[resource]
+  biome(resource,cx,cy,base,edge,hulls)
  new_paths=[
  'M300 500 Q370 584 418 679 Q480 745 600 880',
  'M300 500 Q303 409 360 354 Q394 316 430 250',
@@ -102,18 +165,48 @@ def terrain():
  'M1850 640 Q1982 634 2114 729 Q2244 819 2070 940',
  'M1850 640 Q1800 575 1620 530'
  ]
- for d in new_paths:
-  line(d,'#98b6b9',31);line(d,'#e2efe5',26);line(d,'url(#walk)',20)
- a.append('<g transform="translate(340 240)">')
- # Covered-over perimeter tracks, narrow routes and snowed-out side paths.
  outer_paths=[
  'M405 190 Q382 285 410 350 Q313 412 270 526 Q277 588 260 640 Q291 720 434 776 Q555 870 665 795',
  'M665 795 Q576 890 480 950 Q586 1040 732 1017 Q907 1062 1250 825',
  'M1250 825 Q1340 915 1390 980 Q1541 1012 1638 781 Q1645 703 1450 695',
  'M1280 290 Q1392 340 1474 532 Q1531 626 1450 695'
  ]
- for d in outer_paths:
-  line(d,'#aec7c6',29);line(d,'#e2efe5',25);line(d,'url(#walk)',19)
+ paths=[
+ 'M707 770 Q701 669 717 614 L720 452 Q726 380 720 322 Q711 250 715 181',
+ 'M475 445 Q518 421 704 450 Q810 441 855 410 Q921 429 1010 445',
+ 'M720 452 Q805 441 855 410 Q823 371 804 353 Q765 329 720 322',
+ 'M475 445 Q400 420 350 328 Q286 255 210 220',
+ 'M430 180 Q476 244 534 269 Q622 313 720 322',
+ 'M720 322 Q864 281 1015 245 Q1060 213 1080 160',
+ 'M475 445 Q443 540 465 665 Q504 731 635 757 Q719 784 790 772 Q986 767 1050 695',
+ 'M1010 445 Q1171 487 1250 565 Q1200 644 1050 695',
+ 'M1010 445 Q1058 341 1015 245',
+ 'M735 451 Q805 481 889 558 Q990 625 1050 695'
+ ]
+ d='M720 322 Q691 392 648 437 Q582 471 566 531 Q554 596 465 665'
+ # Compound widening layers are composed at every intersection before the
+ # next narrower stroke. All routes share the same world pattern origin.
+ import re
+ def worldpath(d,dx,dy):
+  # Every route in this function uses absolute M / L / Q coordinates.
+  coords=iter([dx,dy]*len(d))
+  return re.sub(r'-?\d+(?:\.\d+)?',lambda m:str(float(m.group(0))+next(coords)),d)
+ groups={}
+ def road(d,w,dx=0,dy=0):
+  groups.setdefault(w,[]).append(worldpath(d,dx,dy))
+ for d0 in new_paths:road(d0,20)
+ for d0 in outer_paths:road(d0,19,340,240)
+ for i,d0 in enumerate(paths):road(d0,35 if i<2 else 25,540,370)
+ road(d,24,540,370)
+ # All outer borders first, then snow edging, then a unified stone surface.
+ # A whole layer uses the same colour/pattern, and transparent highlights
+ # are deliberately omitted: they would double up at a T or cross junction.
+ a.append('<g id="connected-road-network">')
+ for c,extra in [('#9fb8b9',10),('#e2efe5',5),('url(#walk)',0)]:
+  for w in sorted(groups):
+   line(' '.join(groups[w]),c,w+extra)
+ a.append('</g>')
+ a.append('<g transform="translate(340 240)">')
  for x,y,w in [(280,496,32),(356,691,27),(514,924,29),(1335,965,27),(1608,906,26),(1580,582,29)]:
   # Wood handrail/stake at turns, with cross-slats.
   line(f'M{x-w} {y+3}l{w*2} 0','#788b7e',4)
@@ -136,61 +229,15 @@ def terrain():
  for x in [580,714,915,1064,1192]:
   y=152+(x-533)*.041
   for j in range(4):poly([(x-24-j*1.2,y+10+j*3.6),(x+24+j*2,y+12+j*3.6),(x+27+j*2,y+15+j*3.6),(x-22-j*1.5,y+14+j*3.6)],'#bd9975')
- # A visible central cross gives the opening intuitive geography. Outer roads
- # branch naturally and remain distinct from the four task districts.
- paths=[
- 'M707 770 Q701 669 717 614 L720 452 Q726 380 720 322 Q711 250 715 181',
- 'M475 445 Q518 421 704 450 Q810 441 855 410 Q921 429 1010 445',
- 'M720 452 Q805 441 855 410 Q823 371 804 353 Q765 329 720 322',
- 'M475 445 Q400 420 350 328 Q286 255 210 220',
- 'M430 180 Q476 244 534 269 Q622 313 720 322',
- 'M720 322 Q864 281 1015 245 Q1060 213 1080 160',
- 'M475 445 Q443 540 465 665 Q504 731 635 757 Q719 784 790 772 Q986 767 1050 695',
- 'M1010 445 Q1171 487 1250 565 Q1200 644 1050 695',
- 'M1010 445 Q1058 341 1015 245',
- 'M735 451 Q805 481 889 558 Q990 625 1050 695'
- ]
- for i,d in enumerate(paths):
-  w=38 if i<2 else 28
-  line(d,'#9fb8b9',w+8);line(d,'#e0f1e7',w+3);line(d,'url(#walk)',w-3);line(d,'#d5ded1',w*.44,'opacity=".48"')
- # Worn, rounded paving around the central heater and hall.
- ell(720,450,73,31,'#a2bbb8',.8);ell(720,447,68,28,'#edeee0');ell(720,447,61,23,'#becbc0')
- for i in range(10):
-  q=(i+.4)*pi/5;line(f'M{720+cos(q)*28:.1f} {447+sin(q)*11:.1f}L{720+cos(q)*61:.1f} {447+sin(q)*23:.1f}','#a7bcb0',1.0)
  # The isolated boiler apron has warm tan masonry and its own small walkway,
  # visibly distinct from the grey station platform.
  ell(855,408,83,42,'#9eafab',.62);ell(855,404,79,38,'#ede3c8');ell(855,404,68,31,'#d7bc94')
  for i in range(10):
   q=(i+.4)*pi/5;line(f'M{855+cos(q)*37:.1f} {404+sin(q)*17:.1f}L{855+cos(q)*68:.1f} {404+sin(q)*31:.1f}','#b89c7b',1.6)
- # Resource coves. Their irregular shapes and interior tufts are all baked;
- # collectible trees/rocks are separate runtime sprites.
- def biome(cx,cy,rx,ry,base,edge,forest):
-  ang=[1,.91,1.02,.93,.97,.94,1.04,.91,.96,.90,1.05,.97,1.02,.94,1.05,.95]
-  def shell(r,dy):return [(cx+cos(i*pi/8)*rx*r*v,cy+sin(i*pi/8)*ry*r*v+dy) for i,v in enumerate(ang)]
-  poly(shell(1,9),'#9bbdc3');poly(shell(1,0),edge);poly(shell(.92,-1),base)
-  for i in range(95):
-   a2=i*2.39996;f=sqrt((i+.25)/95)*.90;x=cx+cos(a2)*rx*f;y=cy+sin(a2)*ry*f
-   if forest:
-    line(f'M{x-3} {y+1}l-2 -4 m3 4 l4 -5','#7a9d77',1.6,'opacity=".73"')
-    if i%4==0:ell(x+3,y+2,8,2.5,'#e6efe1',.68)
-   elif cx==1850 and cy==640:
-    poly([(x-6,y),(x+1,y-4.5),(x+5,y),(x+1,y+2)],'#e9eeee' if i%3 else '#a8b4ba')
-    line(f'M{x-4} {y}l5 -3','#fafdfb',1.0)
-   else:
-    poly([(x-5,y),(x+1,y-3.5),(x+4,y),(x+1,y+2)],'#8aabb4' if i%3 else '#738f9f')
-    if i%3==0:line(f'M{x-5} {y}l6 -3.5','#d6e6e5',1.2)
- biome(720,630,178,158,'#aac6a7','#d1e4c9',True)
- biome(475,446,173,142,'#aebfc6','#d4e6e3',False)
- # Real harvesting districts outside the central square.
- for cx,cy,forest in [(280,820,True),(1190,850,True),(60,510,False),(205,60,False)]:
-  biome(cx,cy,165,125,'#aac6a7' if forest else '#aebfc6','#d1e4c9' if forest else '#d4e6e3',forest)
- # Walkable platform -> instrument workshop route skirts the forest to its west.
- d='M720 322 Q691 392 648 437 Q582 471 566 531 Q554 596 465 665'
- line(d,'#96b2b2',35);line(d,'#e1f1e8',31);line(d,'url(#walk)',24);line(d,'#dce7d7',7,'opacity=".52"')
  # Loading yard, useful foundations, and later unlocked building footprints.
- grounds=[(1010,425,91,35),(855,396,70,30),(720,305,107,40),(465,650,76,30),(1050,680,82,35),(1015,224,80,30),(1250,548,82,29)]
+ grounds=[(855,396,70,30),(720,305,107,40),(465,650,76,30),(1050,680,82,35),(1015,224,80,30),(1250,548,82,29)]
  for n,(x,y,w,d) in enumerate(grounds):
-  tile(x,y,w,d,5,'#edf4e5','#819fa8');tile(x,y,w-4,d-1,2,'#bbcfc7' if n not in [1,2] else '#cdc6a9','#afc2ba')
+  tile(x,y,w,d,5,'#edf4e5','#819fa8');tile(x,y,w-4,d-1,2,'#bbcfc7' if n not in [0,1] else '#cdc6a9','#afc2ba')
   for i in range(1,7):
    t=i/7;line(f'M{x-w+w*t:.1f} {y-d*t:.1f}l{w:.1f} {d:.1f}','#e0eee0',1)
  def fence(x,y,count,dx,dy):
@@ -210,12 +257,6 @@ def terrain():
   poly([(x-13,y),(x-7,y-8),(x+4,y-10),(x+13,y-2),(x+3,y+3)],'#9eb5bb');poly([(x-10,y-4),(x-6,y-8),(x+4,y-11),(x+10,y-5),(x,y-3)],'#eef9f0')
  for x,y in [(308,605),(550,902),(803,1017),(1440,947),(1587,831),(1616,595),(1387,386),(541,337)]:sign(x,y)
  a.append('</g>')
- # New harvest areas are entirely live node footprints, not painted impostors.
-
- for cx,cy,forest in new_biomes:
-  if cx==1850 and cy==640:
-   biome(cx,cy,185,115,'#c4cdcf','#e5ece8',False)
-  else:biome(cx,cy,185,115,'#aac6a7' if forest else '#aebfc6','#d1e4c9' if forest else '#d4e6e3',forest)
  # Mine spur from the portal apron to the extraction area, visible silver rails.
  d='M1850 563 Q1854 600 1859 634 Q1866 655 1908 672'
  line(d,'#a09c90',21);line(d,'#ccd8d3',17)

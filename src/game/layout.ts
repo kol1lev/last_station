@@ -6,7 +6,7 @@ export const WORLD = {
   right: 2477,
   top: 90,
   bottom: 1597,
-  revision: 5,
+  revision: 6,
 } as const;
 export const EXPANSION = { x:340,y:240 } as const;
 export const SPAWN = { x:1260,y:820 } as const;
@@ -65,7 +65,7 @@ export const oldPoints = {
   yardCart: { x: 320, y: 129 },
 } as const;
 export function migratePosition(x: number, y: number, from: number = 1) {
-  if(from===4)return {x:Math.max(WORLD.left,Math.min(WORLD.right,x)),y:Math.max(WORLD.top,Math.min(WORLD.bottom,y))};
+  if(from>=4)return {x:Math.max(WORLD.left,Math.min(WORLD.right,x)),y:Math.max(WORLD.top,Math.min(WORLD.bottom,y))};
   if(from===3)return { x:Math.max(WORLD.left,Math.min(WORLD.right,x+EXPANSION.x)), y:Math.max(WORLD.top,Math.min(WORLD.bottom,y+EXPANSION.y)) };
   const old = from === 2 ? previousPoints : oldPoints;
   const key = (Object.keys(old) as (keyof typeof oldPoints)[]).sort(

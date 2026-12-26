@@ -5,8 +5,8 @@ import { targetFor } from "./guidance";
 import type { Resource } from "./physical";
 import type { Job } from "./crew";
 import { B } from "./balance";
-import { FORT_SITES, fortById, guardPosition, type FortId } from "./perimeter.ts";
-import type { Battle } from "./battle.ts";
+import { FORT_SITES, fortById, guardPosition, nearestFort, type FortId } from "./perimeter.ts";
+import {HALL_ATTACK_POINT,type Battle} from "./battle.ts";
 import { RESOURCE_FACES } from "./resource-figures.ts";
 import { isUpgrade, UPGRADE_PADS } from "./upgrades.ts";
 import { WORLD, POINTS, SPAWN, EXPANSION, MINE } from "./layout";
@@ -136,7 +136,7 @@ const jobColor: Record<Job, number> = {
 export class Diorama {
   readonly actor: Phaser.GameObjects.Container;
   private readonly keeper: Phaser.GameObjects.Image;
-  private readonly dropViews = new Map<number, Phaser.GameObjects.Graphics>();
+  private readonly dropViews = new Map<number,{image:Phaser.GameObjects.Image;texture:Phaser.Textures.CanvasTexture;key:string;pile:number}>();
   private readonly recipeTexts = new Map<string, Phaser.GameObjects.Text>();
   private readonly resources = new Map<number, Phaser.GameObjects.Image>();
   private readonly closeProps: Phaser.GameObjects.Image[] = [];
@@ -268,7 +268,7 @@ export class Diorama {
           const x=fort.x+(fort.axis==="x"?off:0),y=fort.y+(fort.axis==="y"?off:0);
           return this.image(key,x,y,scale).setOrigin(.5,fort.axis==="x"?37/44:82/140).setDepth(y-2).setVisible(false);
         }),
-        tower:this.image("tower-local",fort.x,fort.y,.83).setVisible(false),
+        tower:this.image("tower-local",fort.x,fort.y,Math.min(.83,.48+fort.span*.0035)).setVisible(false),
         guard:this.image("guard",fort.x,fort.y,.86).setVisible(false),
       });}
     }
@@ -378,10 +378,22 @@ export class Diorama {
     scale: number,
   ): Phaser.GameObjects.Image {
     const [width, height] = ART[name];
-    return this.scene.add
+    const image=this.scene.add
       .image(x, y, this.ensureTexture(name))
       .setOrigin(0.5, 0.91)
       .setDisplaySize(width * scale, height * scale);
+    // Phaser 4.2.1 may corrupt overlapping transparent character quads in a
+    // shared WebGL batch. Isolate the few moving characters; keep scenery batched.
+    if(this.scene.sys.game.renderer.type===Phaser.WEBGL&&(["guest","helper","beast","guard"] as ArtKey[]).includes(name)){
+      const step=image.renderWebGLStep;
+      image.renderWebGLStep=function(...args:Parameters<typeof step>){
+        const nodes=args[0].renderNodes;
+        nodes.finishBatch();
+        step.apply(this,args);
+        nodes.finishBatch();
+      };
+    }
+    return image;
   }
 
   render(m: Shift, moving: boolean, frozen: boolean, dest?: Point): void {
@@ -427,14 +439,22 @@ export class Diorama {
       this.coaches[i]
         .setPosition(x, y)
         .setDepth(y - 1)
-        .setVisible(!!battle && (battle.repair > i || !!battle.boarding));
+        .setVisible(!!battle && (battle.repair > i || !!battle.boarding) && this.inView(x,y,190));
     }
+    const nearestPlot=nearestFort(m.x,m.y);
     for (const view of this.places) {
       const { site, image } = view;
       const shown = available.has(site.id);
+      // Canvas otherwise submits small props in distant districts on every frame.
+      const visualX=site.x+(site.id==="train"?trainTravel:0),visualY=site.y+(site.id==="train"?trainTravel*.041:0);
+      if(!this.inView(visualX,visualY,230)){
+        image.setVisible(false);this.piles.get(site.id)?.clear();continue;
+      }
       if(fortById(site.id)){
         image.setVisible(false);
-        if(shown)this.recipeMarker(m,extract,view);
+        // Compact sections are adjacent. Only the closest actual build pad
+        // shows a full recipe; nearby sections retain their simple ground +.
+        if(shown&&nearestPlot.id===site.id&&Math.hypot(m.x-site.x,m.y-site.y)<35)this.recipeMarker(m,extract,view);
         continue;
       }
       // The old lumber and mine delivery racks are replaced by individual living nodes.
@@ -576,7 +596,7 @@ export class Diorama {
         .strokeEllipse(dest.x, dest.y, 25 + 5 * Math.sin(t * 3), 12);
     }
 
-    for (const prop of this.closeProps) this.fadeBehindKeeper(prop, m.x, m.y);
+    for (const prop of this.closeProps) {prop.setVisible(this.inView(prop.x,prop.y,155));this.fadeBehindKeeper(prop,m.x,m.y);}
     this.renderNodes(m, extract);
     this.renderDrops(m, extract);
     this.renderQueue(m, battle);
@@ -591,6 +611,10 @@ export class Diorama {
     this.wayfinder(m, objective);
   }
 
+  private inView(x:number,y:number,margin=100) {
+    const v=this.scene.cameras.main.worldView;
+    return !v.width || (x>=v.left-margin&&x<=v.right+margin&&y>=v.top-margin&&y<=v.bottom+margin);
+  }
   private fadeBehindKeeper(
     im: Phaser.GameObjects.Image,
     px: number,
@@ -758,53 +782,59 @@ export class Diorama {
     if (text.style.color !== color) text.setColor(color);
     return text;
   }
-  private renderDrops(m: Shift, v: Extract) {
-    const alive = new Set<number>();
-    for (const d of v.drops ?? []) {
-      if (!d.count) continue;
-      alive.add(d.id);
-      const view=this.scene.cameras.main.worldView;
-      if(view.width>0 && (d.x<view.left-90||d.x>view.right+90||d.y<view.top-100||d.y>view.bottom+100)){
-        this.dropViews.get(d.id)?.setVisible(false);continue;
-      }
-      let g = this.dropViews.get(d.id);
-      if (!g) {
-        g = this.scene.add.graphics();
-        this.dropViews.set(d.id, g);
-      }
-      g.clear().setVisible(true).setPosition(d.x, d.y).setDepth(1631);
-      const pile = Math.min(13, d.count),
-        salt = d.id * 0.754;
-      g.fillStyle(0x547d86, 0.2).fillEllipse(
-        0,
-        3,
-        24 + Math.min(8, pile),
-        10 + Math.min(6, pile),
-      );
-      for (let i = 0; i < pile; i++) {
-        const row = Math.floor(i / 4),
-          angle = salt + ((i % 4) * Math.PI) / 2;
-        const xx = Math.cos(angle) * (d.resource === "wood" ? 8 : 6),
-          yy = Math.sin(angle) * 3.2 - row * 4.2;
-        this.item(g, xx, yy, d.resource, d.resource === "wood" ? 0.88 : 1.08);
-      }
-      if (d.count >= 8 && Math.hypot(d.x - m.x, d.y - m.y) < 126) {
-        g.fillStyle(0x243f45, 0.9).fillRoundedRect(7, -14, 18, 13, 4);
-        this.figure(
-          "drop." + d.id,
-          d.x + 16,
-          d.y - 7,
-          String(d.count),
-          "#f6f5d6",
-          10,
-        );
+  /** Ground piles have at most 13 visible pieces, but may store any quantity.
+   * Rasterize their unchanged geometry once per visible-count change instead
+   * of submitting hundreds of identical polygon fills per pile each frame. */
+  private paintPile(texture:Phaser.Textures.CanvasTexture,resource:Ore,pile:number,id:number){
+    const c=texture.context;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,texture.width,texture.height);
+    c.setTransform(2,0,0,2,56,76);
+    c.fillStyle="rgba(84,125,134,.2)";
+    c.beginPath();c.ellipse(0,3,(24+Math.min(8,pile))/2,(10+Math.min(6,pile))/2,0,0,Math.PI*2);c.fill();
+    const salt=id*.754;
+    const stroke=resource==="wood"?0x91623e:resource==="scrap"?0x516471:0x182b37;
+    c.lineJoin="round";c.strokeStyle="#"+stroke.toString(16).padStart(6,"0");
+    for(let i=0;i<pile;i++){
+      const row=Math.floor(i/4),angle=salt+(i%4)*Math.PI/2;
+      const x=Math.cos(angle)*(resource==="wood"?8:6),y=Math.sin(angle)*3.2-row*4.2,s=resource==="wood"?.88:1.08;
+      const factor=(resource==="coal"?.37:.44)*s;c.lineWidth=.78*s;
+      for(const face of RESOURCE_FACES[resource]){
+        c.beginPath();
+        for(const [j,[u,v]] of face.points.entries()){
+          const px=x+(u-24)*factor,py=y+(v-25)*factor;
+          if(j===0)c.moveTo(px,py);else c.lineTo(px,py);
+        }
+        c.closePath();c.fillStyle="#"+face.fill.toString(16).padStart(6,"0");c.fill();c.stroke();
       }
     }
-    for (const [id, g] of this.dropViews)
-      if (!alive.has(id)) {
-        g.destroy();
-        this.dropViews.delete(id);
+    c.setTransform(1,0,0,1,0,0);
+    texture.refresh();
+  }
+  private renderDrops(m:Shift,v:Extract){
+    const alive=new Set<number>();
+    for(const d of v.drops??[]){
+      if(!d.count)continue;
+      alive.add(d.id);
+      if(!this.inView(d.x,d.y,100)){this.dropViews.get(d.id)?.image.setVisible(false);continue;}
+      let cache=this.dropViews.get(d.id);
+      if(!cache){
+        const key="station.drop."+d.id,texture=this.scene.textures.createCanvas(key,112,128);
+        if(!texture)continue;
+        const image=this.scene.add.image(d.x,d.y,key).setOrigin(.5,38/64).setDisplaySize(56,64).setDepth(1631);
+        cache={image,texture,key,pile:0};this.dropViews.set(d.id,cache);
       }
+      const pile=Math.min(13,d.count);
+      if(pile!==cache.pile){this.paintPile(cache.texture,d.resource,pile,d.id);cache.pile=pile;}
+      cache.image.setVisible(true).setPosition(d.x,d.y);
+      if(d.count>=8&&Math.hypot(d.x-m.x,d.y-m.y)<126){
+        this.labels.fillStyle(0x243f45,.9).fillRoundedRect(d.x+7,d.y-14,18,13,4);
+        this.figure("drop."+d.id,d.x+16,d.y-7,String(d.count),"#f6f5d6",10);
+      }
+    }
+    for(const [id,cache] of this.dropViews)if(!alive.has(id)){
+      cache.image.destroy();
+      this.scene.textures.remove(cache.key);
+      this.dropViews.delete(id);
+    }
   }
 
   private emblem(
@@ -926,6 +956,7 @@ export class Diorama {
       : site.id === "stove"
         ? site.y - stoveHeight
         : view.image.y - view.image.displayHeight * 0.91 - 16;
+    if(fortById(site.id))anchorY=Math.min(anchorY,m.y-86);
     const widths = list.map((e) =>
       Math.max(34, 25 + String(e.current + "/" + e.needed).length * 6.2),
     );
@@ -1274,6 +1305,7 @@ export class Diorama {
       const f=1-(1-t)*(1-t),arc=Math.sin(Math.PI*t);
       const x=Phaser.Math.Linear(e.fromX,e.toX,f)+arc*(i-2)*4,
         y=Phaser.Math.Linear(e.fromY,e.toY,f)-arc*(14+i*3);
+      if(!this.inView(x,y,30))continue;
       this.chips.fillStyle(0x456979,.15).fillEllipse(x,y+4,10,3.5);
       this.item(this.chips,x,y,e.resource,.85+.18*arc);
     }
@@ -1295,6 +1327,7 @@ export class Diorama {
     const seen = new Set<string>();
     for (const p of pads) {
       const identity=p.site+":"+p.key;
+      if(!this.inView(p.x,p.y,100))continue;
       seen.add(identity);
       const r = p.radius || 13,
         x = p.x,
@@ -1489,7 +1522,7 @@ export class Diorama {
       const walking = evacuating || person?.state !== "wait";
       this.direct(guest,"guest",x,y);
       guest
-        .setVisible(i < count && progress < 0.985)
+        .setVisible(i < count && progress < 0.985 && this.inView(x,y,80))
         .setPosition(
           x,
           y -
@@ -1521,6 +1554,7 @@ export class Diorama {
         const w=image.displayWidth,h=image.displayHeight;image.setTexture(tex(kind)).setDisplaySize(w,h);image.setFlipX(false);
       }
       const moved = this.direct(image,kind,worker.x,worker.y)>.035;
+      if(!this.inView(worker.x,worker.y,90)){image.setVisible(false);continue;}
       const step = moved ? Math.sin(m.age * 10 + i * 0.9) : 0;
       image
         .setPosition(worker.x, worker.y - Math.abs(step) * 2.2)
@@ -1576,7 +1610,7 @@ export class Diorama {
       const view=this.fortViews.get(site.id)!,g=view.fence;g.clear();
       view.guard.setVisible(false);view.tower.setVisible(false);
       for(const im of view.tiles)im.setVisible(false);
-      if(!battle)continue;
+      if(!battle||!this.inView(site.x,site.y,site.span*.5+155))continue;
       const f=battle.getFort(site.id),ratio=f.maxHp?clamp(f.hp/f.maxHp):0;
       const start=site.axis==="x"?site.x-site.span*.5:site.y-site.span*.5;
       const at=(i:number)=>site.axis==="x"?{x:start+i,y:site.y}:{x:site.x,y:start+i};
@@ -1612,6 +1646,13 @@ export class Diorama {
       }
     }
     if (battle) {
+      // An actual breach is shown at the station entrance, not at the player.
+      // Use a warm red pulse only while the station is genuinely being damaged.
+      if(battle.underAttack&&this.inView(HALL_ATTACK_POINT.x,HALL_ATTACK_POINT.y,150)){
+        const pulse=.55+.35*Math.sin(t*13),p=HALL_ATTACK_POINT;
+        this.floor.fillStyle(0xe95c48,.11*pulse).fillEllipse(p.x,p.y,176,73);
+        this.signs.lineStyle(3,0xf36c50,pulse).strokeEllipse(p.x,p.y,163,63);
+      }
       const ox=POINTS.hall.x-588,oy=POINTS.hall.y-210;
       if (battle.cart) {
         const phase = battle.cartPhase ?? 0;
@@ -1661,13 +1702,24 @@ export class Diorama {
           this.image("beast", monster.x, monster.y, 0.85);
         this.enemies.set(monster.id, image);
         const moving=this.direct(image,"beast",monster.x,monster.y)>.035;
+        image.setVisible(this.inView(monster.x,monster.y,90));
+        if(!image.visible)continue;
+        const target=battle.attackTarget(monster);
+        const dx=target?target.x-monster.x:0,dy=target?target.y-monster.y:0,d=Math.max(1,Math.hypot(dx,dy));
+        const strike=target?Math.max(0,Math.sin(t*10+monster.id*1.7)):0;
         image
           .setPosition(
-            monster.x,
-            monster.y - (moving?Math.abs(Math.sin(t * 8 + monster.id)) * 2:0),
+            monster.x+dx/d*strike*5,
+            monster.y+dy/d*strike*5-(moving?Math.abs(Math.sin(t*8+monster.id))*2:0),
           )
-          .setDepth(monster.y + 3)
-          .setAngle(moving?Math.sin(t * 6 + monster.id) * 3:0);
+          .setDepth(target?.kind==="hall"?Math.max(POINTS.hall.y+8,monster.y+3):monster.y+3)
+          .setAngle(target?dx/d*strike*9:moving?Math.sin(t*6+monster.id)*3:0);
+        if(target&&strike>.45){
+          const x=monster.x+dx*.55,y=monster.y+dy*.55-12;
+          this.chips.lineStyle(2.5,0xffa67b,strike*.9)
+            .lineBetween(x-8*dy/d,y+8*dx/d,x+8*dy/d,y-8*dx/d);
+          this.chips.fillStyle(0xffd2a4,strike).fillCircle(x,y,2.6);
+        }
         const hp = clamp(monster.hp / Math.max(1, monster.maxHp));
         this.detail
           .fillStyle(0x243f50, 0.9)
@@ -1752,6 +1804,7 @@ export class Diorama {
     for (let i = 0; i < 154; i++) {
       const x = (i * 89.7 + t * (14 + (i % 3) * 7)) % WORLD.width;
       const y = (i * 37.13 + t * (7 + (i % 5) * 3)) % WORLD.height;
+      if(!this.inView(x,y,12))continue;
       const toStove = Math.hypot(x - POINTS.stove.x, y - POINTS.stove.y);
       if (m.fuelled && toStove < m.heat * 0.85) continue;
       this.weather

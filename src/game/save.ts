@@ -8,8 +8,9 @@ import {
   previousPoints,
   migratePosition,
 } from "./layout.ts";
+import { B } from "./balance.ts";
 import { AlphaShift } from "./alpha.ts";
-import { FORT_SITES, blankFort, fortById, oldFortCenter, type FortId, type FortKind } from "./perimeter.ts";
+import { FORT_SITES, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
 import { Battle } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
 import { roles, hire, type Job } from "./crew.ts";
@@ -48,13 +49,13 @@ export function restore(text: string): AlphaShift | undefined {
     let v = env.state,
       m = new AlphaShift();
     const from =
-      v.layoutVersion === 4 ? 4 : v.layoutVersion === 3 ? 3 : v.layoutVersion === 2
+      v.layoutVersion === 5 ? 5 : v.layoutVersion === 4 ? 4 : v.layoutVersion === 3 ? 3 : v.layoutVersion === 2
         ? 2
         : v.layoutVersion === WORLD.revision
           ? WORLD.revision
           : 1;
     const legacy = from !== WORLD.revision;
-    const old = from === 4 ? v4Points : from === 3 ? v3Points : from === 2 ? previousPoints : oldPoints;
+    const old = from >= 4 ? v4Points : from === 3 ? v3Points : from === 2 ? previousPoints : oldPoints;
 
     if (
       !finite(
@@ -89,9 +90,9 @@ export function restore(text: string): AlphaShift | undefined {
       "pack",
     ]);
     if (legacy) {
-      if (from === 2 || from === 3 || from===4) {
-        const local=from===3 && m.phase===3 ? FORT_SITES.find(s=>{const p=oldFortCenter(s.id)!;return Math.hypot(p.x-m.x,p.y-m.y)<82;}) : undefined;
-        if(local){const old=oldFortCenter(local.id)!;m.x+=local.x-old.x;m.y+=local.y-old.y;}
+      if (from >= 2) {
+        const local=from>=3 && m.phase===3 ? FORT_SITES.filter(s=>{const p=oldFortCenter(s.id,from)!;return Math.hypot(p.x-m.x,p.y-m.y)<60;}).sort((a,b)=>{const p=oldFortCenter(a.id,from)!,q=oldFortCenter(b.id,from)!;return Math.hypot(p.x-m.x,p.y-m.y)-Math.hypot(q.x-m.x,q.y-m.y);})[0] : undefined;
+        if(local){const old=oldFortCenter(local.id,from)!;m.x+=local.x-old.x;m.y+=local.y-old.y;}
         else Object.assign(m, migratePosition(m.x, m.y, from));
       } else {
         m.x = SPAWN.x;
@@ -113,12 +114,13 @@ export function restore(text: string): AlphaShift | undefined {
       if (!["coal", "scrap", "wood"].includes(String(w.cargo)))
         throw Error("cargo");
       worker.cargo = w.cargo as typeof worker.cargo;
-      worker.load = finite(w.load, 0, worker.job==="stoker"?4:2)
+      worker.load = finite(w.load, 0, worker.job==="stoker"?B.stokerCarry:2)
         ? Number(w.load)
         : worker.returning && worker.job !== "cook"
           ? 2
           : 0;
       if(worker.job==="stoker"&&(w.fuelSource==="store"||w.fuelSource==="coal"))worker.fuelSource=w.fuelSource;
+      if(worker.job==="stoker"&&typeof w.fuelFromStock==="boolean")worker.fuelFromStock=w.fuelFromStock;
       if(worker.job==="mechanic"&&m.phase===3&&obj(w.mechanicTask)){
         const t=w.mechanicTask;
         const site=sites.find(s=>s.id===t.site)?.id;
@@ -126,6 +128,12 @@ export function restore(text: string): AlphaShift | undefined {
           || t.key==="patch"&&(site==="defense"||!!fortById(site))&&t.part===-1);
         if(valid&&finite(t.clock,0,1)&&typeof t.working==="boolean")
           worker.mechanicTask={site:site as Place,key:t.key as "repair"|"patch",part:Number(t.part),clock:Number(t.clock),working:t.working};
+        if(worker.mechanicTask&&legacy&&from>=3&&worker.mechanicTask.key==="patch"){
+          const f=fortById(worker.mechanicTask.site);
+          if(f){const old=oldFortCenter(f.id,from)!;if(Math.hypot(Number(w.x)-old.x,Number(w.y)-old.y)<82){
+            worker.x=Number(w.x)+f.x-old.x;worker.y=Number(w.y)+f.y-old.y;
+          }}
+        }
       }
       return worker;
     });
@@ -171,9 +179,13 @@ export function restore(text: string): AlphaShift | undefined {
         const a = { id: 0, x: 0, y: 0, hp: 0, maxHp: 0, speed: 0 };
         copy(a, e, Object.keys(a));
         const site=typeof e.fort==="string"?fortById(e.fort):undefined;
-        if(from===3 && site && e.passed!==true){
-          const p=oldFortCenter(site.id)!;a.x+=site.x-p.x;a.y+=site.y-p.y;
+        if(legacy && from>=3 && site && e.passed!==true){
+          const p=oldFortCenter(site.id,from)!;a.x+=site.x-p.x;a.y+=site.y-p.y;
+          return {...a,fort:site.id,passed:false};
         }else if(legacy){a.x+=POINTS.hall.x-old.hall.x;a.y+=POINTS.hall.y-old.hall.y;}
+        // Enemies already past the old outer line might still be outside the
+        // NEW compact defense. Route them to a real edge, without teleporting.
+        if(legacy&&!insideFort(a.x,a.y))return {...a,fort:nearestFort(a.x,a.y).id,passed:false};
         return site ? {...a,fort:site.id,passed:e.passed===true} : a;
       });
       if(obj(r.forts)){

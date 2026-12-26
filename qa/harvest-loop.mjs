@@ -100,6 +100,7 @@ assert(m.nodes.some((n) => n.resource === "coal" && n.hp < n.maxHp));
 snap("baseline quarry actual hits", m);
 go("stove", m);
 until(() => m.fuelled && m.bag.coal === 0, m, 8);
+for(let i=0;i<5&&m.heat<82;i++){go("coal",m);wait(1.8,m);go("stove",m);wait(.6,m);}
 go("hall", m);
 until(() => m.served >= 1, m, 20);
 snap("first passenger served", m);

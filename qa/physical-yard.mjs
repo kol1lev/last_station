@@ -37,7 +37,8 @@ assert(loaded.fixed);
 assert.equal(loaded.stoveBuild.scrap, 1);
 go("coal", 1, loaded);
 go("stove", 1, loaded);
-go("hall", 75, loaded);
+for(let i=0;i<5&&loaded.heat<82;i++){go("coal",1.8,loaded);go("stove",.6,loaded);}
+go("hall",0,loaded);for(let i=0;i<3000&&loaded.phase===1&&!loaded.lost;i++)loaded.tick(.025,0,0);
 assert.equal(loaded.phase, 2);
 const p = loaded.pads.find((p) => p.site === "stove" && p.key === "stoker");
 assert(p);

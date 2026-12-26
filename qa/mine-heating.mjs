@@ -27,10 +27,10 @@ let porter=new AlphaShift();porter.phase=2;porter.fixed=porter.fuelled=true;port
 tick(porter,.05);assert(w.load>0&&w.cargo==="scrap"&&w.returning);
 assert.equal(hp-porter.nodes.filter(n=>n.resource==="scrap").reduce((a,n)=>a+n.hp,0),w.load);
 const f=new CoreShift();f.fixed=f.fuelled=true;f.heat=30;f.bag.coal=100;at(f,POINTS.stove);tick(f,1);
-assert.equal(100-f.bag.coal,7);assert(f.heat>98);
+assert.equal(100-f.bag.coal,11);assert(f.heat>95);
 const oldEquivalent=Math.ceil((100-30)/18);assert.equal(oldEquivalent,4);
-const stock=new AlphaShift();stock.phase=2;stock.fixed=stock.fuelled=true;stock.heat=100;stock.stock.coal=8;const s=hire("stoker");s.fuelSource="store";s.wait=0;at(s,{x:POINTS.store.x+10,y:POINTS.store.y+10});stock.crew=[s];tick(stock,.05);assert.equal(s.load,4);assert.equal(stock.stock.coal,4);const loaded=restore(serialize(stock));assert.equal(loaded.crew[0].load,4);
-at(loaded.crew[0],{x:POINTS.stove.x+10,y:POINTS.stove.y+10});loaded.crew[0].wait=0;tick(loaded,.5);assert.equal(loaded.crew[0].load,4,"no coal burnt at almost-full heat");loaded.heat=78;tick(loaded,1);assert.equal(loaded.crew[0].load,2);assert(loaded.heat>97);
+const stock=new AlphaShift();stock.phase=2;stock.fixed=stock.fuelled=true;stock.heat=100;stock.stock.coal=8;const s=hire("stoker");s.fuelSource="store";s.wait=0;at(s,{x:POINTS.store.x+10,y:POINTS.store.y+10});stock.crew=[s];tick(stock,.05);assert.equal(s.load,6);assert.equal(stock.stock.coal,2);const loaded=restore(serialize(stock));assert.equal(loaded.crew[0].load,6);
+at(loaded.crew[0],{x:POINTS.stove.x+10,y:POINTS.stove.y+10});loaded.crew[0].wait=0;tick(loaded,.5);assert.equal(loaded.crew[0].load,6,"no coal burnt at almost-full heat");loaded.heat=78;tick(loaded,1);assert.equal(loaded.crew[0].load,3);assert(loaded.heat>94);
 for(const phase of [1,2])for(const paid of [0,17,50,51,80,120,149]){
  const a=new AlphaShift();a.phase=phase;a.pack=2;a.coins=10;a.heat=95;
  const save=JSON.parse(serialize(a));save.state.layoutVersion=4;
@@ -42,4 +42,4 @@ for(const phase of [1,2])for(const paid of [0,17,50,51,80,120,149]){
    const p=b.pads.find(p=>p.key==="bottomless");at(b,p);tick(b,.5);assert(!b.bottomless);tick(b,.6);assert(b.bottomless);assert.equal(b.coins,money);
  }
 }
-console.log("PASS actual metal ore/porter, coal ID migration, 7 vs 4 coal cold refill, stock-first stoker and no waste, repriced 50-coin backpack refunds and hold");
+console.log("PASS actual metal ore/porter, coal ID migration, 11 vs 4 coal cold refill, stock-first stoker and no waste, repriced 50-coin backpack refunds and hold");

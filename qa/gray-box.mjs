@@ -20,7 +20,8 @@ visit("stove", 1.6);
 assert.equal(m.fixed, true);
 visit("coal", 4.5);
 visit("stove", 4.5);
-assert(m.heat > 60);
+for(let i=0;i<5&&m.heat<82;i++){visit("coal",2);visit("stove",.6);}
+assert(m.heat > 80);
 visit("hall", 70);
 assert.equal(m.served, 5);
 assert.equal(m.done, true);

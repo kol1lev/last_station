@@ -25,6 +25,7 @@ export type Worker = {
   load: number;
   mechanicTask?: MechanicTask;
   fuelSource?:"store"|"coal";
+  fuelFromStock?:boolean;
 };
 export const at = (id: Place): Site => sites.find((p) => p.id === id)!;
 export function hire(job: Job): Worker {

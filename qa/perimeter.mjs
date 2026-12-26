@@ -20,7 +20,8 @@ function eqsave(m){const n=restore(serialize(m));assert(n);assert.equal(n.bottom
 assert.equal(fortIds.length,new Set(fortIds).size);
 assert(fortIds.length>=12);
 const sx=FORT_SITES.map(s=>s.x),sy=FORT_SITES.map(s=>s.y),bbox=[Math.min(...sx),Math.max(...sx),Math.min(...sy),Math.max(...sy)];
-assert(bbox[1]-bbox[0]>.65*WORLD.width && bbox[3]-bbox[2]>.65*WORLD.height,'perimeter needs surround whole yard');
+assert(bbox[1]-bbox[0]<.25*WORLD.width&&bbox[3]-bbox[2]<.3*WORLD.height,'compact defense should surround only station');
+assert(bbox[0]<POINTS.hall.x&&bbox[1]>POINTS.hall.x&&bbox[2]<POINTS.hall.y&&bbox[3]>POINTS.hall.y);
 console.log('bounding box',bbox,'world',WORLD.width,WORLD.height);
 const a=fresh(),p1=FORT_SITES.find(s=>a.actions(s.id).some(q=>q.key==='wall')),p2=FORT_SITES.find(s=>a.actions(s.id).some(q=>q.key==='gate'));assert(p1&&p2);
 assert(!a.actions('defense').some(q=>['wall','gate','tower','guard'].includes(q.key)),'remote defenses remain purchasable');

@@ -60,6 +60,13 @@ function snap(tag) {
     }),
   );
 }
+function refuel(target=78){
+ for(let i=0;i<6&&!m.lost&&m.heat<target;i++){go("coal");wait(1.7);go("stove");wait(.6);}
+}
+function admitUntil(predicate,max=180){
+ const end=m.age+max;go("hall");
+ while(!predicate()&&m.age<end&&!m.lost){if(m.heat<40){refuel();go("hall");}wait(.5);}
+}
 go("wood");
 until(() => m.bag.wood >= 3, 10);
 go("scrap");
@@ -70,19 +77,15 @@ go("coal");
 until(() => m.bag.coal >= 3, 10);
 go("stove");
 until(() => m.bag.coal === 0, 10);
-go("hall");
-until(() => m.phase === 2);
+refuel(82);admitUntil(()=>m.phase===2);
 snap("phase2");
 act("stove", "stoker");
 act("store", "porter");
-go("hall");
-until(() => m.coins >= 14);
+admitUntil(()=>m.coins>=14);
 act("canteen", "cook");
-go("hall");
-until(() => m.coins >= 18);
+admitUntil(()=>m.coins>=18);
 
-go("hall");
-until(() => m.served >= 14);
+admitUntil(()=>m.served>=14);
 act("train", "dispatch");
 snap("phase3");
 const undefended = restore(serialize(m));
@@ -123,10 +126,8 @@ while (!m.done && !m.lost && m.age < 1500) {
     console.log("save active wave PASS");
     saveChecked = true;
   }
-  if (b.departure >= 0) {
-    wait(1);
-    continue;
-  }
+  if (b.departure >= 0) {wait(1);continue;}
+  if(m.heat<43&&(!b.monsters.length||m.heat<26)){refuel(78);continue;}
   if (b.canBoard) {
     act("train", "board");
     snap("boarding");

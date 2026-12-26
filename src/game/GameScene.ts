@@ -7,6 +7,7 @@ import {
   type InfoChoice,
   type ResourceInfo,
 } from "./clarity.ts";
+import { threatIndicators } from "./threat-indicators.ts";
 import { B } from "./balance.ts";
 import { WORLD, SPAWN, POINTS } from "./layout.ts";
 import { taskDisplay, actionDisplay } from "./hud.ts";
@@ -286,12 +287,58 @@ export class GameScene extends Phaser.Scene {
     const transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
     if (el.style.transform !== transform) el.style.transform = transform;
   }
+  private placeThreatIndicators(){
+    const m=this.shift,b=m.battle,box=$("enemyArrows");
+    if(box.childElementCount===0){
+      for(let i=0;i<8;i++){
+        const el=document.createElement("span");el.className="enemy-arrow";el.dataset.sector=String(i);el.hidden=true;
+        el.innerHTML='<svg viewBox="0 0 32 32"><path d="M3 10h13V3l13 13-13 13v-7H3Z" fill="currentColor" stroke="#632f31" stroke-width="2.4" stroke-linejoin="round"/><path d="M5 12h11V7l9 9H5Z" fill="#ffe1b0" opacity=".45"/></svg>';
+        box.append(el);
+      }
+    }
+    const elements=Array.from(box.children) as HTMLElement[];
+    if(!b||b.between||b.clear||this.halted||m.lost||m.done||b.departure>=0){for(const el of elements)el.hidden=true;return;}
+    const cam=this.cameras.main,w=cam.width,h=cam.height;
+    // The full top strip (meters, mission and route) and bottom controls
+    // remain uncluttered at both mobile rotations and at desktop sizes.
+    const mission=document.querySelector(".mission")?.getBoundingClientRect(),meters=document.querySelector(".meters")?.getBoundingClientRect();
+    const top=Math.min(h*.43,Math.max(mission?.bottom??74,meters?.bottom??74)+26);
+    const context=$("context")?.getBoundingClientRect();
+    const bottom=Math.max(h*.57,Math.min(h-64,(context?.height??0)>5?(context?.top??h)-26:h-64));
+    const arrows=threatIndicators(b.monsters,cam.worldView,cam.zoom,w,h,{left:24,right:w-24,top,bottom});
+    const active=new Set(arrows.map(a=>a.sector));
+    for(let i=0;i<elements.length;i++)if(!active.has(i))elements[i].hidden=true;
+    const badge=$("admitBadge"),blocked=badge.hidden?undefined:badge.getBoundingClientRect();
+    const occupied:{x:number;y:number}[]=[];
+    const ok=(x:number,y:number)=>x>=24&&x<=w-24&&y>=top&&y<=bottom
+      && (!blocked||x+23<blocked.left||x-23>blocked.right||y+23<blocked.top||y-23>blocked.bottom)
+      && !occupied.some(p=>Math.hypot(x-p.x,y-p.y)<42);
+    for(const a of arrows){
+      let x=a.x,y=a.y;
+      if(!ok(x,y)){
+        const alternatives:{x:number;y:number}[]=[];
+        for(let d=38;d<=190;d+=19)for(const sign of [-1,1]){
+          alternatives.push({x:a.x+sign*d,y:a.y},{x:a.x,y:a.y+sign*d});
+        }
+        const found=alternatives.find(p=>ok(p.x,p.y));
+        if(found){x=found.x;y=found.y;}
+        else {elements[a.sector].hidden=true;continue;}
+      }
+      occupied.push({x,y});
+      const el=elements[a.sector];el.hidden=false;
+      el.dataset.targetId=String(a.id);el.dataset.count=String(a.count);el.dataset.distance=String(Math.round(a.distance));
+      el.style.color=a.distance<245?"#e85e4c":"#edab56";
+      el.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%) rotate(${a.angle}rad)`;
+    }
+  }
   private renderUI() {
     let m = this.shift;
     let site = m.near();
     const purchaseSite=m.purchaseSite(), availableActions=m.actionsForPlayer();
     const admission = m.admission;
     this.placeAdmissionBadge();
+    this.placeThreatIndicators();
+    $("taskDisplay").dataset.attacked=String(!!m.battle?.underAttack);
     let summary = [
       m.title,
       m.goal,
@@ -576,9 +623,9 @@ export class GameScene extends Phaser.Scene {
         if (feedback.includes("+6 монет")) {
           icon = "coin";
           value = "+6";
-        } else if (feedback.includes("Тепло +"+B.coalHeat)) {
+        } else if (feedback.startsWith("Тепло +")) {
           icon = "fire";
-          value = "+"+B.coalHeat;
+          value = feedback.split(" ")[1]??"";
         } else if (feedback.startsWith("Топоры")) {
           icon = "axe";
           value = "+1";

@@ -26,7 +26,7 @@ m.battle.build(f.kind,f.id);m.battle.integrity=m.battle.maxHP;
 m.battle.getFort(f.id).hp=0;const bag={...m.bag},coins=m.coins;
 tick(m,3);assert.deepEqual(m.bag,bag);assert.equal(m.coins,coins);assert.equal(m.battle.getFort(f.id).hp,0);
 m.stock.wood=2;m.stock.scrap=1;
-tick(m,4);assert(m.crew[0].mechanicTask);assert.equal(m.battle.getFort(f.id).hp,0,"remote repair");
+tick(m,1);assert(m.crew[0].mechanicTask);assert.equal(m.battle.getFort(f.id).hp,0,"remote repair");
 m=restore(serialize(m));assert(m.crew[0].mechanicTask);
 tick(m,18);assert.equal(m.battle.getFort(f.id).hp,60);assert.equal(m.stock.wood,0);assert.equal(m.stock.scrap,0);assert.equal(m.coins,coins);assert.deepEqual(m.bag,bag);
 let train=fresh();train.crew=[hire("mechanic")];train.battle.integrity=train.battle.maxHP;

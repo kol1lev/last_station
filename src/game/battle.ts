@@ -1,8 +1,13 @@
-import { FORT_SITES, blankFort, guardPosition, fortById, type Fort, type FortId, type FortKind } from "./perimeter.ts";
+import { FORT_SITES, blankFort, guardPosition, fortById, insideFort, nearestFort, type Fort, type FortId, type FortKind } from "./perimeter.ts";
 import { POINTS, WORLD } from "./layout.ts";
 import { B } from "./balance.ts";
 /** Railway siege: deterministic waves, mobile fantasy enemies and a final evacuation. No timers outside Shift.tick. */
 export const WAVES = 7;
+// Attack distance is measured at the physical base of the blue station façade,
+// not its outer yard or the center of a remote wall.
+export const HALL_ATTACK_POINT={x:POINTS.hall.x+2,y:POINTS.hall.y+12};
+export const HALL_ATTACK_RADIUS=46;
+const FORT_ATTACK_RADIUS=18;
 export interface IceBeast {
   id: number;
   x: number;
@@ -88,6 +93,19 @@ export class Battle {
   lampCooldown = 0;
   flash = 0;
   lastHit = 0;
+  get underAttack() { return this.lastHit>0 && this.aliveTime-this.lastHit<.26; }
+  attackTarget(e:IceBeast):{x:number;y:number;kind:"fort"|"hall"}|undefined {
+    if(e.hp<=0)return;
+    const site=fortById(e.fort);
+    if(!e.passed&&site){
+      const f=this.getFort(site.id);
+      if(f.hp>0&&(f.wall||f.gate||f.tower)&&Math.hypot(e.x-site.x,e.y-site.y)<=FORT_ATTACK_RADIUS)
+        return {x:site.x,y:site.y,kind:"fort"};
+      return;
+    }
+    if(insideFort(e.x,e.y)&&Math.hypot(e.x-HALL_ATTACK_POINT.x,e.y-HALL_ATTACK_POINT.y)<=HALL_ATTACK_RADIUS)
+      return {...HALL_ATTACK_POINT,kind:"hall"};
+  }
   get maxHP() {
     return 100 + this.walls * 28 + this.gates * 15;
   }
@@ -207,8 +225,7 @@ export class Battle {
         this.spawnDelay = 2.25;
       }
     }
-    let ax = POINTS.hall.x + 2,
-      ay = POINTS.hall.y + 30;
+    const {x:ax,y:ay}=HALL_ATTACK_POINT;
     // Active towers fire only at enemies within their own radius. Guards
     // patrol a strip beside their building plot and strike nearby invaders.
     for(const s of FORT_SITES){
@@ -229,11 +246,13 @@ export class Battle {
     let priority: IceBeast | undefined,
       nearest = Infinity;
     for (let m of this.monsters) {
+      // Legacy enemies without a plot still enter through a real defensive section.
+      if(!m.passed&&!m.fort&&!insideFort(m.x,m.y))m.fort=nearestFort(m.x,m.y).id;
       const s=fortById(m.fort);
       const f=s && this.getFort(s.id);
       if(!m.passed && s) {
         const dx=s.x-m.x,dy=s.y-m.y,d=Math.hypot(dx,dy);
-        if(d>18){ const step=Math.min(d,m.speed*dt);m.x+=dx/d*step;m.y+=dy/d*step;continue; }
+        if(d>FORT_ATTACK_RADIUS){ const step=Math.min(d-FORT_ATTACK_RADIUS+0.01,m.speed*dt);m.x+=dx/d*step;m.y+=dy/d*step;continue; }
         if(f && f.hp>0 && (f.wall||f.gate||f.tower)){
           f.hp=Math.max(0,f.hp-dt*(4+this.wave*.7));continue;
         }
@@ -242,11 +261,11 @@ export class Battle {
       let dx = ax - m.x,
         dy = ay - m.y,
         d = Math.hypot(dx, dy);
-      if (d > 55) {
-        const speed = m.speed;
-        m.x += (dx / d) * speed * dt;
-        m.y += (dy / d) * speed * dt;
-      } else {
+      if (d > HALL_ATTACK_RADIUS) {
+        const step = Math.min(d-HALL_ATTACK_RADIUS+0.01,m.speed*dt);
+        m.x += (dx / d) * step;
+        m.y += (dy / d) * step;
+      } else if (this.attackTarget(m)?.kind==="hall") {
         this.integrity -=
           dt * (1.5 + 0.18 * this.wave);
         this.lastHit = this.aliveTime;

@@ -410,12 +410,12 @@ export class CoreShift {
         }
         return;
       }
-      if (this.bag.coal && this.heat <= 100-B.coalHeat) {
-        this.bag.coal--;
-        this.fly("coal", this.x, this.y - 20, site.x, site.y - 18);
-        this.fuelled = true;
-        this.heat = Math.min(100, this.heat + B.coalHeat);
-        this.say("Огонь разгорелся · +"+B.coalHeat+" тепла");
+      const fuel=Math.min(B.fuelBatch,this.bag.coal,Math.floor((100-this.heat)/B.coalHeat));
+      if(fuel>0){
+        this.bag.coal-=fuel;
+        this.fly("coal",this.x,this.y-20,site.x,site.y-18,fuel);
+        this.fuelled=true;this.heat=Math.min(100,this.heat+fuel*B.coalHeat);
+        this.say("Огонь разгорелся · +"+fuel*B.coalHeat+" тепла");
       }
       return;
     }

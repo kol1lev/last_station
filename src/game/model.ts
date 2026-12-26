@@ -41,7 +41,7 @@ export class Shift extends CoreShift {
       const local=this.construction.filter(c=>c.site===s.id&&(c.key!=="mechanic"||this.phase>=3));
       const add=(key:string,label:string,dx:number,dy:number)=>{
         const pending=this.orderAt(s.id,key),cost=this.price(key);
-        out.push({site:s.id,key,label,x:s.x+dx,y:s.y+dy,radius:isUpgrade(key)?B.upgradeRadius:19,
+        out.push({site:s.id,key,label,x:s.x+dx,y:s.y+dy,radius:isUpgrade(key)?B.upgradeRadius:fortById(s.id)?16:19,
           progress:pending?.progress??0,total:pending?.total??(cost?units(cost):0)});
       };
       // Every upgrade has one deliberately separated physical location.
@@ -233,7 +233,7 @@ export class Shift extends CoreShift {
     return this.phase === 1 ? B.firstArrivalSec : B.rushArrivalSec;
   }
   override get drain() {
-    return this.phase===1?super.drain:this.phase===2?B.rushCold+Math.min(.12,Math.max(0,this.served-5)*.004):B.siegeCold+Math.min(.15,Math.max(0,this.served-14)*.003);
+    return this.phase===1?super.drain:this.phase===2?B.rushCold+Math.min(.18,Math.max(0,this.served-5)*.006):B.siegeCold+Math.min(.20,Math.max(0,this.served-14)*.005);
   }
   override get title() {
     return this.phase === 1 ? super.title : "02 / ЖИВОЙ ВОКЗАЛ";
@@ -426,10 +426,12 @@ export class Shift extends CoreShift {
     if(w.returning||w.load>0){
       w.returning=true;
       if(!walkWorker(w,POINTS.stove.x+10,POINTS.stove.y+10,dt,B.stokerSpeed))return;
-      if(w.load<=0){w.returning=false;w.fuelSource=undefined;w.trips++;w.wait=.25;return;}
-      if(this.heat<=100-B.coalHeat){
-        w.load--;this.heat=Math.min(100,this.heat+B.coalHeat);this.fuelled=true;
-        this.fly("coal",w.x,w.y-22,POINTS.stove.x,POINTS.stove.y-17);
+      if(w.load<=0){w.returning=false;w.fuelSource=undefined;w.fuelFromStock=undefined;w.trips++;w.wait=.25;return;}
+      const cap=w.fuelFromStock===false?B.stokerMineHeat:100;
+      const n=Math.max(0,Math.min(B.fuelBatch,w.load,Math.floor((cap-this.heat)/B.coalHeat)));
+      if(n>0){
+        w.load-=n;this.heat=Math.min(100,this.heat+n*B.coalHeat);this.fuelled=true;
+        this.fly("coal",w.x,w.y-22,POINTS.stove.x,POINTS.stove.y-17,Math.min(n,4));
         w.wait=B.fuelUnloadSec;
       }else w.wait=.25; // Wait with the unburnt fuel, never waste it.
       return;
@@ -440,9 +442,9 @@ export class Shift extends CoreShift {
     if(w.fuelSource==="store"){
       const n=Math.min(B.stokerCarry,this.stock.coal);
       if(!n){w.fuelSource="coal";return;}
-      this.stock.coal-=n;w.load=n;
+      this.stock.coal-=n;w.load=n;w.fuelFromStock=true;
       this.fly("coal",POINTS.store.x,POINTS.store.y-16,w.x,w.y-20,Math.min(n,4));
-    }else w.load=this.gatherAt(w.x,w.y,"coal",B.stokerCarry,86,false);
+    }else {w.fuelFromStock=false;w.load=this.gatherAt(w.x,w.y,"coal",B.stokerMineCarry,86,false);}
     if(w.load>0){w.cargo="coal";w.returning=true;w.fuelSource=undefined;w.wait=.35;}
     else w.wait=.45;
   }

@@ -15,19 +15,20 @@ export function taskDisplay(m: AlphaShift): string {
       badge("logs", m.stoveBuild.wood + "/2", "Доски для ремонта") +
       badge("metal", m.stoveBuild.scrap + "/1", "Металл для ремонта")
     );
+  // The station shield is always visible in phase III, even when fuel runs out.
+  if (m.battle) {
+    return (
+      badge("wave", m.battle.wave + "/7", "Волны") +
+      badge("shield", Math.ceil(m.battle.integrity), "Прочность вокзала: "+Math.ceil(m.battle.integrity)+" из "+m.battle.maxHP) +
+      badge("rail", m.battle.repair + "/5", "Поезд")
+    );
+  }
   if (!m.fuelled || m.heat < m.admission.minimum)
     return (
       '<span class="task-word">Топка</span>' +
       badge("coal", m.bag.coal, "Принеси уголь в печь") +
       badge("fire", Math.floor(m.heat) + "%", "Тепло")
     );
-  if (m.battle) {
-    return (
-      badge("wave", m.battle.wave + "/7", "Волны") +
-      badge("shield", Math.ceil(m.battle.integrity), "Защита") +
-      badge("rail", m.battle.repair + "/5", "Поезд")
-    );
-  }
   return (
     '<span class="task-word">' +
     (m.phase === 1 ? "Приём" : "Бригада") +
