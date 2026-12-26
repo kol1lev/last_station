@@ -203,6 +203,10 @@ export class Diorama {
   private readonly piles = new Map<Place, Phaser.GameObjects.Graphics>();
   private readonly padLabels = new Map<string, Phaser.GameObjects.Text>();
   private readonly guidePriceRects:GuidePriceRect[]=[];
+  private readonly repairRecipeRects:(GuidePriceRect&{site:Place})[]=[];
+  repairRecipeSiteAt(x:number,y:number):Place|undefined{
+    return this.repairRecipeRects.find(r=>x>=r.x&&x<=r.x+r.width&&y>=r.y&&y<=r.y+r.height)?.site;
+  }
   private readonly padIcons=new Map<string,Phaser.GameObjects.Image>();
   private readonly padPriceIcons=new Map<string,Phaser.GameObjects.Image>();
   private previouslyVisible = new Set<Place>();
@@ -449,8 +453,10 @@ export class Diorama {
     const objective = lesson ?? guidanceGoal(m);
     const targetService=dest?destinationServiceSite(dest):goalServiceSite(objective);
     const available = new Set(m.visible().map((s) => s.id));
+    const repairPadSites=new Set(m.pads.filter(p=>p.key==="rebuild"||p.key==="patch").map(p=>p.site));
     this.floor.clear();
     this.guidePriceRects.length=0;
+    this.repairRecipeRects.length=0;
     this.detail.clear();
     this.chips.clear();
     this.gear.clear();
@@ -491,7 +497,7 @@ export class Diorama {
         image.setVisible(false);
         // Compact sections are adjacent. Only the closest actual build pad
         // shows a full recipe; nearby sections retain their simple ground +.
-        if(shown&&nearestPlot.id===site.id&&Math.hypot(m.x-site.x,m.y-site.y)<35)this.recipeMarker(m,extract,view);
+        if(shown&&nearestPlot.id===site.id&&Math.hypot(m.x-site.x,m.y-site.y)<35)this.recipeMarker(m,extract,view,repairPadSites);
         continue;
       }
       // The old lumber and mine delivery racks are replaced by individual living nodes.
@@ -590,12 +596,12 @@ export class Diorama {
       }
       if (!shown) {
         if (["workshop", "store", "canteen", "train"].includes(site.id))
-          this.recipeMarker(m, extract, view);
+          this.recipeMarker(m, extract, view,repairPadSites);
         continue;
       }
       if(structural&&structural.hp<structural.maxHp-.01&&structureId(site.id))
         this.renderStructureDamage(site.id,image,structural.hp,structural.maxHp,t,m);
-      this.recipeMarker(m, extract, view);
+      this.recipeMarker(m, extract, view,repairPadSites);
       const order = m.construction.find((c) => c.site === site.id && (c.key!=="mechanic"||m.phase>=3));
       const isStove = site.id === "stove" && !m.fixed && (m.phase>1||objective.site==="stove"||active==="stove");
       const isObjective = site.id===targetService;
@@ -604,7 +610,7 @@ export class Diorama {
         !!order ||
         isStove ||
         (!source(site.id) && m.phase > 1 && site.id !== "hall"&&site.id!=="archerTower");
-      const singlePurchaseTile=site.id==="train"||site.id==="archerTower";
+      const singlePurchaseTile=site.id==="train"||site.id==="archerTower"||repairPadSites.has(site.id);
       const foundation=site.id==="hall"||site.id==="stove"?serviceFoundation(site.id):undefined;
       // These two stone aprons are the visible service squares. While they
       // are the guide target its outline is drawn once below; otherwise the
@@ -1004,7 +1010,7 @@ export class Diorama {
     }
   }
 
-  private recipeMarker(m: Shift, v: Extract, view: SiteView) {
+  private recipeMarker(m: Shift, v: Extract, view: SiteView,repairPadSites:ReadonlySet<Place>) {
     const site = view.site;
     if (!v.recipeAt) return;
     // Phase one is about one actual next task, not an inventory of later
@@ -1047,6 +1053,7 @@ export class Diorama {
     if(!this.inView(anchorX,anchorY,Math.max(width*.5,28)))return;
     const tipX=anchorX;
     const left = anchorX - width * 0.5;
+    if((damaged||fortById(site.id)&&m.battle?.localRepairable(fortById(site.id)!.id))&&repairPadSites.has(site.id))this.repairRecipeRects.push({site:site.id,x:left,y:anchorY-h/2,width,height:h+9});
     const muted = list.every((e) => e.current >= e.needed),
       c = muted ? 0x418365 : 0x527d7b;
     g.fillStyle(0x365c65, 0.22).fillRoundedRect(

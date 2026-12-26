@@ -1687,7 +1687,7 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 .tutorial-label{display:block;flex-basis:100%;font-size:11px;font-weight:700;line-height:1.1;color:#5b472c;white-space:nowrap}
 /* World-anchored admission plate: the per-person explanation has a fixed
    point above the platform, not a screen-relative movable hint. */
-#admitBadge{width:min(158px,calc(100vw - 12px));height:52px;font-size:16px;line-height:1.05}
+#admitBadge{width:min(176px,calc(100vw - 12px));height:52px;font-size:16px;line-height:1.05}
 #admitBadge[data-lesson="true"]{width:min(196px,calc(100vw - 12px));height:80px}
 .admitPlate{height:34px;display:grid;grid-template-rows:1fr;justify-content:stretch;gap:1px;padding:2px 5px}
 #admitBadge[data-lesson="true"] .admitPlate{height:70px;grid-template-rows:29px 1fr}

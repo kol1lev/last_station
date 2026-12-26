@@ -292,7 +292,8 @@ export class GameScene extends Phaser.Scene {
       this.game.canvas,
       $("stick"),
       (x, y, touch) => {
-        const w=this.cameras.main.getWorldPoint(x,y),pad=clickedPad(this.shift,w),
+        const w=this.cameras.main.getWorldPoint(x,y),repairSite=this.diorama.repairRecipeSiteAt(w.x,w.y),
+          pad=clickedPad(this.shift,w)??(repairSite?this.shift.pads.find(p=>p.site===repairSite&&(p.key==="rebuild"||p.key==="patch")):undefined),
           resource=pad?undefined:clickedResource(this.shift,w),
           id=resource?.resource??hitInfo(this.shift,w.x,w.y);
         if (pad) this.showInfo({ site: pad.site, action: pad.key });

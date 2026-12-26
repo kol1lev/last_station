@@ -76,5 +76,10 @@ export function clickedResource(m:Shift,p:TutorialPoint){
 export function manualDestination(m:Shift,id:Place){
  if(source(id))return resourceGoal(m,id,"objective",0,1).destination;
  if(id==="hall"||id==="stove")return{...SERVICE_APPROACHES[id]};
+ // A damaged non-service building click leads to its real actionable
+ // repair square. Hall/stove ground clicks still accept people or fuel;
+ // their explicit repair icon/recipe uses the exact repair square instead.
+ const repair=m.pads.find(p=>p.site===id&&(p.key==="rebuild"||p.key==="patch"));
+ if(repair)return{x:repair.x,y:repair.y};
  const p=m.visible().find(s=>s.id===id);return p?{x:p.x,y:p.y}:undefined;
 }

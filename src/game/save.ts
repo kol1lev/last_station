@@ -15,7 +15,7 @@ import { AlphaShift } from "./alpha.ts";
 import { FORT_SITES, PREVIOUS_FORT_SITES, FORT_GROUPS, FORT_REVISION, WALL_HP, GATE_HP, mergedFortId, previousFortById, blankFort, fortById, oldFortCenter, insideFort, nearestFort, type FortId, type FortKind } from "./perimeter.ts";
 import { migrateFreight,freightWalkable,freightSegmentClear,hireFreight,type FreightWorker } from "./freight.ts";
 import { units,costAmount,PAYMENT_KEYS } from "./physical.ts";
-import { Battle, ARCHER_CAP,legacyPartCost,previousPartCost,trainParts,partCost } from "./battle.ts";
+import { Battle, ARCHER_CAP,legacyPartCost,previousPartCost,expensivePartCost,trainParts,partCost } from "./battle.ts";
 import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,structureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
@@ -295,13 +295,15 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
           local.hp=finite(f.hp,0,local.maxHp)?Number(f.hp):local.maxHp;
           b.forts[s.id]=local;b.walls+=+local.wall;b.gates+=+local.gate;
         }
-        b.archerTower=r.archerTower===true;
-        if(b.archerTower&&Array.isArray(r.archers)){
-          for(const a of r.archers.slice(0,ARCHER_CAP)){
-            if(!obj(a)||a.id!==b.archers.length+1||!finite(a.x,WORLD.left,WORLD.right)||!finite(a.y,WORLD.top,WORLD.bottom)||!finite(a.cooldown,0,1))continue;
-            b.archers.push({id:Number(a.id),x:Number(a.x),y:Number(a.y),cooldown:Number(a.cooldown),
-              ...(finite(a.aimX,0,WORLD.width)&&finite(a.aimY,0,WORLD.height)?{aimX:Number(a.aimX),aimY:Number(a.aimY)}:{})});
-          }
+      }
+      // The archer roster has no mortality state. Preserve every valid hired
+      // actor independently of fortress records or damaged walls.
+      b.archerTower=r.archerTower===true;
+      if(b.archerTower&&Array.isArray(r.archers)){
+        for(const a of r.archers.slice(0,ARCHER_CAP)){
+          if(!obj(a)||a.id!==b.archers.length+1||!finite(a.x,WORLD.left,WORLD.right)||!finite(a.y,WORLD.top,WORLD.bottom)||!finite(a.cooldown,0,1))continue;
+          b.archers.push({id:Number(a.id),x:Number(a.x),y:Number(a.y),cooldown:Number(a.cooldown),
+            ...(finite(a.aimX,0,WORLD.width)&&finite(a.aimY,0,WORLD.height)?{aimX:Number(a.aimX),aimY:Number(a.aimY)}:{})});
         }
       }
       // Never heal the platform as a side-effect of the new wall layout.
@@ -523,20 +525,29 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
           (c.key==="patch"&&m.phase===3&&(site.id==="defense"||!!(fortById(site.id)&&m.battle?.getFort(fortById(site.id)!.id).maxHp))) ||
           (c.key==="rebuild"&&m.phase===3&&structureId(site.id)) ||
           (c.key==="mechanic"&&site.id==="workshop"&&m.phase<3&&!m.crew.some(w=>w.job==="mechanic"));
-        // Train recipes have grown twice. Identify the actual historical
-        // ledger by its complete recipe total and verified per-material
-        // remainder. Keep older completed stages and every paid material;
-        // only the original coin-based order receives its paid coins back.
-        if(valid&&cost&&site.id==="train"&&c.key==="repair"&&m.battle&&!m.orderAt("train","repair")){
-          const historical=[legacyPartCost(m.battle.repair),previousPartCost(m.battle.repair)]
+        // Validate the exact historical recipe and each paid material. This
+        // also handles a locked phase-II first frame: preserve its ledger
+        // without starting defense on reload or hiring a porter for free.
+        const trainPart=m.phase===2?0:m.battle?.repair;
+        if(valid&&cost&&site.id==="train"&&c.key==="repair"&&trainPart!==undefined&&trainPart<trainParts.length&&!m.orderAt("train","repair")){
+          const historical=[legacyPartCost(trainPart),previousPartCost(trainPart),expensivePartCost(trainPart)]
             .find(p=>c.total===units(p));
           const r=c.remaining;
           if(historical&&cost.coal!==undefined&&finite(r.wood,0,historical.wood)&&finite(r.scrap,0,historical.scrap)&&finite(r.coins,0,historical.coins)&&(historical.coal===undefined||finite(r.coal,0,historical.coal))&&PAYMENT_KEYS.every(k=>finite(r[k]??0,0,costAmount(historical,k))&&Number.isInteger(r[k]??0))&&
              c.progress===units(historical)-PAYMENT_KEYS.reduce((n,k)=>n+Number(r[k]??0),0)){
-            const paidWood=historical.wood-Number(r.wood??0),paidScrap=historical.scrap-Number(r.scrap??0),paidCoal=costAmount(historical,"coal")-Number(r.coal??0);
+            // Keep genuine payments up to the new material requirements and
+            // return only the excess to shared storage, exactly once. A
+            // completed prior stage remains completed, and the coal reserve
+            // is untouched except for the legitimate returned coal itself.
+            const remaining={wood:cost.wood,scrap:cost.scrap,coal:cost.coal,coins:0};
+            let progress=0;
+            for(const k of ["wood","scrap","coal"] as const){
+              const paid=costAmount(historical,k)-Number(r[k]??0),credit=Math.min(paid,remaining[k]);
+              remaining[k]-=credit;progress+=credit;
+              m.stock[k]+=paid-credit;
+            }
             m.coins+=historical.coins-Number(r.coins??0);
-            m.construction.push({site:"train",key:"repair",label:"Сборка: "+trainParts[m.battle.repair],total:units(cost),progress:paidWood+paidScrap+paidCoal,
-              remaining:{wood:cost.wood-paidWood,scrap:cost.scrap-paidScrap,coal:cost.coal-paidCoal,coins:0},
+            m.construction.push({site:"train",key:"repair",label:"Сборка: "+trainParts[trainPart],total:units(cost),progress,remaining,
               ...(typeof c.playerApproved==="boolean"?{playerApproved:c.playerApproved}:{}),
               ...(c.padOnly===true?{padOnly:true}:{})});
             continue;

@@ -24,9 +24,9 @@ for(const key of ["cook","stoker","porter"]){
  if(key==="porter"){assert(!m.trainUnlocked);assert.equal(tutorialGoal(m).stage,"porter");assert.equal(tutorialGoal(m).site,"store");assert(!m.costFor("repair"));}
  const p=m.pads.find(p=>p.key===key);at(m,p);for(let i=0;i<100&&!m.crew.some(w=>w.job===key);i++)tick(m,.05);assert(m.crew.some(w=>w.job===key));assert.equal(m.phase,2);assert(!m.battle);}
 assert(m.trainUnlocked);assert.equal(tutorialGoal(m).stage,"train");assert.equal(m.coins,73);
-const cost=partCost(0);assert.deepEqual([cost.wood,cost.scrap,cost.coal,cost.coins],[24,21,24,0]);
-m.stock={wood:10,scrap:20,coal:6};m.bag={wood:24,scrap:21,coal:24};m.bottomless=true;m.crew.forEach(w=>w.wait=1000);
-let trainPad=m.pads.find(p=>p.site==="train");assert.equal(trainPad.key,"repair");at(m,trainPad);tick(m,2);let partial=m.orderAt("train","repair");assert(partial.progress>0&&partial.progress<69);assert.equal(m.phase,2);assert(!m.battle);const paid=partial.progress;
+const cost=partCost(0);assert.deepEqual([cost.wood,cost.scrap,cost.coal,cost.coins],[12,11,12,0]);
+m.stock={wood:10,scrap:20,coal:6};m.bag={wood:12,scrap:11,coal:12};m.bottomless=true;m.crew.forEach(w=>w.wait=1000);
+let trainPad=m.pads.find(p=>p.site==="train");assert.equal(trainPad.key,"repair");at(m,trainPad);tick(m,2);let partial=m.orderAt("train","repair");assert(partial.progress>0&&partial.progress<35);assert.equal(m.phase,2);assert(!m.battle);const paid=partial.progress;
 m=restore(serialize(m));assert.equal(m.orderAt("train","repair").progress,paid);at(m,{x:trainPad.x+90,y:trainPad.y});tick(m,1);assert.equal(m.orderAt("train","repair").progress,paid);at(m,trainPad);
 for(let i=0;i<400&&!m.battle;i++)tick(m,.05);assert.equal(m.phase,3);assert.equal(m.battle.repair,1);assert.equal(m.battle.rest,B.openingAlarmSec);assert.equal(m.battle.wave,0);assert.deepEqual(m.bag,{wood:0,scrap:0,coal:0});assert.deepEqual(m.stock,{wood:16,scrap:25,coal:6});assert.equal(m.coins,85);assert(!m.orderAt("train","repair"));
 const b=m.battle;at(m,{x:trainPad.x+90,y:trainPad.y});tick(m,.2);assert.equal(m.battle,b);assert.equal(m.coins,85);assert.equal(m.battle.repair,1);
@@ -35,18 +35,19 @@ const old=Object.assign(fresh(),{phase:3,battle:new Battle(),crew:[]});old.battl
 // their paid material, but do not consume anything else or finish until hired.
 let oldFrame=Object.assign(fresh(),{served:24,crew:[hire("cook"),hire("stoker")],stock:{wood:25,scrap:25,coal:30}});
 const oldLedger={site:"train",key:"repair",label:"Ходовая рама",total:69,progress:11,remaining:{wood:13,scrap:21,coal:24,coins:0},playerApproved:true,padOnly:true};
+const creditedLedger={...oldLedger,label:"Сборка: Ходовая рама",total:35,remaining:{wood:1,scrap:11,coal:12,coins:0}};
 oldFrame.construction=[oldLedger];at(oldFrame,{x:POINTS.train.x,y:POINTS.train.y+1});oldFrame.crew.forEach(w=>w.wait=1000);
-oldFrame=restore(serialize(oldFrame));assert.deepEqual(oldFrame.orderAt("train","repair"),oldLedger);assert(!oldFrame.trainUnlocked);assert(!oldFrame.costFor("repair"));
+oldFrame=restore(serialize(oldFrame));assert.deepEqual(oldFrame.orderAt("train","repair"),creditedLedger);assert(!oldFrame.trainUnlocked);assert(!oldFrame.costFor("repair"));
 const oldEvents=[],oldMeter=new StationMetrics(e=>oldEvents.push(e));oldMeter.begin(oldFrame,true);
 const locked=JSON.stringify(oldFrame.stock);oldFrame.purchase("repair");tick(oldFrame,3);
-assert.equal(JSON.stringify(oldFrame.stock),locked);assert.deepEqual(oldFrame.orderAt("train","repair"),oldLedger);assert(!oldFrame.battle);oldMeter.observe(oldFrame);assert.deepEqual(oldEvents,[]);
+assert.equal(JSON.stringify(oldFrame.stock),locked);assert.deepEqual(oldFrame.orderAt("train","repair"),creditedLedger);assert(!oldFrame.battle);oldMeter.observe(oldFrame);assert.deepEqual(oldEvents,[]);
 assert.equal(oldFrame.recipeAt("train").find(r=>r.icon==="crew").current,0);assert.match(oldFrame.goal,/носильщика/);
-oldFrame=restore(serialize(oldFrame));assert.deepEqual(oldFrame.orderAt("train","repair"),oldLedger);
+oldFrame=restore(serialize(oldFrame));assert.deepEqual(oldFrame.orderAt("train","repair"),creditedLedger);
 const portPad=oldFrame.pads.find(p=>p.key==="porter");at(oldFrame,portPad);for(let i=0;i<100&&!oldFrame.trainUnlocked;i++)tick(oldFrame,.05);
-assert(oldFrame.trainUnlocked);assert.equal(oldFrame.coins,90);assert.equal(oldFrame.phase,2);assert.deepEqual(oldFrame.orderAt("train","repair"),oldLedger);oldMeter.observe(oldFrame);oldMeter.observe(oldFrame);assert.deepEqual(oldEvents.map(e=>[e.event,e.phase,e.properties]),[["worker_hired",2,{role:"porter"}]]);
+assert(oldFrame.trainUnlocked);assert.equal(oldFrame.coins,90);assert.equal(oldFrame.phase,2);assert.deepEqual(oldFrame.orderAt("train","repair"),creditedLedger);oldMeter.observe(oldFrame);oldMeter.observe(oldFrame);assert.deepEqual(oldEvents.map(e=>[e.event,e.phase,e.properties]),[["worker_hired",2,{role:"porter"}]]);
 oldFrame.crew.forEach(w=>w.wait=1000);at(oldFrame,oldFrame.pads.find(p=>p.key==="repair"));for(let i=0;i<600&&!oldFrame.battle;i++)tick(oldFrame,.05);
 assert.equal(oldFrame.phase,3);assert.equal(oldFrame.battle.repair,1);assert.equal(oldFrame.battle.rest,B.openingAlarmSec);
-assert.deepEqual(oldFrame.stock,{wood:18,scrap:9,coal:6});assert.equal(oldFrame.coins,102);oldMeter.observe(oldFrame);oldMeter.observe(oldFrame);assert.deepEqual(oldEvents.map(e=>[e.event,e.phase,e.properties]),[["worker_hired",2,{role:"porter"}],["phase_enter",3,{from:2,to:3}]]);
+assert.deepEqual(oldFrame.stock,{wood:30,scrap:19,coal:18});assert.equal(oldFrame.coins,102);oldMeter.observe(oldFrame);oldMeter.observe(oldFrame);assert.deepEqual(oldEvents.map(e=>[e.event,e.phase,e.properties]),[["worker_hired",2,{role:"porter"}],["phase_enter",3,{from:2,to:3}]]);
 console.log("PASS 24 rescued+three actual hires unlock first train part only, second porter optional, legacy dormant ledger conserved, exact last payment starts phase III at repair1/rest35; former phase3 saves unchanged");
 for(const pack of [0,2])for(let a=0;a<24;a++){
  const q=fresh();q.pack=pack;at(q,{x:POINTS.hall.x+44*Math.cos(a*Math.PI/12),y:POINTS.hall.y+44*Math.sin(a*Math.PI/12)});tick(q,2);assert.equal(q.pack,pack);assert.equal(q.coins,100);assert(!q.bottomless);assert(!q.orderAt("hall",pack===2?"bottomless":"pack"));

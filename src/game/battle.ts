@@ -60,11 +60,26 @@ const PREVIOUS_TRAIN_RECIPES=[
 export const previousPartCost=(i:number):Defence=>({
   name:trainParts[i]??"Рейс готов",...(PREVIOUS_TRAIN_RECIPES[i]??{wood:0,scrap:0,coal:0}),coins:0,
 });
-export const TRAIN_RECIPES=PREVIOUS_TRAIN_RECIPES.map(({wood,scrap,coal})=>({wood:wood*3,scrap:scrap*3,coal:coal*3}));
+// Keep the exact v0.7.85–108 price solely for validating previously paid
+// train ledgers. The new campaign costs half: 90 wood, 90 scrap, 98 coal.
+// Alternate rounding for the four odd metal requirements so the whole
+// train is exactly half-priced, while the sole half coal rounds to 98.
+export const expensivePartCost=(i:number):Defence=>{
+  const p=PREVIOUS_TRAIN_RECIPES[i];
+  return {name:trainParts[i]??"Рейс готов",wood:(p?.wood??0)*3,scrap:(p?.scrap??0)*3,coal:(p?.coal??0)*3,coins:0};
+};
+export const TRAIN_RECIPES=[
+  {wood:12,scrap:11,coal:12},{wood:15,scrap:13,coal:15},
+  {wood:18,scrap:18,coal:18},{wood:21,scrap:23,coal:23},
+  {wood:24,scrap:25,coal:30},
+] as const;
 export const partCost=(i:number):Defence=>({
   name:trainParts[i]??"Рейс готов",...(TRAIN_RECIPES[i]??{wood:0,scrap:0,coal:0}),coins:0,
 });
 export const ARCHER_CAP=3, ARCHER_RANGE=230, ARCHER_DAMAGE=12, ARCHER_INTERVAL=.66;
+/** Hired archers are immortal allies: position/aim/cooldown only.
+ * Monsters damage structures, fortifications and the platform; neither
+ * contact nor a damaged workplace can remove an archer from this roster. */
 export type Archer={id:number;x:number;y:number;cooldown:number;aimX?:number;aimY?:number};
 export type ArrowShot={x:number;y:number;toX:number;toY:number;time:number};
 const ARCHER_POSTS=[{x:1142,y:687},{x:1363,y:617},{x:1395,y:793}] as const;

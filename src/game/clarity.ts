@@ -170,11 +170,11 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
     effect:"Обычная ограда без улучшений. Повреждения восстанавливает механик.",
     recipeTitle:"Стройка",
   } : { ...defaultInfo[id]! };
-  if(fort && m.battle){const f=m.battle.getFort(fort.id); if(f.maxHp)info.body="Прочность участка: "+Math.ceil(f.hp)+"/"+f.maxHp+". "+info.body;}
+  if(fort && m.battle){const f=m.battle.getFort(fort.id); if(f.maxHp)info.body="Прочность участка: "+Math.ceil(f.hp)+"/"+f.maxHp+". "+info.body;if(m.battle.localRepairable(fort.id))info.effect+=" "+m.repairStatus(fort.id,"patch");}
   if(m.battle&&structureId(id)&&m.battle.structureRepairable(id) && (!action||action==="rebuild")){
     const f=m.battle.getStructure(id);
     info.body=(f.hp<=0?"Постройка разрушена.":"Постройка повреждена.")+" Прочность "+Math.ceil(f.hp)+"/"+f.maxHp+".";
-    info.effect="Ремонт — до 45 прочности за 2 доски и 1 металл. Базовая работа остаётся доступной.";
+    info.effect="Ремонт — до 45 прочности за 2 доски и 1 металл. "+m.repairStatus(id,"rebuild")+" Базовая работа остаётся доступной.";
     info.recipeTitle="Ремонт";info.rows=m.recipeAt(id);return info;
   }
   if (!m.visible().some((s) => s.id === id)) {
@@ -207,7 +207,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
       empty: "Пока никто не подошёл. Дождись пассажира.",
     })[a.reason];
     info.effect = `Для входа нужно ${a.minimum} тепла. За человека уходит ${a.cost}, а не ${a.minimum}.`;
-    if(m.battle)info.effect+=" Прочность перрона: "+Math.ceil(m.battle.integrity)+"/"+m.battle.maxHP+". Повреждения устраняет механик из запасов склада.";
+    if(m.battle)info.effect+=" Прочность перрона: "+Math.ceil(m.battle.integrity)+"/"+m.battle.maxHP+". Повреждения устраняет механик из запасов склада. "+m.repairStatus("defense","patch");
     info.recipeTitle = "Запас / минимум";
     info.rows = [{ icon: "fire", current: a.current, needed: a.minimum }];
     return info;
@@ -220,7 +220,7 @@ export function siteCard(m: AlphaShift, id: Place, action?: string): Info {
     if(m.phase>=3){
       info.body=worker ? worker.mechanicTask
         ? worker.mechanicTask.working?"Механик сейчас ремонтирует объект.":"Механик идёт к месту ремонта."
-        : "Механик ждёт работы в мастерской."
+        : m.hasRepairDamage?"Механик ждёт безопасного ремонта или материалов на складе (2 доски и 1 металл).":"Механик ждёт работы в мастерской."
         : "Здесь можно нанять механика.";
       info.effect="Механики "+mechanics.length+"/2. Чинят постройки или вместе собирают поезд из материалов склада.";
     }

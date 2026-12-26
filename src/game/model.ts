@@ -61,7 +61,11 @@ export class Shift extends CoreShift {
         const p=UPGRADE_PADS[a.key]; add(a.key,a.label,p.dx,p.dy);
       }
       const pending=local.find(c=>!isUpgrade(c.key));
-      const normal=active?(pending ?? choices.find(a=>!isUpgrade(a.key))):undefined;
+      // Damage can appear while a hire/build is partly paid at this same
+      // physical square. Keep that ledger, but reveal the actual repair
+      // instead of hiding it behind an unrelated pending purchase.
+      const repair=local.find(c=>c.key==="rebuild"||c.key==="patch")??choices.find(a=>a.key==="rebuild"||a.key==="patch");
+      const normal=active?(repair ?? pending ?? choices.find(a=>!isUpgrade(a.key))):undefined;
       if(normal){
         // The train's sole purchase square occupies the former ordinary
         // work-pad location (the centre in front of its locomotive).
@@ -177,8 +181,13 @@ export class Shift extends CoreShift {
       // this exact location. Start its own fresh payment clock, rather than
       // forcing the player to step away. Other unrelated transitions still
       // require deliberate selection; manual boarding/departure stay manual.
-      const afterRepair=samePhysical&&(prior==="patch"||prior==="rebuild"||prior==="repair");
-      if(samePhysical&&!firstTrainRepair&&!firstArcherHire&&!afterRepair)return;
+      const incomingRepair=samePhysical&&(p.key==="patch"||p.key==="rebuild");
+      // Newly required material-only repairs are immediately actionable.
+      // A previously interrupted paid hire (or optional second hire) is a
+      // different purchase and only restarts on deliberate selection.
+      const afterRepair=samePhysical&&(prior==="patch"||prior==="rebuild"||prior==="repair")&&
+        !this.orderAt(p.site,p.key)&&p.key!=="mechanic2"&&p.key!=="porter2";
+      if(samePhysical&&!firstTrainRepair&&!firstArcherHire&&!afterRepair&&!incomingRepair)return;
       this.rearmPad(p);
     }
     if(manualPadAction(p.key))return;
@@ -187,7 +196,11 @@ export class Shift extends CoreShift {
       if(!repeatPadAction(p.key)||!this.price(p.key)||!this.actionPreviouslyCompleted(p.key))return;
       this.rearmPad(p);
     }
-    if(this.padLatched&&this.orderAt(p.site,p.key))return;
+    const pending=this.orderAt(p.site,p.key);
+    // A mechanic can create an unapproved shared ledger while the player
+    // occupies its tile. Re-entering is unnecessary: allow this exact
+    // physical visit to approve material contributions to the same order.
+    if(this.padLatched&&pending&&pending.playerApproved!==false)return;
     const hold=this.holdSeconds(p);
     this.padClock=Math.min(hold,this.padClock+dt);
     if(this.padClock+1e-9<hold)return;
@@ -283,6 +296,7 @@ export class Shift extends CoreShift {
     const eligible=(v:Construction)=>{
       if(v.playerApproved===false||((v.key==="mechanic"||v.key==="mechanic2")&&this.phase<3)||
         (v.site==="train"&&v.key==="repair"&&this.phase<3&&!this.trainUnlocked))return false;
+      if(pad&&(pad.key==="patch"||pad.key==="rebuild")&&v.site===pad.site&&v.key!==pad.key&&!isUpgrade(v.key))return false;
       const exact=!!pad&&pad.site===v.site&&pad.key===v.key&&this.upgradeReady(v.site,v.key);
       // Material-only work starts on its exact rendered square. A click near
       // a building can select the order but cannot drain supplies off-tile.
@@ -405,6 +419,14 @@ export class Shift extends CoreShift {
   override purchase(key:string){
     if(this.done||this.lost)return;
     const pad=this.purchasePadAt();
+    if(pad?.key===key&&(key==="patch"||key==="rebuild"||
+      (this.padCompleted&&this.sameHeldTile(pad)&&!manualPadAction(key)))){
+      // An explicit repair click on this exact tile may follow a completed
+      // hire or another action without leaving/re-entering the square.
+      // Material-only payment starts on the next real simulation tick.
+      if(this.heldPad!==pad.site+":"+key||!this.sameHeldTile(pad)||this.padCompleted)this.rearmPad(pad);
+      return;
+    }
     if(isUpgrade(key)||((key==="repair"||key==="dispatch")&&pad?.key===key)){
       if(!pad||pad.key!==key)return;
       // Explicit selection can choose the new unrelated action after a
@@ -418,6 +440,14 @@ export class Shift extends CoreShift {
     if(this.done||this.lost)return false;
     const site=this.purchaseSite(), a=this.actionsForPlayer().find(v=>v.key===key);
     if(!site||!a||(explicitSite!==undefined&&site.id!==explicitSite))return false;
+    if(key==="patch"||key==="rebuild"){
+      // An unrelated partially paid hire on this shared square is paused,
+      // never discarded. After repair it needs a new deliberate activation,
+      // rather than silently draining coins through legacy near-site payment.
+      for(const c of this.construction)if(c.site===site.id&&c.key!==key&&!isUpgrade(c.key)&&costAmount(c.remaining,"coins")>0){
+        c.playerApproved=false;c.padOnly=true;
+      }
+    }
     const pending = this.orderAt(site.id, key);
     if (pending) {
       pending.playerApproved=true;

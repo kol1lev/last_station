@@ -291,7 +291,17 @@ export class AlphaShift extends Shift {
       const cost=this.mechanicCost(other);if(!cost)continue;
       reserved+=costAmount(this.orderAt(other.site,other.key)?.remaining??cost,k);
     }
+    if(t.key==="repair"&&k!=="coal"&&this.battle&&(!this.battle.between||this.hasRepairDamage)){
+      // Coal still follows its independent heating reserve. Preserve one
+      // repair kit against automatic train payments, even while only one
+      // of its two material types has arrived at the warehouse.
+      reserved=Math.max(reserved,costAmount(blueprints.rebuild,k));
+    }
     return Math.max(0,this.stock[k]-reserved);
+  }
+  get hasRepairDamage(){
+    const b=this.battle;
+    return !!b&&(b.integrity<b.maxHP-.01||FORT_SITES.some(s=>b.localRepairable(s.id))||STRUCTURE_IDS.some(id=>b.structureRepairable(id)));
   }
   private mechanicNeeded(t:MechanicTask,actor:Worker) {
     const cost=this.mechanicCost(t);if(!cost)return false;
@@ -317,29 +327,44 @@ export class AlphaShift extends Shift {
     const i=this.crew.indexOf(w);
     return this.crew.some((u,n)=>u!==w&&(!earlierOnly||n<i)&&u.mechanicTask?.site===t.site&&u.mechanicTask.key===t.key);
   }
-  private chooseMechanicTask(w:Worker):MechanicTask|undefined {
+  private chooseRepairTask(w:Worker,minDamage:number):MechanicTask|undefined{
     const b=this.battle;if(!b)return;
-    const task=(site:Place,key:"patch"|"repair"|"rebuild",part=-1):MechanicTask=>({site,key,part,clock:0,working:false});
+    const task=(site:Place,key:"patch"|"rebuild"):MechanicTask=>({site,key,part:-1,clock:0,working:false});
     const free=(t:MechanicTask)=>!this.mechanicOccupied(t,w)&&this.mechanicNeeded(t,w)&&this.mechanicSafe(t,w);
-    // Protect the evacuation first; even minor old damage will be handled
-    // when no train materials or higher-priority repair need attending.
+    // The evacuation platform is the first priority, then completely ruined
+    // workplaces. For other damage compare real severity, not site type.
     const critical=task("defense","patch");
-    if(b.maxHP-b.integrity>=12&&free(critical))return critical;
-    const local=FORT_SITES.filter(s=>b.localRepairable(s.id)).sort((a,c)=>{
-      const fa=b.getFort(a.id),fc=b.getFort(c.id);
-      return fa.hp/fa.maxHp-fc.hp/fc.maxHp||(Math.hypot(w.x-a.x,w.y-a.y)-Math.hypot(w.x-c.x,w.y-c.y));
+    if(b.maxHP-b.integrity>=minDamage&&free(critical))return critical;
+    const repairs=[
+      ...STRUCTURE_IDS.filter(id=>b.structureRepairable(id)).map(id=>({...b.getStructure(id),task:task(id,"rebuild"),point:structurePoint(id)})),
+      ...FORT_SITES.filter(s=>b.localRepairable(s.id)).map(s=>({...b.getFort(s.id),task:task(s.id,"patch"),point:s}))
+    ].filter(v=>v.maxHp-v.hp>=minDamage).sort((a,c)=>{
+      const ruin=(v:typeof a)=>v.task.key==="rebuild"&&v.hp<=0?0:1;
+      return ruin(a)-ruin(c)||a.hp/a.maxHp-c.hp/c.maxHp||
+        Math.hypot(w.x-a.point.x,w.y-a.point.y)-Math.hypot(w.x-c.point.x,w.y-c.point.y);
     });
-    for(const s of local){const f=b.getFort(s.id),t=task(s.id,"patch");if(f.maxHp-f.hp>=12&&free(t))return t;}
-    const damaged=STRUCTURE_IDS.filter(id=>b.structureRepairable(id)).sort((a,c)=>{
-      const fa=b.getStructure(a),fc=b.getStructure(c),p=structurePoint(a),q=structurePoint(c);
-      return fa.hp/fa.maxHp-fc.hp/fc.maxHp||Math.hypot(w.x-p.x,w.y-p.y)-Math.hypot(w.x-q.x,w.y-q.y);
-    });
-    for(const id of damaged){const f=b.getStructure(id),t=task(id,"rebuild");if(f.maxHp-f.hp>=12&&free(t))return t;}
-    const train=task("train","repair",b.repair);
-    if(free(train))return train;
-    if(free(critical))return critical;
-    for(const s of local){const t=task(s.id,"patch");if(free(t))return t;}
-    for(const id of damaged){const t=task(id,"rebuild");if(free(t))return t;}
+    return repairs.find(v=>free(v.task))?.task;
+  }
+  private chooseMechanicTask(w:Worker):MechanicTask|undefined{
+    const b=this.battle;if(!b)return;
+    const urgent=this.chooseRepairTask(w,b.between?0:12);
+    if(urgent)return urgent;
+    const train:MechanicTask={site:"train",key:"repair",part:b.repair,clock:0,working:false};
+    if(this.mechanicNeeded(train,w)&&this.mechanicSafe(train,w))return train;
+    return this.chooseRepairTask(w,0);
+  }
+  repairStatus(site:Place,key:"patch"|"rebuild"):string{
+    const task:MechanicTask={site,key,part:-1,clock:0,working:false},cost=this.mechanicCost(task);
+    if(!cost)return "";
+    const mechanics=this.crew.filter(w=>w.job==="mechanic");
+    if(!mechanics.length)return "Найми механика в мастерской.";
+    const assigned=mechanics.find(w=>w.mechanicTask?.site===site&&w.mechanicTask.key===key);
+    if(assigned)return assigned.mechanicTask!.working?"Механик сейчас чинит этот объект.":"Механик уже идёт к этой постройке.";
+    const remaining=this.orderAt(site,key)?.remaining??cost;
+    const wood=Math.max(0,remaining.wood-this.stock.wood),scrap=Math.max(0,remaining.scrap-this.stock.scrap);
+    if(wood||scrap)return "Для механика не хватает на складе: "+[wood?wood+" дос.":"",scrap?scrap+" мет.":""].filter(Boolean).join(" и ")+".";
+    if(mechanics.every(w=>!this.mechanicSafe(task,w)))return "Механик ждёт, пока враги отойдут от постройки.";
+    return "Механик возьмёт ремонт после более срочных работ.";
   }
   protected override stepMechanic(w:Worker,dt:number) {
     const b=this.battle;
@@ -359,7 +384,14 @@ export class AlphaShift extends Shift {
     }
     let t=w.mechanicTask;
     if(t && (!this.mechanicNeeded(t,w)||!this.mechanicSafe(t,w)||this.mechanicOccupied(t,w,true)))t=undefined;
-    // An urgent attack on the station supersedes a long journey to the train.
+    // A frame assembly can take dozens of material transfers. Do not wait
+    // for that whole order to finish before taking real urgent repairs.
+    // Its paid ledger stays in construction and resumes without recharging.
+    if(t?.key==="repair"){
+      const urgent=this.chooseRepairTask(w,b.between?0:12);
+      if(urgent)t=urgent;
+    }
+    // An urgent attack on the station supersedes even a lower-priority repair.
     if(t&&!(t.key==="patch"&&t.site==="defense")&&b.integrity<40){
       const urgent:MechanicTask={site:"defense",key:"patch",part:-1,working:false,clock:0};
       if(!this.mechanicOccupied(urgent,w)&&this.mechanicNeeded(urgent,w)&&this.mechanicSafe(urgent,w))t=urgent;

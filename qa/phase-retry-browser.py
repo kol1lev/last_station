@@ -108,7 +108,7 @@ with sync_playwright() as p:
     before=pg.evaluate("""()=>{const m=__stationGame.scene.getScene('GameScene').shift,p=m.pads.find(p=>p.site==='train'&&p.key==='repair');m.x=p.x;m.y=p.y;m.resetUpgradeHold();m.bag={wood:0,scrap:0,coal:0};m.stock={wood:28,scrap:26,coal:30};m.crew.forEach(w=>w.wait=1000);m.heat=100;m.queue=0;m.passengers=[];m.clock=0;return m.coins;}""")
     enter3=wait_phase(pg,3);print("phase3 boundary",flush=True);entry3=json.loads(enter3["checkpoint"]["snapshot"])["state"]
     assert entry3["battle"]["wave"]==0 and entry3["battle"]["repair"]==1 and entry3["battle"]["rest"]==35 and entry3["battle"]["aliveTime"]==0
-    assert entry3["coins"]==before+12 and entry3["stock"]=={"wood":10,"scrap":10,"coal":6}
+    assert entry3["coins"]==before+12 and entry3["stock"]=={"wood":22,"scrap":20,"coal":18}
     pg.evaluate("()=>{const m=__stationGame.scene.getScene('GameScene').shift;m.coins=999;m.stock.wood=99;m.pack=2}")
     failed3=lose(pg)
     pg.reload();scene_ready(pg);pg.locator("#retryPhase").wait_for(state="visible")

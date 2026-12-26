@@ -34,7 +34,7 @@ export function endpointPad<T extends Pad>(pads:T[],p:TutorialPoint):T|undefined
  * screen position. Changing lesson height retains its pointer location. */
 export const ADMISSION_ANCHOR={x:POINTS.hall.x+22,y:POINTS.hall.y-24} as const;
 export function admissionBadgeRect(view:{left:number;top:number},zoom:number,w:number,h:number,lesson:boolean){
- const bw=Math.min(lesson?196:158,w-12),bh=lesson?80:52;
+ const bw=Math.min(lesson?196:176,w-12),bh=lesson?80:52;
  const anchorX=(ADMISSION_ANCHOR.x-view.left)*zoom,anchorY=(ADMISSION_ANCHOR.y-view.top)*zoom;
  const x=anchorX-bw/2,y=anchorY-bh;
  return {x,y,w:bw,h:bh,anchorX,anchorY,visible:x>=0&&y>=0&&x+bw<=w&&y+bh<=h};

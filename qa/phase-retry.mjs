@@ -51,7 +51,7 @@ assert(m.serve());assert.equal(m.phase,2);assert(!m.battle&&m.trainUnlocked);
 const framePad=m.pads.find(p=>p.key==="repair");Object.assign(m,{x:framePad.x,y:framePad.y});
 for(let i=0;i<400&&!m.battle;i++)tick(m);assert.equal(m.phase,3);assert.equal(m.battle.repair,1);assert.equal(m.battle.rest,B.openingAlarmSec);
 const cp3=capturePhaseCheckpoint(m,cp2);metrics.observe(m);
-const entry3=restore(cp3.snapshot);assert.equal(entry3.coins,98);assert.deepEqual(entry3.stock,{wood:26,scrap:18,coal:21});assert.equal(entry3.battle.wave,0);
+const entry3=restore(cp3.snapshot);assert.equal(entry3.coins,98);assert.deepEqual(entry3.stock,{wood:38,scrap:28,coal:33});assert.equal(entry3.battle.wave,0);
 assert.equal(entry3.battle.rest,35);assert.equal(entry3.battle.aliveTime,0);
 assert.equal(entry3.tutorialDone,true);assert.equal(entry3.tutorialUpgradeAt,41.25);assert.equal(entry3.tutorialUpgradeBaseline,2);assert.equal(entry3.tutorialSwordDone,false);
 persist(m,cp3);reload=readShiftSession();assert.equal(reload.checkpoint.snapshot,cp3.snapshot);
