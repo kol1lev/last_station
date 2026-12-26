@@ -1,10 +1,11 @@
 import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
-import { guidanceGoal,isPurchasePadVisible } from "./guidance.ts";
+import { guidanceGoal,isPurchasePadVisible,showGuideArrow } from "./guidance.ts";
 import {padFootprint,diamondFootprint,serviceFoundation,goalServiceSite,destinationServiceSite,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,type GuidePriceRect} from "./world-markers.ts";
 import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
 import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
+import {HIRE_MARKER_SECONDS,type HireMarker} from "./hire-feedback.ts";
 import type { Job,Worker } from "./crew";
 import { B } from "./balance";
 import { FORT_SITES, fortById, nearestFort, type FortId } from "./perimeter.ts";
@@ -194,6 +195,8 @@ export class Diorama {
   private lastRenderedCue?:PhaseCueFrame["kind"];
   private readonly reducedMotion=typeof matchMedia!=="undefined"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
   private readonly reward: Phaser.GameObjects.Text;
+  private readonly hireLabels=new Map<HireMarker,Phaser.GameObjects.Text>();
+  private readonly hireBadges:Phaser.GameObjects.Graphics;
   private readonly rewardCoin:Phaser.GameObjects.Image;
   private readonly handCargo: Phaser.GameObjects.Graphics;
   private readonly goalTag: Phaser.GameObjects.Text;
@@ -325,6 +328,7 @@ export class Diorama {
     this.actor = scene.add
       .container(SPAWN.x, SPAWN.y, [this.keeper, this.handCargo])
       .setDepth(1800);
+    this.hireBadges=scene.add.graphics().setDepth(1830);
     this.rewardCoin=this.image("resource-coin",0,0,.62).setOrigin(.5).setDepth(1791).setVisible(false);
     this.reward = scene.add
       .text(0, 0, "", {
@@ -1536,6 +1540,7 @@ export class Diorama {
         if(!this.reducedMotion)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokeEllipse(p.x,y,w+8+wave*13,h+4+wave*5);
       }
     }
+    if(!showGuideArrow(m))return;
     const b=guideBearing(m,goal.destination);
     if(!b||b.d<Math.max(42,goal.reach*.9))return;
     const cam=this.scene.cameras.main,z=Math.max(.1,cam.zoom),view=cam.worldView;
@@ -1905,6 +1910,46 @@ export class Diorama {
         image.destroy();
         this.enemies.delete(id);
       }
+  }
+
+  /** Bind each transient label to the newly hired individual's rendered body,
+   * not the keeper, building, pad, camera or first worker of the same role. */
+  renderHireMarkers(markers:readonly HireMarker[],age:number){
+    if(!markers.length&&!this.hireLabels.size)return;
+    const g=this.hireBadges.clear();
+    for(const [event,text] of this.hireLabels)if(!markers.includes(event)){text.destroy();this.hireLabels.delete(event);}
+    const cam=this.scene.cameras.main,z=cam.zoom,v=cam.worldView;
+    const placed:{x:number;y:number;w:number;h:number}[]=[];
+    for(const event of markers){
+      const actor=event.kind==="archer"?this.archerViews[event.slot]:event.kind==="freight"?this.freightView:this.helpers[event.slot];
+      let text=this.hireLabels.get(event);
+      const bounds=actor?.visible?actor.getBounds():undefined;
+      // Sprite culling has a generous margin; do not turn an off-screen
+      // hire into a detached label pinned to the edge of the window.
+      if(!bounds||bounds.right<=v.left||bounds.left>=v.right||bounds.bottom<=v.top||bounds.top>=v.bottom){
+        text?.setVisible(false);continue;
+      }
+      if(!text){
+        text=this.scene.add.text(0,0,event.text,{fontFamily:"Nunito, system-ui, sans-serif",fontSize:"15px",fontStyle:"bold",color:"#fff7cb"})
+          .setOrigin(.5).setDepth(1831).setResolution(2);
+        this.hireLabels.set(event,text);
+      }
+      const dt=Math.max(0,age-event.born),alpha=clamp((HIRE_MARKER_SECONDS-dt)/.42);
+      const head=bounds.top;
+      const w=(text.width+14)/z,h=(text.height+5)/z;
+      const x=v.width>w+8/z?clamp(actor.x,v.left+w/2+3/z,v.right-w/2-3/z):actor.x;
+      let bottom=Math.min(head,event.kind==="mechanic"?actor.y-72:head)-(6+(this.reducedMotion?0:Math.min(1,dt/.45)*4))/z;
+      // Stack only genuinely conflicting notices; each keeps a tip to its own head.
+      for(const r of [...placed].sort((a,b)=>b.y-a.y)){
+        if(Math.abs(x-r.x)<(w+r.w)/2+2/z&&bottom>r.y-r.h/2-2/z&&bottom-h<r.y+r.h/2+2/z)bottom=r.y-r.h/2-3/z;
+      }
+      const y=bottom-h/2;
+      placed.push({x,y,w,h});
+      g.lineStyle(1.5/z,0x345f56,alpha).lineBetween(x,bottom,actor.x,head-1/z);
+      g.fillStyle(0x284d44,.97*alpha).fillRoundedRect(x-w/2,y-h/2,w,h,6/z)
+        .lineStyle(1.4/z,0xa8d6a4,alpha).strokeRoundedRect(x-w/2,y-h/2,w,h,6/z);
+      text.setVisible(true).setAlpha(alpha).setScale(1/z).setPosition(x,y);
+    }
   }
 
   private renderFeedback(m: Shift) {

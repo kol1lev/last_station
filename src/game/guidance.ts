@@ -6,6 +6,13 @@ import { harvestRadius } from "./harvest.ts";
 import { isUpgrade } from "./upgrades.ts";
 import { aimNear, fuelGoal, hallGoal, paymentGoal, resourceGoal, stoveGoal, tutorialGoal, type TutorialGoal, type TutorialPoint } from "./tutorial.ts";
 const distance=(a:TutorialPoint,b:TutorialPoint)=>Math.hypot(a.x-b.x,a.y-b.y);
+/** Only the automatic in-world arrow ends after the development hires.
+ * Voluntary navigation, task text and the actual train unlock stay independent. */
+export function showGuideArrow(m:Shift):boolean{
+  if(m.phase!==2)return true;
+  const {cook,stoker,porter}=m.trainPrerequisites;
+  return !(cook&&stoker&&porter);
+}
 /** The same actual objective drives HUD wording, ground markers and route CTA. */
 export function guidanceGoal(m:Shift):TutorialGoal{
   const lesson=tutorialGoal(m);if(lesson)return lesson;

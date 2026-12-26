@@ -926,6 +926,7 @@ export class GameScene extends Phaser.Scene {
       this.dest,cue,
     );
     const hire=this.hireFeedback.observe(m);
+    this.diorama.renderHireMarkers(this.hireFeedback.markers,m.age);
     if (m.noticeId !== this.lastNotice) {
       this.lastNotice = m.noticeId;
       this.noticeSince = m.age;
