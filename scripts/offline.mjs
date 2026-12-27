@@ -36,6 +36,12 @@ html = html
       Buffer.from(js, "utf8").toString("base64") +
       '"></script>',
   );
+// The single-file edition must also be able to open the legal text without a network.
+for(const name of ["terms","privacy"]){
+  const legal=await readFile(join(dir,name+".html"),"utf8");
+  const source=JSON.stringify(legal).replaceAll("<","\\u003c");
+  const selector=JSON.stringify('a[href="./'+name+'.html"]'); html=html.replace("</body>",()=>'<script>for(const a of document.querySelectorAll('+selector+'))a.href=URL.createObjectURL(new Blob(['+source+'],{type:"text/html;charset=utf-8"}));</script></body>');
+}
 const license = await readFile(join(dir, "THIRD_PARTY.txt"), "utf8")+"\n\n"+await readFile(join(dir,"fonts","OFL.txt"),"utf8");
 html = html.replace(
   "</body>",
