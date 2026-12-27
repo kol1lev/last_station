@@ -1,5 +1,13 @@
 import "./style.css";
 import { createGame } from "./game/config";
+import bridge from "@vkontakte/vk-bridge";
+
+// VK waits for this handshake. Keep the normal browser and offline
+// entry independent of the host response, so a delayed bridge never
+// prevents the game from opening.
+if (bridge.isEmbedded()) {
+  void bridge.send("VKWebAppInit").catch(() => {});
+}
 
 // Vite's stylesheet link may finish after the module fetch. Wait for the
 // rules to exist, then explicitly load the two local FontFace objects before
