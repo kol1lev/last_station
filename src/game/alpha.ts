@@ -156,7 +156,7 @@ export class AlphaShift extends Shift {
         key: "inspect",
         label: "Осмотреть линию · +2 металла",
       });
-    if(structureId(id) && (b.structureRepairable(id)||this.orderAt(id,"rebuild")))
+    if(structureId(id) && this.hasBuilding(id) && (b.structureRepairable(id)||this.orderAt(id,"rebuild")))
       a.unshift({key:"rebuild",label:blueprints.rebuild.name+" · "+abbreviated(blueprints.rebuild)});
     const fort = fortById(id);
     if(fort){
@@ -241,7 +241,7 @@ export class AlphaShift extends Shift {
       return PAYMENT_KEYS.filter(k=>costAmount(cost,k)>0).map(k=>({icon:k==="coins"?"coin":k,current:costAmount(cost,k)-(c?costAmount(c.remaining,k):costAmount(cost,k)),needed:costAmount(cost,k)}));
     }
 
-    if(this.battle&&structureId(id)&&(this.battle.structureRepairable(id)||this.orderAt(id,"rebuild"))){
+    if(this.battle&&structureId(id)&&this.hasBuilding(id)&&(this.battle.structureRepairable(id)||this.orderAt(id,"rebuild"))){
       const cost=blueprints.rebuild,c=this.orderAt(id,"rebuild");
       return (["wood","scrap"] as const).map(k=>({icon:k,current:cost[k]-(c?.remaining[k]??cost[k]),needed:cost[k]}));
     }
@@ -274,7 +274,7 @@ export class AlphaShift extends Shift {
       return partCost(b.repair);
     }
     if(t.key==="rebuild"){
-      if(!structureId(t.site)||!b.structureRepairable(t.site))return;
+      if(!structureId(t.site)||!this.hasBuilding(t.site)||!b.structureRepairable(t.site))return;
       return blueprints.rebuild;
     }
     if(t.site==="defense"){
@@ -309,7 +309,7 @@ export class AlphaShift extends Shift {
   }
   get hasRepairDamage(){
     const b=this.battle;
-    return !!b&&(b.integrity<b.maxHP-.01||FORT_SITES.some(s=>b.localRepairable(s.id))||STRUCTURE_IDS.some(id=>b.structureRepairable(id)));
+    return !!b&&(b.integrity<b.maxHP-.01||FORT_SITES.some(s=>b.localRepairable(s.id))||STRUCTURE_IDS.some(id=>this.hasBuilding(id)&&b.structureRepairable(id)));
   }
   private mechanicNeeded(t:MechanicTask,actor:Worker) {
     const cost=this.mechanicCost(t);if(!cost)return false;
@@ -508,6 +508,7 @@ export class AlphaShift extends Shift {
         this.say(msg);
       },
       () => {},
+      id=>this.hasBuilding(id),
     );
     if (b.failed) this.lost = true;
   }

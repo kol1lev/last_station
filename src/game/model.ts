@@ -1,4 +1,4 @@
-import { isUpgrade, isArchery, repeatPadAction,needsLongHold,manualPadAction,UPGRADE_PADS,SERVICE_PAD_OFFSETS } from "./upgrades.ts";
+import { isUpgrade, isArchery, repeatPadAction,needsLongHold,manualPadAction,COAL_PICK_PAD,UPGRADE_PADS,SERVICE_PAD_OFFSETS } from "./upgrades.ts";
 import { fortById } from "./perimeter.ts";
 import { POINTS } from "./layout.ts";
 import { toolPrice, type ToolGroup } from "./harvest.ts";
@@ -8,7 +8,19 @@ import { B } from "./balance.ts";
 import { hire, roles, stepWorker, walkWorker, type Job, type Worker } from "./crew.ts";
 export { sites, source };
 export type { Place, Source };
+const CREW_BUILD_SECONDS=1.45;
+const buildingJobs:Partial<Record<Place, Job>>={canteen:"cook",store:"porter",workshop:"mechanic"};
 export class Shift extends CoreShift {
+  // Only the roster is persistent; a restored crew already has its finished buildings.
+  readonly #builtAt:Partial<Record<Place,number>>={};
+  hasBuilding(site:Place){
+    const job=buildingJobs[site];
+    return !job||this.crew.some(w=>w.job===job);
+  }
+  buildingProgress(site:Place){
+    const start=this.#builtAt[site];
+    return start===undefined?1:Math.max(0,Math.min(1,(this.age-start)/CREW_BUILD_SECONDS));
+  }
   phase = 1;
   stock = { wood: 0, coal: 0, scrap: 0 };
   crew: Worker[] = [];
@@ -49,20 +61,22 @@ export class Shift extends CoreShift {
       radius: number;
       progress: number;
       total: number;
+      placement?: string;
     }[] = [];
     const visible=this.visible();
     for(const s of visible){
       const active=visible.includes(s);
       const choices = this.actions(s.id).filter(a=>(active||isUpgrade(a.key))&&(this.price(a.key)||["board","depart"].includes(a.key)));
       const local=this.construction.filter(c=>c.site===s.id&&((c.key!=="mechanic"&&c.key!=="mechanic2")||this.phase>=3));
-      const add=(key:string,label:string,dx:number,dy:number)=>{
+      const add=(key:string,label:string,dx:number,dy:number,placement?:string)=>{
         const pending=this.orderAt(s.id,key),cost=this.price(key);
-        out.push({site:s.id,key,label,x:s.x+dx,y:s.y+dy,radius:isUpgrade(key)?B.upgradeRadius:fortById(s.id)?16:19,
+        out.push({site:s.id,key,label,placement,x:s.x+dx,y:s.y+dy,radius:isUpgrade(key)?B.upgradeRadius:fortById(s.id)?16:19,
           progress:pending?.progress??0,total:pending?.total??(cost?units(cost):0)});
       };
-      // Every upgrade has one deliberately separated physical location.
+      // A purchase can be reached from more than one real tile, but its ledger belongs to site + key.
       for(const a of choices)if(isUpgrade(a.key)){
         const p=UPGRADE_PADS[a.key]; add(a.key,a.label,p.dx,p.dy);
+        if(a.key==="pick")add(a.key,a.label,COAL_PICK_PAD.x-s.x,COAL_PICK_PAD.y-s.y,"coal-edge");
       }
       const pending=local.find(c=>!isUpgrade(c.key));
       // Damage can appear while a hire/build is partly paid at this same
@@ -176,7 +190,7 @@ export class Shift extends CoreShift {
       this.heldPad=undefined;this.heldPadX=this.heldPadY=this.heldPadRadius=undefined;this.padClock=0;this.padLatched=false;this.padCompleted=false;return;
     }
     const identity=p.site+":"+p.key;
-    if(this.heldPad!==identity){
+    if(this.heldPad!==identity||!this.sameHeldTile(p)){
       const samePhysical=this.padCompleted&&this.sameHeldTile(p);
       const firstTrainRepair=samePhysical&&this.heldPad==="train:dispatch"&&identity==="train:repair";
       const firstArcherHire=samePhysical&&this.heldPad==="archerTower:archerTower"&&identity==="archerTower:archer";
@@ -541,6 +555,7 @@ export class Shift extends CoreShift {
     const job = key as Job;
     if(job==="mechanic" && this.phase<3)return;
     let r = roles[job];
+    if(buildingJobs[r.home]===job&&!this.hasBuilding(r.home))this.#builtAt[r.home]=this.age;
     this.crew.push(hire(job));
     this.say(r.name + " выходит на смену!");
   }

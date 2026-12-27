@@ -809,6 +809,9 @@ export class GameScene extends Phaser.Scene {
     $("tokens").textContent = m.coins>=1e6?new Intl.NumberFormat("ru",{notation:"compact",maximumFractionDigits:1}).format(m.coins):String(m.coins);
     $("tokens").title=String(m.coins);
     $("tokens").parentElement?.setAttribute("aria-label","Монеты: "+m.coins);
+    $("siegeArms").hidden=m.phase!==3;
+    $("swordCount").textContent=String(m.sword);
+    $("bowCount").textContent=String(m.battle?.archers.length??0);
     $("bagInfinity").hidden=!m.bottomless;
     for (let k of ["wood", "scrap", "coal"] as const)$(k).textContent=compactHudQuantity(m.bag[k]);
     $("guestCount").lastElementChild!.textContent = String(m.served);

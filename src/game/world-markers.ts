@@ -5,7 +5,10 @@ type Pad={site:string;key:string;x:number;y:number;radius:number};
 /** Actual ground diamond, expanded concentrically; the decorative shadow
  * below it is not its center or interaction region. */
 export function padFootprint(p:Pad,gap=0):TutorialPoint[]{
- return diamondFootprint({x:p.x,y:p.y,w:p.radius*(isUpgrade(p.key)?1.28:1.3),h:p.radius*(isUpgrade(p.key)?.7:.65)},gap);
+ return diamondFootprint(padDiamond(p,gap));
+}
+export function padDiamond(p:Pad,gap=0):GroundDiamond{
+ return {x:p.x,y:p.y,w:p.radius*(isUpgrade(p.key)?1.28:1.3)+gap,h:p.radius*(isUpgrade(p.key)?.7:.65)+gap};
 }
 export type GroundDiamond={x:number;y:number;w:number;h:number};
 export function diamondFootprint(d:GroundDiamond,gap=0):TutorialPoint[]{
@@ -25,7 +28,7 @@ export function destinationServiceSite(p:TutorialPoint):ServiceSite|undefined{
 }
 export function goalPurchasePad<T extends Pad>(pads:T[],g:TutorialGoal):T|undefined{
  if(!g.action||g.nodeId!==undefined||g.dropId!==undefined)return;
- return pads.find(p=>p.site===g.site&&p.key===g.action);
+ return pads.find(p=>p.site===g.site&&p.key===g.action&&p.x===g.point.x&&p.y===g.point.y);
 }
 export function endpointPad<T extends Pad>(pads:T[],p:TutorialPoint):T|undefined{
  return pads.find(q=>Math.hypot(q.x-p.x,q.y-p.y)<.5);
@@ -51,6 +54,24 @@ export function guideArrowShape(center:TutorialPoint,b:{ux:number;uy:number;nx:n
   x:center.x+(b.ux*forward+b.nx*side)/zoom,
   y:center.y+(b.uy*forward+b.ny*side)/zoom,
  }));
+}
+
+/** All coordinates are already on the projected ground plane. Keep the cue
+ * on one ray to the *highlight*, not a parallel ray from a free side slot.
+ * If it no longer fits between the keeper and the ring, let the ring take
+ * over. Distances used for the glyph and its fade are in screen pixels. */
+export function approachArrow(player:TutorialPoint,goal:TutorialGoal,mark:GroundDiamond,diamond:boolean,zoom:number,scale=1){
+ const b=guideBearing(player,mark);if(!b)return;
+ const remaining=Math.hypot(player.x-goal.point.x,player.y-goal.point.y)-goal.reach;
+ if(remaining<=0)return;
+ const boundary=diamond?1/(Math.abs(b.ux)/mark.w+Math.abs(b.uy)/mark.h):1/Math.hypot(b.ux/mark.w,b.uy/mark.h);
+ // The keeper's feet are at player.y, with most of the sprite ABOVE them.
+ const keeperEdge=Math.min(20/Math.abs(b.ux),b.uy<0?52/-b.uy:5/b.uy);
+ const half=18*scale+4,from=keeperEdge*zoom+half,to=(b.d-boundary)*zoom-half;
+ const fade=Math.min(1,(to-from)/24,remaining*zoom/24);
+ if(fade<=0)return;
+ const step=Math.min(Math.max(72,from+8),to)/zoom;
+ return {center:{x:player.x+b.ux*step,y:player.y+b.uy*step},bearing:b,fade};
 }
 
 export type GuidePriceRect={x:number;y:number;width:number;height:number};

@@ -2,20 +2,20 @@ import Phaser from "phaser";
 import { sites, source, type Place, type Site } from "./core";
 import type { AlphaShift as Shift } from "./alpha";
 import { automaticGuideGoal,guidanceGoal,isPurchasePadVisible,type AutomaticGuide } from "./guidance.ts";
-import {padFootprint,diamondFootprint,serviceFoundation,goalServiceSite,destinationServiceSite,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,type GuidePriceRect} from "./world-markers.ts";
+import {padFootprint,padDiamond,diamondFootprint,serviceFoundation,goalServiceSite,destinationServiceSite,goalPurchasePad,endpointPad,approachArrow,guideArrowShape,clearGuidePrices,type GuidePriceRect} from "./world-markers.ts";
 import { tutorialGoal, type TutorialGoal } from "./tutorial.ts";
 import { PAYMENT_KEYS, costAmount, type Resource } from "./physical";
 import {HIRE_MARKER_SECONDS,type HireMarker} from "./hire-feedback.ts";
 import type { Job,Worker } from "./crew";
 import { B } from "./balance";
 import { FORT_SITES, fortById, nearestFort, type FortId } from "./perimeter.ts";
-import type {Battle} from "./battle.ts";
+import {ARCHER_CAP,type Battle} from "./battle.ts";
 import {PLATFORM_ATTACK_POINT,structureId,structurePoint,type StructureId} from "./structures.ts";
 import { RESOURCE_FACES } from "./resource-figures.ts";
 import { orbitTargets } from "./orbit.ts";
 import type { PhaseCueFrame } from "./phase-cue.ts";
 import { isUpgrade, isArchery, needsLongHold, UPGRADE_PADS } from "./upgrades.ts";
-import { WORLD, POINTS, SPAWN, EXPANSION, MINE,PASSENGER_EXIT } from "./layout";
+import { WORLD, POINTS, SPAWN, EXPANSION, MINE,PASSENGER_EXIT,ARCHER_TOWER } from "./layout";
 
 const ART = {
   fir: [67, 92, 0x427968],
@@ -511,11 +511,12 @@ export class Diorama {
         this.piles.get(site.id)?.clear();
         continue;
       }
-      // A translucent, unmistakable preview of each future building.
-      // It never changes model collision, interaction or unlock state.
-      const preview = m.phase>1&&!shown && ["workshop","store","canteen","train","siding","yardCart"].includes(site.id);
-      image.setVisible(shown||preview).setAlpha(shown?1:.29);
-      const structural=shown&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
+      // Empty crew lots have no ghost, cast shadow or ruined model. The open
+      // ground and purchase tiles remain usable, independently of the artwork.
+      const present=shown&&m.hasBuilding(site.id);
+      const preview=m.phase>1&&!shown&&["train","siding","yardCart"].includes(site.id);
+      image.setVisible(present||preview).setAlpha(shown?1:.29);
+      const structural=present&&structureId(site.id)&&m.battle?m.battle.getStructure(site.id):undefined;
       const ruined=!!structural&&structural.hp<=0;
       const normal=site.id as ArtKey;
       const trainStage=battle?.repair??Number(m.trainFrameBuilt);
@@ -529,7 +530,7 @@ export class Diorama {
       if (shown && !this.previouslyVisible.has(site.id))
         this.previouslyVisible.add(site.id);
       // Shallow directional cast shadows sit on the ground behind all feet.
-      if (shown) {
+      if (present) {
         const half = source(site.id) ? 23 : site.id === "stove" ? 21 : 43;
         const px = site.x,
           py = site.y - 13;
@@ -545,17 +546,15 @@ export class Diorama {
             true,
           );
       }
-      if(shown)this.fadeBehindKeeper(image,m.x,m.y);
-      const newlyOpened=cue.kind==="development"&&["workshop","store","canteen"].includes(site.id);
-      if(shown&&newlyOpened)image.setAlpha(image.alpha*(.29+.71*cue.reveal));
+      if(present)this.fadeBehindKeeper(image,m.x,m.y);
+      const progress=present&&!this.reducedMotion?m.buildingProgress(site.id):1;
+      if(progress<1)this.buildCrewHouse(image,progress);
+      else if(image.isCropped)image.setCrop();
       if(shown&&site.id==="hall"&&m.phase>=2&&!ruined){
         // Overlay uses the exact original SVG origin and follows any keeper
         // occlusion fade. The windows and lamps belong to the building.
         const glow=cue.kind==="development"?.25+.75*cue.reveal:1;
         this.hallGlow.setVisible(true).setPosition(image.x,image.y).setDepth(image.depth+.5).setAlpha(image.alpha*glow);
-      }
-      if(site.id==="archerTower"&&shown&&m.battle?.archerTower){
-        this.figure("archer.count",site.x,site.y-117,m.battle.archers.length+"/3","#315c4d",12);
       }
       const x = site.x,
         y = site.y;
@@ -1404,12 +1403,13 @@ export class Diorama {
             x: number;
             y: number;
             radius: number;
+            placement?: string;
           }[];
         }
       ).pads ?? [];
     const seen = new Set<string>(),activePad=m.purchasePadAt(),lesson=m.phase===1?tutorialGoal(m):undefined;
     for (const p of pads) {
-      const identity=p.site+":"+p.key;
+      const identity=p.site+":"+p.key+(p.placement?":"+p.placement:"");
       if(!this.inView(p.x,p.y,100))continue;
       // Always reveal a tile before the player can interact with it. In the
       // first phase other, distant upgrades do not distract from gathering
@@ -1423,8 +1423,8 @@ export class Diorama {
       const selected =
         m.zoneSelection?.key === p.key && m.zoneSelection?.site === p.site;
       const close = Math.hypot(m.x - x, m.y - y) < 94,
-        inside = activePad?.site===p.site&&activePad?.key===p.key;
-      // New worker tiles fade in with their buildings; the physical square
+        inside = activePad?.site===p.site&&activePad?.key===p.key&&activePad.x===p.x&&activePad.y===p.y;
+      // New worker tiles fade in as the yard opens; the physical square
       // is already active and is always identifiable even on the first frame.
       const reveal=cue.kind==="development"&&["workshop","store","canteen","stove"].includes(p.site)? .5+.5*cue.reveal:1;
       if(isUpgrade(p.key)){
@@ -1446,17 +1446,17 @@ export class Diorama {
           .fillStyle(0xffd268).fillRoundedRect(x-r*.82+1,y+10,(r*1.64-2)*f,5,2);
       }
       const g = this.signs;
-      if (isUpgrade(p.key)) {
+      if (isUpgrade(p.key) && !isArchery(p.key)) {
         const asset=UPGRADE_PADS[p.key].icon;
         this.badge(g,x,y-26,0xe9f6dc,17);
         let im=this.padIcons.get(identity);
         if(!im){im=this.image(asset,x,y,.55).setOrigin(.5).setDepth(1642);this.padIcons.set(identity,im);}
         im.setVisible(true).setPosition(x-5,y-28).setDisplaySize(26,26).setAlpha(reveal);
         // Two upward chevrons always mean an improvement, not a building or service.
-        if(!isArchery(p.key)){g.fillStyle(0x28775a).fillRoundedRect(x+8,y-37,15,20,4);
+        g.fillStyle(0x28775a).fillRoundedRect(x+8,y-37,15,20,4);
         for(let j=0;j<2;j++)g.lineStyle(2,0xf5f6df).beginPath()
-          .moveTo(x+11,y-30+j*7).lineTo(x+15,y-34+j*7).lineTo(x+19,y-30+j*7).strokePath();}else im.setPosition(x,y-28);
-      } else
+          .moveTo(x+11,y-30+j*7).lineTo(x+15,y-34+j*7).lineTo(x+19,y-30+j*7).strokePath();
+      } else if(!isArchery(p.key))
         g.fillStyle(0x1c745d, 0.92*reveal)
           .fillCircle(x, y, 8)
           .lineStyle(2.1, 0xfaf1bd, 0.98*reveal)
@@ -1510,6 +1510,20 @@ export class Diorama {
         this.guidePriceRects.push({x:tag.x-tag.width/2,y:tag.y-tag.height/2,width:tag.width,height:tag.height});
       }
     }
+    // A roster marker, not an extra purchase pad: the final 3/3 remains
+    // readable when the model no longer offers a fourth archer.
+    const bx=ARCHER_TOWER.x+UPGRADE_PADS.archer.dx,by=ARCHER_TOWER.y+UPGRADE_PADS.archer.dy;
+    if(m.phase===3&&m.battle&&this.inView(bx,by,100)){
+      const id="archery.roster", n=m.battle.archers.length;
+      seen.add(id);
+      this.badge(this.signs,bx,by-26,0xe9f6dc,17);
+      let im=this.padIcons.get(id);
+      if(!im){im=this.image("bow",bx,by-28,.55).setOrigin(.5).setDepth(1642).setDisplaySize(26,26);this.padIcons.set(id,im);}
+      im.setVisible(true);
+      this.labels.fillStyle(0x284f47,.97).fillRoundedRect(bx-15,by-12,30,16,5);
+      this.figure("archer.count",bx,by-4,n+"/"+ARCHER_CAP,"#fff7d1",12);
+      this.guidePriceRects.push({x:bx-15,y:by-12,width:30,height:16});
+    }
     for (const [k, v] of this.padLabels) if (!seen.has(k)) v.setVisible(false);
     for(const [k,v] of this.padIcons)if(!seen.has(k))v.setVisible(false);
     for(const [k,v] of this.padPriceIcons)if(!seen.has(k))v.setVisible(false);
@@ -1543,26 +1557,18 @@ export class Diorama {
         if(!quiet)g.lineStyle(2,0xf9aa41,(.12+.24*(1-wave))*alpha).strokeEllipse(p.x,y,w+8+wave*13,h+4+wave*5);
       }
     }
-    const b=guideBearing(m,goal.destination);
-    if(!b||b.d<Math.max(42,goal.reach*.9))return;
     const cam=this.scene.cameras.main,z=Math.max(.1,cam.zoom),view=cam.worldView;
-    const covers=(im:Phaser.GameObjects.Image,x:number,y:number)=>im.visible&&im.displayWidth>0&&Math.abs(x-im.x)<im.displayWidth*.48+15/z&&y>im.y-im.displayHeight*im.originY-15/z&&y<im.y+im.displayHeight*(1-im.originY)+15/z;
-    const targets=[...this.places.map(v=>v.image),...this.closeProps,...this.resources.values(),...this.padIcons.values(),...this.guests];
-    const clear=(x:number,y:number)=>!targets.some(v=>covers(v,x,y));
-    const onScreen=(x:number,y:number)=>!view.width||(x>=view.left+22/z&&x<=view.right-22/z&&y>=view.top+22/z&&y<=view.bottom-22/z);
-    const candidates:{x:number;y:number}[]=[];
-    for(const ahead of [b.uy<-.35?90:72,56,105,39])for(const side of [0,30,-30,48,-48,64,-64]){
-      const step=Math.min(ahead/z,b.d-12),x=m.x+b.ux*step+b.nx*side/z,y=m.y+b.uy*step+b.ny*side/z;
-      if(onScreen(x,y)&&Math.hypot(x-p.x,y-p.y)>radius*.82&&!(Math.abs(x-m.x)<22&&y<m.y&&y>m.y-64)&&clearGuidePrices({x,y},z,this.guidePriceRects))candidates.push({x,y});
-    }
-    // Pick ONE unobscured bearing, or one visible fallback if a dense grove
-    // covers all candidates. Never draw an occluded trail and another arrow.
-    const center=candidates.find(q=>clear(q.x,q.y))??candidates[0];
-    if(!center)return;
-    const points=guideArrowShape(center,b,z/scale).map(q=>new Phaser.Math.Vector2(q.x,q.y));
+    const mark=foundation?{...foundation,w:foundation.w+3,h:foundation.h+3}:pad?padDiamond(pad,5):
+      {x:p.x,y:p.y+3,w:radius,h:radius*.32};
+    const arrow=approachArrow(m,goal,mark,!!(foundation||pad),z,scale);
+    if(!arrow)return;
+    const {center,bearing,fade}=arrow,margin=22*scale/z;
+    if(view.width&&(center.x<view.left+margin||center.x>view.right-margin||center.y<view.top+margin||center.y>view.bottom-margin))return;
+    if(!clearGuidePrices(center,z/scale,this.guidePriceRects))return;
+    const points=guideArrowShape(center,bearing,z/scale).map(q=>new Phaser.Math.Vector2(q.x,q.y));
     const paint=this.tutorialAccent;
-    paint.fillStyle(0xffd36c,(.87+.12*wave)*alpha).fillPoints(points,true)
-      .lineStyle(3*scale/z,0x765231,.96*alpha).strokePoints(points,true);
+    paint.fillStyle(0xffd36c,(.87+.12*wave)*alpha*fade).fillPoints(points,true)
+      .lineStyle(3*scale/z,0x765231,.96*alpha*fade).strokePoints(points,true);
   }
   private direct(im:Phaser.GameObjects.Image,name:"keeper"|"guest"|"helper"|"mechanic"|"archer"|"beast"|"freight",x:number,y:number){
     const old=this.directionPos.get(im);this.directionPos.set(im,{x,y});
@@ -1747,6 +1753,25 @@ export class Diorama {
         .fillStyle(0xc9924e,1).fillEllipse(px,py-1*s,8*s,4*s)
         .fillStyle(0xeed6a0,1).fillEllipse(px,py-2*s,6*s,3*s)
         .fillStyle(0x607d62,1).fillCircle(px+1.5*s,py-2*s,1.1*s);
+    }
+  }
+
+  /** The cut follows the rising top of the structure. Planks and a little
+   * sawdust give the build a physical edge; the final art never changes size. */
+  private buildCrewHouse(im:Phaser.GameObjects.Image,t:number){
+    const h=im.frame.realHeight,w=im.frame.realWidth;
+    const rise=.04+.96*t,cut=Math.min(h-1,Math.round(h*(1-rise)));
+    im.setCrop(0,cut,w,h-cut);
+    const x=im.x,y=im.y+(cut/h-im.originY)*im.displayHeight;
+    const width=im.displayWidth*(.20+.24*Math.sin(Math.PI*t));
+    const alpha=Math.min(1,t*9,(1-t)*7)*im.alpha,g=this.detail;
+    // The travelling scaffold lifts as the walls and roof are assembled.
+    g.lineStyle(3,0x76523f,alpha).lineBetween(x-width,y+1,x+width,y+1)
+      .lineStyle(1.5,0xf0ce91,alpha).lineBetween(x-width,y-1,x+width,y-1);
+    for(let i=0;i<7;i++){
+      const drift=(t*2.4+i*.37)%1,dx=(i-3)*width/3;
+      g.fillStyle(i%2?0xe7ca94:0xf4ede0,alpha*(1-drift)*.8)
+        .fillRect(x+dx+Math.sin(i+drift*3)*3,y+drift*drift*14,2,2);
     }
   }
 

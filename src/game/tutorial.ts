@@ -54,7 +54,7 @@ export function fuelGoal(m:AlphaShift):TutorialGoal{
   return resourceGoal(m,"coal","coal",m.bag.coal,need);
 }
 export function paymentGoal(m:AlphaShift,site:Place,key:string,stage:TutorialStage,title:string,hint:string):TutorialGoal|undefined{
-  const pad=m.pads.find(p=>p.site===site&&p.key===key),cost=m.costFor(key);
+  const pad=m.pads.filter(p=>p.site===site&&p.key===key).sort((a,b)=>distance(m,a)-distance(m,b))[0],cost=m.costFor(key);
   if(!pad||!cost)return;
   const remaining=m.orderAt(site,key)?.remaining??cost;
   const available=(k:"wood"|"scrap"|"coal"|"coins")=>k==="coins"?m.coins:m.bag[k]+(k==="coal"?Math.max(0,m.stock.coal-B.trainCoalReserve):m.stock[k]);
