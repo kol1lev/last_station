@@ -81,7 +81,7 @@ with sync_playwright() as p:
         # including when pause originated from native screen hide/restore.
         reward=native.locator('#rewardAd')
         reward.wait_for(state='visible')
-        assert reward.is_visible() and '50 монет' in reward.inner_text()
+        assert reward.is_visible() and '10 монет' in reward.inner_text()
         native.wait_for_function("document.querySelector('#rewardStatus').textContent.includes('не предоставил рекламу')")
         coins=float(native.locator('#tokens').inner_text())
         assert native.evaluate("!calls.includes('VKWebAppShowNativeAds')")
@@ -98,12 +98,12 @@ with sync_playwright() as p:
         # After a declined show, re-check; only a new confirmed result grants 20.
         native.evaluate('window.adOK=true');reward.click()
         native.wait_for_function("document.querySelector('#rewardStatus').textContent.includes('Ролик доступен')")
-        reward.click();native.wait_for_function("document.querySelector('#rewardStatus').textContent.includes('Получено: 50 монет')")
-        assert float(native.locator('#tokens').inner_text())==coins+50 and reward.is_visible()
+        reward.click();native.wait_for_function("document.querySelector('#rewardStatus').textContent.includes('Получено: 10 монет')")
+        assert float(native.locator('#tokens').inner_text())==coins+10 and reward.is_visible()
         reward.click();native.wait_for_function("document.querySelector('#rewardStatus').textContent.includes('Ролик доступен')")
         native.evaluate('window.holdAd=true');reward.click();native.locator('#resume').click()
         assert not native.locator('#modal').is_visible()
-        native.evaluate('window.late()');native.wait_for_timeout(160);assert float(native.locator('#tokens').inner_text())==coins+50
+        native.evaluate('window.late()');native.wait_for_timeout(160);assert float(native.locator('#tokens').inner_text())==coins+10
         native.locator('#pause').click()
         native.locator('#toMenu').click();native.wait_for_function("Object.keys(memory).some(k=>k.endsWith('_h'))")
         assert native.evaluate("calls.filter(x=>x==='VKWebAppShowNativeAds').length")==3
@@ -115,13 +115,13 @@ with sync_playwright() as p:
         ctx2.route('https://verify.example.invalid/launch',verify)
         other=ctx2.new_page();other.goto(native.url)
         other.locator('#bootConsent').check();other.locator('#bootContinue').click();other.locator('#newShift').wait_for()
-        play(other);assert runid(other)==expected and float(other.locator('#tokens').inner_text())==coins+50
+        play(other);assert runid(other)==expected and float(other.locator('#tokens').inner_text())==coins+10
         print('PASS second isolated browser profile restores actual compressed shift, same run and rewarded balance, solely from VK storage fixture',flush=True)
         ctx2.close()
         native.locator('#menuSettings').click();native.locator('#eraseProgress').click();native.locator('#confirmYes').click()
         native.wait_for_function("Object.entries(memory).filter(([k,v])=>k!=='ls2_reset'&&v).length===0 && Object.keys(memory).includes('ls2_reset')")
         assert not err,err
-        print('PASS simulated native VK: authenticated UI; explicit docs; no Metrica; ViewHide/Restore remain paused; no-fill and SDK error remain retryable; declined ad +0, confirmed +50, late success ignored; cloud upload and erase',flush=True)
+        print('PASS simulated native VK: authenticated UI; explicit docs; no Metrica; ViewHide/Restore remain paused; no-fill and SDK error remain retryable; declined ad +0, confirmed +10, late success ignored; cloud upload and erase',flush=True)
         ctx.close()
     browser.close()
 server.shutdown()
