@@ -4,15 +4,15 @@ export const UPGRADE_PADS={
   axe:{dx:1368-POINTS.wood.x,dy:939-POINTS.wood.y,icon:"axe"},
   pick:{dx:1690-POINTS.coal.x,dy:845-POINTS.coal.y,icon:"pickaxe"},
   sword:{dx:50,dy:60,icon:"sword"},
-  pack:{dx:-76,dy:30,icon:"backpack"},
-  bottomless:{dx:-76,dy:30,icon:"backpack"},
+  pack:{dx:1166-POINTS.hall.x,dy:635-POINTS.hall.y,icon:"backpack"},
+  bottomless:{dx:1166-POINTS.hall.x,dy:635-POINTS.hall.y,icon:"backpack"},
   cookCart:{dx:50,dy:80,icon:"food-cart-icon"},
   archerTower:{dx:-15,dy:54,icon:"bow"},
   archer:{dx:-15,dy:54,icon:"bow"},
   stokerBoost:{dx:1324-POINTS.stove.x,dy:895-POINTS.stove.y,icon:"resource-coal"},
 } as const;
-/** A second physical entrance to the same coal:pick recipe and level. */
-export const COAL_PICK_PAD={x:1136,y:746} as const;
+/** A second entrance to the shared coal:pick upgrade, on the empty upper quarry rim. */
+export const COAL_PICK_PAD={x:960,y:622} as const;
 /** Local purchase apron offsets remain stable by logical site/key; each sits
  * clear of the actual structure and its adjoining walkway. */
 export const SERVICE_PAD_OFFSETS:Partial<Record<string,{dx:number;dy:number}>>={
