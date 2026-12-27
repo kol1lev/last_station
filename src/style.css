@@ -1749,6 +1749,12 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 .phase-role[data-ready="true"]{background:#e6f5da;color:#226849}
 .phase-role b{font-weight:900}
 
+/* Wrap before the wallet on small screens, never between coins and arms. */
+.walletAndArms{display:inline-flex;align-items:center;gap:4px;flex:none}
+#siegeArms{gap:6px;padding:3px 6px;font-variant-numeric:tabular-nums}
+#siegeArms>span{display:inline-flex;align-items:center;gap:2px}
+#siegeArms .icon{width:19px;height:19px}
+@media(max-width:530px){#siegeArms{gap:4px;padding:2px 4px}#siegeArms .icon{width:16px;height:16px}}
 /* The right HUD has a bounded column on narrow phones. Very large
    bottomless inventory values may wrap within it, never push the warehouse
    and wave timer off their respective sides of the viewport. */
