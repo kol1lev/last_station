@@ -32,9 +32,27 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Verify VK authentication endpoint before production deployment
+        env:
+          VK_VERIFY_URL: ${{ vars.VK_VERIFY_URL }}
+        run: |
+          if [[ "$VK_VERIFY_URL" != https://* ]]; then
+            echo "::error::Set the public HTTPS VK_VERIFY_URL repository variable before deploying this VK release."
+            exit 1
+          fi
+          code=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            --request POST --header 'Origin: https://kol1lev.github.io' \
+            --header 'Content-Type: application/x-www-form-urlencoded' \
+            --data 'vk_app_id=54999719' "$VK_VERIFY_URL")
+          if [[ "$code" != 401 ]]; then
+            echo "::error::VK verifier must reject unsigned launch parameters (expected HTTP 401; got $code)."
+            exit 1
+          fi
+
       - name: Typecheck and build
         env:
           VITE_METRICA_COUNTER_ID: ${{ vars.METRICA_COUNTER_ID }}
+          VITE_VK_VERIFY_URL: ${{ vars.VK_VERIFY_URL }}
         run: npm run build
 
       - name: Setup Pages

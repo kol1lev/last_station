@@ -1763,3 +1763,27 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
   .inventory small{font-size:8px}
   #bagInfinity{font-size:13px}
 }
+
+/* VK Games: safe areas, scrollable menus on small and landscape WebViews. */
+#app{--edge:max(clamp(10px,1.5vw,22px),env(safe-area-inset-left),env(safe-area-inset-right),var(--vk-left,0px),var(--vk-right,0px));--top:max(10px,env(safe-area-inset-top),var(--vk-top,0px));--bottom:max(12px,env(safe-area-inset-bottom),var(--vk-bottom,0px))}
+#intro{display:block;overflow:auto;overscroll-behavior:contain}
+#intro .intro-art,#intro::before,#intro .intro-snow{position:fixed}
+#intro .intro-layout{height:auto;min-height:100%;margin:auto;gap:18px;padding:max(14px,env(safe-area-inset-top),var(--vk-top,0px)) var(--edge) max(16px,env(safe-area-inset-bottom),var(--vk-bottom,0px))}
+#intro .intro-bottom{gap:9px;margin:auto 0 0;background:#142e43e8;border:1px solid #adcad65c;border-radius:16px;padding:clamp(10px,2vw,20px);max-width:100%}
+#introStory{font-size:clamp(13px,1.75vw,18px)}
+#mainActions,#menuOptions,#cloudChoices,#confirmNew{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px}
+#mainActions{width:100%}
+#mainActions button,#menuOptions button,#cloudChoices button,#confirmNew button{padding:9px 15px;border-radius:9px;background:#d9e7ec;color:#173240;font-weight:750;min-height:40px}
+#mainActions #introStart{display:inline-block;min-width:0;width:auto;max-width:100%;font-size:17px;min-height:43px;background:#ffda92}
+#menuOptions,#confirmNew{background:#213f51;border-radius:10px;padding:9px;width:100%}
+#confirmNew strong,#confirmNew span{width:100%}
+#intro a{color:#c4e8ff;text-decoration:underline}
+#requiredTerms label,#menuOptions label{display:inline-block;font-size:14px;line-height:1.45}
+#requiredTerms input{width:18px;height:18px;vertical-align:middle;accent-color:#d5a74c}
+#intro button:disabled{opacity:.58;cursor:not-allowed}
+#savedSummary,#cloudPanel small{margin:0;font-size:12px}
+#rewardBox{margin:8px 0}#rewardBox small{display:block}#rewardBox button{background:#f9dd96}
+#modal{overflow:auto;padding:max(8px,var(--top)) var(--edge) max(8px,var(--bottom))}
+#modal .dialog{margin:auto;max-height:100%;overflow:auto}
+#modal #toMenu{background:#d7e7e8;color:#244a57}
+@media(max-height:490px){#intro .intro-layout{gap:4px}#intro .intro-bottom{gap:4px}#introTitle{font-size:27px}#introStory{font-size:12px}#intro .intro-bottom .analytics-option{margin:2px}}

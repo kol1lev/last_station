@@ -20,7 +20,20 @@ import { sites, type Place } from "./core.ts";
 import {STRUCTURES,STRUCTURE_IDS,damageableStructureId,type StructureId} from "./structures.ts";
 import { roles, hire, type Job } from "./crew.ts";
 import { validEnemyEntryStep } from "./enemy-entry.ts";
-const KEY = "sever.station.shift.v1";
+const LEGACY_KEY = "sever.station.shift.v1";
+let KEY=LEGACY_KEY;
+export function scopeShift(scope:string){if(!/^[a-f0-9]{32}$/.test(scope))throw Error("Некорректный раздел сохранений");KEY=LEGACY_KEY+"."+scope;}
+export function readLocalText(){return localStorage.getItem(KEY);}
+export function replaceLocalText(text:string|null,backup=false){
+  if(text!==null&&!restoreSession(text))throw Error("Некорректное сохранение");
+  const previous=localStorage.getItem(KEY);
+  if(backup&&previous&&previous!==text)localStorage.setItem(KEY+".previous",previous);
+  if(text===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,text);
+}
+export function eraseLocalCopies(){localStorage.removeItem(KEY);localStorage.removeItem(KEY+".previous");}
+export function previousLocalText(){try{return localStorage.getItem(KEY+".previous");}catch{return null;}}
+export function legacyLocalText(){try{return KEY!==LEGACY_KEY?localStorage.getItem(LEGACY_KEY):null;}catch{return null;}}
+
 const MAX_SNAPSHOT=400000, MAX_SESSION=MAX_SNAPSHOT*2+4096;
 export type PhaseCheckpointKind="entry"|"legacy";
 export type PhaseCheckpoint=Readonly<{
@@ -701,6 +714,7 @@ export function persist(m:AlphaShift,checkpoint?:PhaseCheckpoint) {
     // the player may choose replay or the course's full restart.
     if(m.done)localStorage.removeItem(KEY);
     else localStorage.setItem(KEY,serialize(m,checkpoint));
+    if(typeof window!=="undefined")window.dispatchEvent(new Event("station:saved"));
   } catch {
     /* Private mode / storage quota: game remains playable. */
   }

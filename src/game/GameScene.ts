@@ -13,7 +13,7 @@ import { WORLD, SPAWN, POINTS, ARCHER_TOWER } from "./layout.ts";
 import { taskDisplay, actionDisplay,compactHudQuantity } from "./hud.ts";
 import { FloatingStick } from "./joystick.ts";
 import { metricsForPage } from "../analytics.ts";
-import { readShiftSession, persist, clearShift, capturePhaseCheckpoint, repeatPhase, type PhaseCheckpoint } from "./save.ts";
+import { readShiftSession, persist, clearShift, capturePhaseCheckpoint, repeatPhase, replaceLocalText, previousLocalText, legacyLocalText, restoreSession, type PhaseCheckpoint } from "./save.ts";
 import { guidanceGoal,routeIdentity,advanceGuidedDestination,clickedPad,clickedResource,manualDestination } from "./guidance.ts";
 import {tutorialGoal} from "./tutorial.ts";
 import {admissionBadgeRect,departureButtonRect} from "./world-markers.ts";
@@ -25,6 +25,7 @@ import { source } from "./core.ts";
 import { PhaseCue } from "./phase-cue.ts";
 import { SiegeTour } from "./siege-tour.ts";
 import { UPGRADE_PADS,SERVICE_PAD_OFFSETS } from "./upgrades.ts";
+import {platform,termsAccepted,acceptTerms,rewardAvailable,showReward,cancelReward,scheduleCloud,refreshCloud,eraseProgress} from "../vk-platform.ts";
 import { StationSound } from "./sound.ts";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -43,6 +44,10 @@ export class GameScene extends Phaser.Scene {
   private lastUI = "";
   private halted = false;
   private introOpen=false;
+  private hasShift=false;
+  private bootFailed=false;
+  private adSeq=0;
+  private confirmation?:()=>void;
   private nextSave = 5;
   private finishedSaved = false;
   private noticeSince = 0;
@@ -53,8 +58,8 @@ export class GameScene extends Phaser.Scene {
   private infoSignature = "";
   private feedbackUntil = 0;
   private readonly hireFeedback=new HireFeedbackFeed();
-  private audioActive(){return !this.introOpen&&!this.halted&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
-  private playable(){return !this.introOpen&&!this.halted&&!this.siegeTour.active&&!this.shift.done&&!this.shift.lost&&!document.hidden;}
+  private audioActive(){return !this.introOpen&&!this.halted&&!this.shift.done&&!this.shift.lost&&!document.hidden&&!platform.hidden&&!platform.adBusy;}
+  private playable(){return !this.introOpen&&!this.halted&&!this.siegeTour.active&&!this.shift.done&&!this.shift.lost&&!document.hidden&&!platform.hidden&&!platform.adBusy;}
   private beginSiegeTour(){
     const m=this.shift,cam=this.cameras.main;
     if(!m.battle||m.phase!==3||m.done||m.lost||this.siegeTour.active)return;
@@ -76,11 +81,11 @@ export class GameScene extends Phaser.Scene {
     this.resize();this.cameras.main.centerOn(this.shift.x,this.shift.y-28);this.lastUI="";
   }
   private paintSiegeTour(seconds:number){
-    const frame=this.siegeTour.advance(seconds,this.halted||document.hidden);
+    const frame=this.siegeTour.advance(seconds,this.halted||this.introOpen||document.hidden||platform.hidden);
     if(!frame){this.endSiegeTour();return;}
     const app=$("app"),panel=$("siegeTour");
     app.dataset.siegeTour=frame.kind;app.dataset.siegeFocus=String(frame.arrived&&frame.kind!=="return");
-    panel.hidden=this.halted||document.hidden;
+    panel.hidden=this.halted||this.introOpen||document.hidden||platform.hidden;
     const cam=this.cameras.main,{width:w,height:h}=this.scale;
     const normal=Math.max(w/(w<h?385:700),h/(w<h?450:460),.65);
     // Entire locomotive and tower remain legible even on narrow phones. The
@@ -96,6 +101,8 @@ export class GameScene extends Phaser.Scene {
     button.dataset.pending=String(pending);
     const label=this.stationAudio.muted?"Включить звук":pending?"Запустить звук":"Выключить звук";
     button.title=label;button.setAttribute("aria-label",label);button.setAttribute("aria-pressed",String(this.stationAudio.muted));
+    $<HTMLInputElement>("menuVolume").value=String(volume);
+    $("menuMute").textContent=this.stationAudio.muted?"Включить звук":"Выключить звук";
     slider.value=String(volume);$("soundVolumeValue").textContent=volume+"%";
   }
   private setEntry(intro:boolean){
@@ -109,21 +116,64 @@ export class GameScene extends Phaser.Scene {
       // The underlying world remains at its fresh age; no hidden timer,
       // queued interaction, new save or audio can start before the CTA.
       this.input.keyboard?.disableGlobalCapture();this.stationAudio.setActive(false);
-      this.metrics.prepareEntry();
+      this.updateMenu();
       const art=$<HTMLImageElement>("introArt");
       if(!art.getAttribute("src")){
         const embedded=(globalThis as typeof globalThis&{__STATION_ART__?:Record<string,string>}).__STATION_ART__;
         art.src=embedded?.["intro-screen"]??import.meta.env.BASE_URL+"art/intro-screen.svg";
       }
-      button.focus({preventScroll:true});
+      (termsAccepted()?button:$("acceptDocs")).focus({preventScroll:true});
     }else{
       button.blur();this.input.keyboard?.enableGlobalCapture();
     }
     this.lastUI="";
   }
+  private updateMenu(){
+    const cta=$<HTMLButtonElement>("introStart"),accepted=termsAccepted();
+    cta.dataset.resume=String(this.hasShift);
+    this.metrics.prepareEntry();
+    if($("intro").querySelector<HTMLElement>("[data-analytics-consent]")?.hidden)cta.textContent=this.hasShift?"Продолжить":"Начать";
+    $("newShift").hidden=!this.hasShift;$("requiredTerms").hidden=accepted;
+    cta.disabled=!accepted;
+    $("savedSummary").hidden=!this.hasShift;
+    if(this.hasShift)$("savedSummary").textContent="Текущая смена: фаза "+this.shift.phase+", пассажиров: "+this.shift.served+".";
+    $("cloudPanel").hidden=!(platform.verified&&accepted);$("syncButton").hidden=!(platform.verified&&accepted);
+    $("recoverLocal").hidden=!accepted||!previousLocalText();$("importLegacy").hidden=!platform.verified||!accepted||!legacyLocalText();
+  }
+  private useStored(){
+    const stored=readShiftSession();this.hasShift=!!stored;
+    this.shift=stored?.shift??new Shift();this.phaseCheckpoint=stored?.checkpoint;
+    this.hireFeedback.reset(this.shift);this.phaseCue.reset(this.shift.phase);this.stationAudio.reset(this.shift);
+    this.finishedSaved=false;this.nextSave=this.shift.age+5;this.lastUI="";this.lastNotice=-1;
+    this.actionSignature="";this.focusInfo=undefined;this.infoSignature="";this.feedbackUntil=0;
+    this.diorama.actor.setPosition(this.shift.x,this.shift.y);this.cameras.main.centerOn(this.shift.x,this.shift.y);
+    this.updateMenu();this.renderUI();
+  }
+  private backToMenu(){
+    if(platform.hidden)return;cancelReward();
+    if(!this.introOpen){this.rememberPhaseEntry();persist(this.shift,this.phaseCheckpoint);scheduleCloud(true);}
+    this.hasShift=!this.shift.done;
+    if(this.siegeTour.active)this.endSiegeTour();
+    this.halted=false;this.shift.resetUpgradeHold();this.stationAudio.setActive(false);
+    this.setEntry(true);$("menuOptions").hidden=true;$("menuSettings").setAttribute("aria-expanded","false");
+    $("confirmNew").hidden=true;this.confirmation=undefined;this.renderUI();this.renderInfo();
+    if(platform.verified&&termsAccepted())void refreshCloud(()=>this.useStored());
+  }
+  private ask(title:string,detail:string,yes:string,callback:()=>void){
+    $("confirmTitle").textContent=title;$("confirmDetail").textContent=detail;$("confirmYes").textContent=yes;
+    $("confirmNew").hidden=false;this.confirmation=callback;$("confirmNo").focus();
+  }
+  private async offerReward(){
+    const seq=++this.adSeq;$("rewardBox").hidden=true;$("rewardStatus").textContent="";
+    if(!this.halted||this.introOpen||this.shift.done||this.shift.lost||!termsAccepted())return;
+    const ready=await rewardAvailable();
+    if(seq===this.adSeq&&this.halted&&!this.introOpen&&!platform.adBusy)$("rewardBox").hidden=!ready;
+  }
   private startShift(trusted=false){
-    if(!this.introOpen)return;
-    this.halted=false;
+    if(!this.introOpen||!termsAccepted()||!$("confirmNew").hidden||platform.hidden||platform.adBusy||platform.applying)return;
+    const resumed=this.hasShift;
+    if(!this.hasShift&&this.shift.done){this.shift=new Shift();this.phaseCheckpoint=undefined;this.hireFeedback.reset(this.shift);this.phaseCue.reset(1);this.finishedSaved=false;this.nextSave=5;}
+    this.hasShift=true;this.halted=false;
     // Keep Safari's transient activation: start/resume WebAudio directly
     // inside the CTA click, before persistence or rebuilding the UI.
     this.introOpen=false;
@@ -132,10 +182,10 @@ export class GameScene extends Phaser.Scene {
     this.stationAudio.reset(this.shift);
     this.stationAudio.setActive(this.audioActive());
     if(trusted)this.stationAudio.unlock(true);
-    this.setEntry(false);this.metrics.confirmEntry(trusted);this.metrics.begin(this.shift,false);
+    this.setEntry(false);this.metrics.confirmEntry(trusted);this.metrics.begin(this.shift,resumed);
     // Mark the user's actual start immediately, even before the first normal
     // autosave, so reload never repeats the welcome for this active run.
-    this.phaseCheckpoint=capturePhaseCheckpoint(this.shift);
+    this.phaseCheckpoint=capturePhaseCheckpoint(this.shift,this.phaseCheckpoint)??this.phaseCheckpoint;
     persist(this.shift,this.phaseCheckpoint);
     this.renderUI();
   }
@@ -224,14 +274,17 @@ export class GameScene extends Phaser.Scene {
     super("GameScene");
   }
   preload() {
+    this.load.on("progress",(x:number)=>{const el=$<HTMLProgressElement>("bootProgress");el.value=Math.round(100*x);});
+    this.load.on("loaderror",()=>{this.bootFailed=true;$("bootMessage").textContent="Не удалось загрузить игровую графику. Проверь соединение и попробуй снова.";$("bootRetry").hidden=false;});
     Diorama.preload(this);
   }
   create() {
+    if(this.bootFailed){clearTimeout((window as typeof window&{stationBootTimer?:number}).stationBootTimer);return;}
     const resumed = readShiftSession();
     this.shift = resumed?.shift ?? this.shift;
     this.hireFeedback.reset(this.shift);
     this.phaseCheckpoint=resumed?.checkpoint;
-    this.introOpen=!resumed;
+    this.hasShift=!!resumed;this.introOpen=true;
     this.phaseCue.reset(this.shift.phase);
     this.stationAudio.reset(this.shift);this.stationAudio.setActive(this.audioActive());this.soundControls();
     const unlockSound=(event:Event)=>{
@@ -266,13 +319,8 @@ export class GameScene extends Phaser.Scene {
       if(e.isTrusted&&this.audioActive()&&!this.stationAudio.muted&&this.stationAudio.needsUnlock)this.stationAudio.unlock();
       this.soundControls();
     };
-    if(resumed){
-      this.metrics.begin(this.shift,true);
-      // In particular, a legacy save's conservative checkpoint is now
-      // durable; another reload must not replace it with a later state.
-      persist(this.shift,this.phaseCheckpoint);
-    }
     this.nextSave = this.shift.age + 5;
+    window.addEventListener("station:saved",()=>scheduleCloud());
     window.addEventListener("pagehide", () => {if(!this.introOpen){this.rememberPhaseEntry();persist(this.shift,this.phaseCheckpoint);}this.stationAudio.setActive(false);});
     const kb = this.input.keyboard;
     if (kb)
@@ -365,10 +413,34 @@ export class GameScene extends Phaser.Scene {
       e.stopPropagation(); // native Enter/Space button activation still works.
     });
     $("intro").addEventListener("keyup",e=>e.stopPropagation());
-    $("again").onclick = () => {
+    $("acceptDocs").onchange=e=>{
+      if(!e.isTrusted||!$<HTMLInputElement>("acceptDocs").checked)return;
+      acceptTerms();this.updateMenu();if(platform.verified)void refreshCloud(()=>this.useStored());$("introStart").focus();
+    };
+    $("menuSettings").onclick=()=>{const opt=$("menuOptions");opt.hidden=!opt.hidden;$("menuSettings").setAttribute("aria-expanded",String(!opt.hidden));};
+    $<HTMLInputElement>("menuVolume").oninput=e=>{this.stationAudio.setVolume(Number((e.target as HTMLInputElement).value)/100);this.soundControls();};
+    $("menuMute").onclick=()=>{this.stationAudio.setMuted(!this.stationAudio.muted);this.soundControls();};
+    $("localStart").onclick=e=>{if(!platform.applying&&e.isTrusted)this.startShift(true);};
+    $("syncButton").onclick=()=>void refreshCloud(()=>this.useStored());
+    const restoreCopy=(legacy:boolean)=>{const txt=legacy?legacyLocalText():previousLocalText();if(!txt||!restoreSession(txt))return;
+      this.ask(legacy?"Импортировать смену из браузера?":"Вернуть предыдущую копию?",
+        "Текущая локальная смена останется резервной копией. В VK выбранную смену можно будет синхронизировать.","Использовать эту смену",()=>{
+        try{replaceLocalText(txt,true);this.useStored();if(platform.verified)void refreshCloud(()=>this.useStored());}
+        catch{$("cloudStatus").textContent="Не удалось сохранить копию. Проверь свободное место.";}
+      });
+    };
+    $("eraseProgress").onclick=()=>this.ask("Удалить мои сохранения?",platform.verified?"В VK будут очищены облачные сохранения этой игры и копии этого профиля на устройстве. Другие устройства выполнят очистку при следующей синхронизации. Отменить нельзя.":"С этого устройства будут удалены текущая смена и резервная копия. Отменить нельзя.","Удалить безвозвратно",()=>{
+      void eraseProgress().then(()=>{this.useStored();if(platform.verified)void refreshCloud(()=>this.useStored());}).catch(()=>{
+        $("cloudPanel").hidden=false;$("cloudStatus").textContent="Удаление не подтверждено. Локальные копии не удалены. Проверь соединение и повтори удаление.";
+      });
+    });
+    $("recoverLocal").onclick=()=>restoreCopy(false);$("importLegacy").onclick=()=>restoreCopy(true);
+    $("toMenu").onclick=()=>this.backToMenu();
+    const resetShift=() => {
       volume.blur();
       this.metrics.finish(this.shift, "restart");
-      clearShift();
+      try{replaceLocalText(null,true);}catch{return;}
+      clearShift();this.hasShift=false;
       this.phaseCheckpoint=undefined;
       this.finishedSaved = false;
       this.nextSave = 5;
@@ -394,6 +466,19 @@ export class GameScene extends Phaser.Scene {
       this.setEntry(true);
       this.renderUI();
       this.renderInfo();
+    };
+    const askReset=()=>{if(!this.introOpen)this.backToMenu();this.ask("Заменить текущую смену новой?","Ты вернёшься в первую фазу. Отмена сохранит текущую смену.","Да, начать заново",resetShift);};
+    $("again").onclick=askReset;$("newShift").onclick=askReset;
+    $("confirmNo").onclick=()=>{this.confirmation=undefined;$("confirmNew").hidden=true;$("introStart").focus();};
+    $("confirmYes").onclick=()=>{const action=this.confirmation;this.confirmation=undefined;$("confirmNew").hidden=true;action?.();};
+    $("rewardAd").onclick=async e=>{
+      if(!e.isTrusted||!this.halted||this.introOpen||platform.adBusy||this.shift.lost||this.shift.done)return;
+      const current=this.shift,button=$<HTMLButtonElement>("rewardAd");button.disabled=true;
+      this.stationAudio.setActive(false);$("rewardStatus").textContent="Открываем рекламу VK…";
+      const success=await showReward();
+      if(success&&current===this.shift&&!this.shift.done&&!this.shift.lost){current.coins+=3;persist(current,this.phaseCheckpoint);scheduleCloud(true);this.lastUI="";this.renderUI();$("rewardStatus").textContent="Получено: 3 монеты.";}
+      else $("rewardStatus").textContent="Просмотр не подтверждён. Можно продолжать без рекламы.";
+      button.disabled=false;$("rewardAd").hidden=true;
     };
     $("retryPhase").onclick = (e) => {
       if(this.introOpen||!this.shift.lost)return;
@@ -436,14 +521,17 @@ export class GameScene extends Phaser.Scene {
       this.renderUI();this.renderInfo();
     };
     $("resume").onclick = (e) => {
+      if(platform.hidden)return;cancelReward();
       this.halted = false;
       this.stationAudio.setActive(this.audioActive());if(e.isTrusted)this.stationAudio.unlock(true);
       volume.blur();
       this.renderUI();
     };
     const toggle = (trusted=false) => {
-      if (this.introOpen||this.shift.done || this.shift.lost) return;
+      if (this.introOpen||this.shift.done || this.shift.lost||platform.hidden) return;
+      if(this.halted)cancelReward();
       this.halted = !this.halted;
+      $("rewardAd").hidden=false;if(this.halted)void this.offerReward();else {this.adSeq++;$("rewardBox").hidden=true;}
       this.stationAudio.setActive(this.audioActive());if(trusted&&this.audioActive())this.stationAudio.unlock(true);
       if(!this.halted)volume.blur();
       this.shift.resetUpgradeHold();
@@ -459,6 +547,16 @@ export class GameScene extends Phaser.Scene {
         e.preventDefault();
         toggle(e.isTrusted);
       }
+    });
+    window.addEventListener("station:view",()=>{
+      // ViewRestore may arrive after pause, ad or text dialog. Never resume by
+      // surprise: simulation and all audio resume only via a trusted Continue.
+      if(platform.hidden){
+        this.stationAudio.setActive(false);
+        if(!this.introOpen){this.rememberPhaseEntry();persist(this.shift,this.phaseCheckpoint);scheduleCloud(true);}
+        if(!this.introOpen&&!this.shift.done&&!this.shift.lost){this.halted=true;this.dest=undefined;this.stick.reset();this.shift.resetUpgradeHold();this.input.keyboard?.resetKeys();}
+      }
+      this.lastUI="";this.renderUI();
     });
     document.addEventListener("visibilitychange", () => {
       if(document.hidden)this.stationAudio.setActive(false);
@@ -479,6 +577,8 @@ export class GameScene extends Phaser.Scene {
       this.placeAdmissionBadge();this.placeDepartureButton();
     });
     this.setEntry(this.introOpen);
+    $("boot").hidden=true;clearTimeout((window as typeof window&{stationBootTimer?:number}).stationBootTimer);
+    if(platform.verified&&termsAccepted())void refreshCloud(()=>this.useStored());
     this.renderUI();
   }
   private resize() {
@@ -807,7 +907,7 @@ export class GameScene extends Phaser.Scene {
       }
       actions.scrollLeft = scroll;
     }
-    $("siegeTour").hidden=!this.siegeTour.active||this.halted||document.hidden;
+    $("siegeTour").hidden=!this.siegeTour.active||this.halted||this.introOpen||document.hidden||platform.hidden;
     $("modal").hidden = this.introOpen||!m.done && !m.lost && !this.halted;
     if (!$("modal").hidden) {
       $("modal").querySelector("h2")!.textContent = this.halted
@@ -830,6 +930,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
   update(_t: number, ms: number) {
+    if(this.bootFailed)return;
     const m = this.shift;
     let dx = 0,
       dy = 0;
@@ -887,7 +988,7 @@ export class GameScene extends Phaser.Scene {
     }
     const cam = this.cameras.main;
     const portrait = this.scale.width < this.scale.height;
-    if (this.siegeTour.active)this.paintSiegeTour(ms/1000);
+    if (this.siegeTour.active&&!this.introOpen)this.paintSiegeTour(ms/1000);
     else {
       const reveal = portrait&&!m.fixed && Math.hypot(m.x - SPAWN.x, m.y - SPAWN.y) < 70;
       if(portrait){

@@ -1,0 +1,10 @@
+{
+  "name": "last-station-vk-verify",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "ratelimits": [
+    { "name": "LAUNCHES", "namespace_id": "54999719", "simple": { "limit": 120, "period": 60 } }
+  ]
+}

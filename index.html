@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
   <head>
-    <meta charset="utf-8" />
+    <meta charset="utf-8" /><meta name="referrer" content="no-referrer" />
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
@@ -10,6 +10,9 @@
     <title>Последний вокзал</title>
   </head>
   <body>
+    <style>#boot{position:fixed;inset:0;z-index:80;display:grid;place-content:center;justify-items:center;gap:14px;padding:26px;background:#142e43;color:#fff8e4;text-align:center;font:600 17px/1.4 system-ui,sans-serif}#boot[hidden]{display:none}#boot progress{width:min(250px,75vw)}#boot button{padding:11px 18px;border-radius:9px}#bootLegal{max-width:540px;font-size:15px}#bootLegal a{color:#c2e8ff}#bootLegal button:disabled{opacity:.5}#boot:has(#bootLegal:not([hidden])){display:block;overflow:auto;padding:max(24px,env(safe-area-inset-top)) 22px}#bootLegal:not([hidden]){margin:15px auto}</style>
+    <div id="boot" role="status" aria-live="polite"><strong>Последний вокзал</strong><span id="bootMessage">Загружаем станцию…</span><progress id="bootProgress" max="100" aria-label="Загрузка"></progress><div id="bootLegal" hidden><p>Для запуска VK передаёт игре подписанные параметры. Мы отправим их на сервер игры для проверки подлинности только после твоего согласия.</p><label><input type="checkbox" id="bootConsent"> Я принимаю <a href="./terms.html" target="_blank" rel="noopener noreferrer">правила игры</a> и <a href="./privacy.html" target="_blank" rel="noopener noreferrer">политику конфиденциальности</a> и соглашаюсь на описанную обработку данных для запуска игры.</label><p><button type="button" id="bootContinue" disabled>Принять и открыть игру</button></p></div><button type="button" id="bootRetry" hidden onclick="location.reload()">Повторить загрузку</button><noscript>Для игры включи JavaScript в браузере.</noscript></div>
+    <script>window.stationBootTimer=setTimeout(function(){if(!document.getElementById("boot").hidden){document.getElementById("bootMessage").textContent="Загрузка занимает больше обычного. Проверь подключение к интернету.";document.getElementById("bootRetry").hidden=false;}},20000);</script>
     <main id="app" data-entry="loading">
       <section id="field" aria-label="Игровой двор">
         <div id="game"></div>
@@ -42,7 +45,8 @@
             <div class="analytics-option" data-analytics-consent hidden><label><input type="checkbox"> Разрешить статистику (Яндекс Метрика)</label><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Подробнее</a></div>
             <button id="exportAnalytics" type="button" hidden>Скачать локальные события</button>
             <p id="retryHint" class="retry-hint" hidden></p>
-            <button id="resume">Продолжить</button
+            <div id="rewardBox" hidden><button type="button" id="rewardAd">Посмотреть рекламу за 3 монеты</button><small id="rewardStatus" role="status"></small></div>
+            <button id="toMenu" type="button">В главное меню</button><button id="resume">Продолжить</button
             ><button id="retryPhase" type="button" hidden>Повторить фазу</button
             ><button id="again">Начать заново</button>
           </div>
@@ -183,7 +187,20 @@
           <h1 id="introTitle">Последний вокзал</h1>
           <div class="intro-bottom">
             <p id="introStory">Наступила вечная зима.<br>Ты хранитель последнего тёплого вокзала.<br>Согрей и собери работяг, построй поезд и отправь их на юг.<br>Не дай пламени погаснуть.</p>
-            <button id="introStart" type="button">Начать</button>
+            <div id="requiredTerms" hidden><label><input id="acceptDocs" type="checkbox"> Я принимаю <a href="./terms.html" target="_blank" rel="noopener noreferrer">правила игры</a> и <a href="./privacy.html" target="_blank" rel="noopener noreferrer">политику конфиденциальности</a></label></div>
+            <div id="mainActions"><button id="introStart" type="button">Начать</button><button id="newShift" type="button" hidden>Новая игра</button><button id="menuSettings" type="button" aria-expanded="false" aria-controls="menuOptions">Настройки</button></div>
+            <p id="savedSummary" role="status" hidden></p>
+            <div id="menuOptions" hidden>
+              <label>Громкость <input type="range" id="menuVolume" min="0" max="100" step="5" value="55"></label>
+              <button id="menuMute" type="button">Выключить звук</button>
+              <a href="./terms.html" target="_blank" rel="noopener noreferrer">Правила игры</a> · <a href="./privacy.html" target="_blank" rel="noopener noreferrer">Конфиденциальность</a>
+              <button id="syncButton" type="button" hidden>Проверить сохранения VK</button>
+              <button id="recoverLocal" type="button" hidden>Вернуть предыдущую локальную копию</button>
+              <button id="eraseProgress" type="button">Удалить мои сохранения</button>
+              <button id="importLegacy" type="button" hidden>Импортировать прежнюю смену из этого браузера</button>
+            </div>
+            <div id="cloudPanel" hidden><small id="cloudStatus" role="status"></small><button id="localStart" type="button" hidden>Играть на этом устройстве без ожидания</button><div id="cloudChoices"></div></div>
+            <div id="confirmNew" hidden><strong id="confirmTitle">Заменить текущую смену новой?</strong><span id="confirmDetail">Начнёшь с первой фазы.</span><button id="confirmYes" type="button">Да, начать заново</button><button id="confirmNo" type="button">Отмена</button></div>
             <div class="analytics-option" data-analytics-consent hidden><label><input type="checkbox"> Разрешить статистику (Яндекс Метрика)</label><a href="./privacy.html" target="_blank" rel="noopener noreferrer">Подробнее</a></div>
           </div>
         </div>

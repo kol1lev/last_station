@@ -1,7 +1,7 @@
 {
   "name": "last-station",
   "private": true,
-  "version": "0.7.114-alpha",
+  "version": "0.7.115-alpha",
   "type": "module",
   "engines": {
     "node": ">=20.19.0"
@@ -12,6 +12,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "offline": "npm run build && node scripts/offline.mjs",
+    "test:vk": "node --test qa/vk-auth.test.mjs qa/vk-cloud.test.mjs",
     "test:game": "node qa/gray-box.mjs && node qa/second-shift.mjs && node qa/alpha.mjs && node qa/battle-loss.mjs && node qa/save.mjs && node qa/analytics.mjs && node qa/physical-yard.mjs && node qa/harvest-loop.mjs && node qa/expanded-yard.mjs && node qa/clarity-loop.mjs && node qa/admission-meter.mjs && node qa/perimeter.mjs && node qa/upgrade-isolation.mjs && node qa/mechanic.mjs && node qa/mine-heating.mjs && node qa/compact-defense.mjs && node qa/structure-damage.mjs && node qa/cook-cart.mjs && node qa/stoker-boost.mjs && node qa/pad-continuity.mjs && node qa/retired-headquarters.mjs && node qa/central-bastions.mjs && node qa/arrival-and-mine.mjs && node qa/freight-orbit.mjs && node qa/wave-growth.mjs && node qa/train-materials-boarding.mjs && node qa/dual-mechanics.mjs && node qa/auto-phase-porters.mjs && node qa/phase-cues.mjs && node qa/sound-events.mjs && node qa/mobile-media-fallback.mjs && node qa/tutorial.mjs && node qa/phase-retry.mjs && node qa/siege-tour.mjs && node qa/guidance-route.mjs && node qa/resource-pad-entry.mjs && node qa/layout-pad-spacing.mjs && node qa/enemy-spawn-v105.mjs && node qa/world-markers.mjs && node qa/mechanic-priority.mjs && node qa/manual-mechanic-repair.mjs && node qa/train-archer-v109.mjs && node qa/cart-immunity-v110.mjs && node qa/porter-stock-v110.mjs && node qa/departure-hire-v111.mjs && node qa/hire-markers-v112.mjs && node qa/train-frame-v113.mjs"
   },
   "dependencies": {
