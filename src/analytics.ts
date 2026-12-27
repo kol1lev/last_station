@@ -1,5 +1,5 @@
 import type { AlphaShift } from "./game/alpha.ts";
-export const VERSION = "0.7.114-alpha";
+export const VERSION = "0.7.115-alpha";
 export const EVENT_NAMES=["run_start","stove_repaired","first_guest","phase_enter","worker_hired","wave_cleared","train_departed","run_end"] as const;
 export type EventName=typeof EVENT_NAMES[number];
 type EndReason="evacuated"|"station_lost"|"cold"|"restart";
@@ -170,7 +170,7 @@ function bindControls(transport:MetricaTransport|undefined,rows:StationEvent[]|u
   let draft=transport?.savedChoice??true,entryConfirmed=false;
   const updateDraft=()=>{
     if(introInput)introInput.checked=draft;
-    if(cta)cta.textContent=transport?(draft?"Начать со статистикой":"Начать без статистики"):"Начать";
+    if(cta){const verb=cta.dataset.resume==="true"?"Продолжить":"Начать";cta.textContent=transport?verb+(draft?" со статистикой":" без статистики"):verb;}
   };
   const syncPause=()=>{for(const input of pauseInputs)input.checked=transport?.allowed??false;};
   for(const box of boxes)box.hidden=!transport;
@@ -208,7 +208,12 @@ function bindControls(transport:MetricaTransport|undefined,rows:StationEvent[]|u
 export function metricsForPage(){
   const local=new URLSearchParams(location.search).get("metrics")==="local",dev=!!import.meta.env?.DEV;
   const standalone=!!(globalThis as typeof globalThis&{__STATION_ART__?:unknown}).__STATION_ART__;
-  const transport=!local&&!standalone&&COUNTER_ID>0&&/^https?:$/.test(location.protocol)?new MetricaTransport(COUNTER_ID,window as MetricaHost):undefined;
+  // In the VK host the launch URL contains signed, user-specific parameters.
+  // Even a carefully sanitized manual hit cannot constrain a third-party tag's
+  // access to that URL. Keep the course counter exclusively on standalone web.
+  const query=new URLSearchParams(location.search);
+  const embedded=window.parent!==window||query.has("vk_app_id")||query.has("vk_platform")||query.has("sign");
+  const transport=!embedded&&!local&&!standalone&&COUNTER_ID>0&&/^https?:$/.test(location.protocol)?new MetricaTransport(COUNTER_ID,window as MetricaHost):undefined;
   const rows:StationEvent[]|undefined=local?[]:undefined;
   if(rows)Object.defineProperty(window,"stationEvents",{configurable:true,get:()=>rows.map(e=>({...e,properties:{...e.properties}}))});
   const entry=bindControls(transport,rows);
