@@ -243,7 +243,7 @@ def terrain():
  pad_footprints=[]
  for p in nodes['pads']:
   if p['site'].startswith('fort-') or p['site']=='train':continue
-  k=p['site']+':'+p['key']
+  k=p['site']+':'+p['key']+(':'+p['placement'] if p.get('placement') else '')
   if any(n==k for n,_ in pad_footprints):continue
   if any(abs(sum(x for x,y in shape)/len(shape)-p['x'])<.01 and abs(sum(y for x,y in shape)/len(shape)-p['y'])<.01 for _,shape in pad_footprints):continue
   r=p['radius'];x,y=p['x'],p['y']
