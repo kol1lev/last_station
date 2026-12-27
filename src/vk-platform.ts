@@ -91,7 +91,7 @@ export async function refreshCloud(onAdopt:()=>void){
   }catch{localNotice("Облако VK недоступно. Можно играть с сохранением на этом устройстве.");}
   finally{platform.cloudBusy=false;$("localStart").hidden=true;$<HTMLButtonElement>("introStart").disabled=!termsAccepted();}
 }
-export const AD_REWARD_COINS=50;
+export const AD_REWARD_COINS=10;
 let nativeAdPending=false,adTicket=0;
 export function cancelReward(){if(platform.adBusy){adTicket++;platform.adBusy=false;}}
 export async function rewardAvailable():Promise<"ready"|"empty"|"pending"|"error">{
