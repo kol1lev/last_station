@@ -91,9 +91,15 @@ export async function refreshCloud(onAdopt:()=>void){
   }catch{localNotice("Облако VK недоступно. Можно играть с сохранением на этом устройстве.");}
   finally{platform.cloudBusy=false;$("localStart").hidden=true;$<HTMLButtonElement>("introStart").disabled=!termsAccepted();}
 }
+export const AD_REWARD_COINS=20;
 let nativeAdPending=false,adTicket=0;
 export function cancelReward(){if(platform.adBusy){adTicket++;platform.adBusy=false;}}
-export async function rewardAvailable(){if(!available()||nativeAdPending)return false;try{return (await deadline(bridge.send("VKWebAppCheckNativeAds",{ad_format:"reward"}))).result===true;}catch{return false;}}
+export async function rewardAvailable():Promise<"ready"|"empty"|"pending"|"error">{
+  if(!available())return "error";
+  if(nativeAdPending)return "pending";
+  try{return (await deadline(bridge.send("VKWebAppCheckNativeAds",{ad_format:"reward"}))).result===true?"ready":"empty";}
+  catch{return "error";}
+}
 export async function showReward():Promise<boolean>{
   if(!available()||nativeAdPending)return false;
   const ticket=++adTicket;nativeAdPending=platform.adBusy=true;

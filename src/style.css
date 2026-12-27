@@ -1782,7 +1782,7 @@ body:has(#modal:not([hidden])) #soundToggle{z-index:-1}
 #requiredTerms input{width:18px;height:18px;vertical-align:middle;accent-color:#d5a74c}
 #intro button:disabled{opacity:.58;cursor:not-allowed}
 #savedSummary,#cloudPanel small{margin:0;font-size:12px}
-#rewardBox{margin:8px 0}#rewardBox small{display:block}#rewardBox button{background:#f9dd96}
+#rewardBox{margin:8px 0 12px;padding:8px;border:1px solid #e3bb75;border-radius:10px;background:#fff7e3}#rewardBox small{display:block;color:#514733;line-height:1.25;margin-top:5px;min-height:2.5em;text-align:center}#rewardBox button{background:#f9dd96;color:#304047;font-size:14px;margin:0;line-height:1.25}#rewardBox button:disabled{opacity:.76;cursor:wait}
 #modal{overflow:auto;padding:max(8px,var(--top)) var(--edge) max(8px,var(--bottom))}
 #modal .dialog{margin:auto;max-height:100%;overflow:auto}
 #modal #toMenu{background:#d7e7e8;color:#244a57}
