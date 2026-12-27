@@ -25,7 +25,7 @@ import { source } from "./core.ts";
 import { PhaseCue } from "./phase-cue.ts";
 import { SiegeTour } from "./siege-tour.ts";
 import { UPGRADE_PADS,SERVICE_PAD_OFFSETS } from "./upgrades.ts";
-import {platform,termsAccepted,acceptTerms,rewardAvailable,showReward,cancelReward,scheduleCloud,refreshCloud,eraseProgress} from "../vk-platform.ts";
+import {AD_REWARD_COINS,platform,termsAccepted,acceptTerms,rewardAvailable,showReward,cancelReward,scheduleCloud,refreshCloud,eraseProgress} from "../vk-platform.ts";
 import { StationSound } from "./sound.ts";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -47,6 +47,7 @@ export class GameScene extends Phaser.Scene {
   private hasShift=false;
   private bootFailed=false;
   private adSeq=0;
+  private adState:"idle"|"checking"|"ready"|"retry"|"showing"="idle";
   private confirmation?:()=>void;
   private nextSave = 5;
   private finishedSaved = false;
@@ -150,7 +151,7 @@ export class GameScene extends Phaser.Scene {
     this.updateMenu();this.renderUI();
   }
   private backToMenu(){
-    if(platform.hidden)return;cancelReward();
+    if(platform.hidden)return;this.closeReward();
     if(!this.introOpen){this.rememberPhaseEntry();persist(this.shift,this.phaseCheckpoint);scheduleCloud(true);}
     this.hasShift=!this.shift.done;
     if(this.siegeTour.active)this.endSiegeTour();
@@ -163,11 +164,38 @@ export class GameScene extends Phaser.Scene {
     $("confirmTitle").textContent=title;$("confirmDetail").textContent=detail;$("confirmYes").textContent=yes;
     $("confirmNew").hidden=false;this.confirmation=callback;$("confirmNo").focus();
   }
+  private rewardInPause(){
+    return platform.verified&&termsAccepted()&&this.halted&&!this.introOpen&&!this.shift.done&&!this.shift.lost;
+  }
+  private closeReward(){
+    cancelReward();this.adSeq++;this.adState="idle";$("rewardBox").hidden=true;
+  }
+  private rewardMessage(state:typeof this.adState,message:string){
+    this.adState=state;$("rewardStatus").textContent=message;
+    const button=$<HTMLButtonElement>("rewardAd");
+    button.disabled=state==="checking"||state==="showing";
+    button.textContent=state==="ready"||state==="showing"
+      ?"Посмотреть рекламу за "+AD_REWARD_COINS+" монет"
+      :"Проверить рекламу за "+AD_REWARD_COINS+" монет";
+  }
   private async offerReward(){
-    const seq=++this.adSeq;$("rewardBox").hidden=true;$("rewardStatus").textContent="";
-    if(!this.halted||this.introOpen||this.shift.done||this.shift.lost||!termsAccepted())return;
+    if(!this.rewardInPause()){this.closeReward();return;}
+    // The panel is independent of ad inventory. A declined/unsupported
+    // request must never make controls disappear.
+    $("rewardBox").hidden=false;
+    if(platform.hidden||document.hidden){
+      if(this.adState==="idle")this.rewardMessage("idle","Проверим доступность рекламы после возвращения в игру.");
+      return;
+    }
+    if(this.adState==="checking"||this.adState==="showing")return;
+    const seq=++this.adSeq;
+    this.rewardMessage("checking","Проверяем, есть ли рекламный ролик…");
     const ready=await rewardAvailable();
-    if(seq===this.adSeq&&this.halted&&!this.introOpen&&!platform.adBusy)$("rewardBox").hidden=!ready;
+    if(seq!==this.adSeq||!this.rewardInPause())return;
+    if(ready==="ready")this.rewardMessage("ready","Ролик доступен. "+AD_REWARD_COINS+" монет за полный подтверждённый просмотр.");
+    else if(ready==="empty")this.rewardMessage("retry","Сейчас VK не предоставил рекламу. Проверь ещё раз позже или продолжай игру.");
+    else if(ready==="pending")this.rewardMessage("retry","Предыдущий показ ещё обрабатывается. Можно продолжить игру или повторить проверку позже.");
+    else this.rewardMessage("retry","Не удалось проверить рекламу VK. Повтори проверку или продолжай игру.");
   }
   private startShift(trusted=false){
     if(!this.introOpen||!termsAccepted()||!$("confirmNew").hidden||platform.hidden||platform.adBusy||platform.applying)return;
@@ -472,13 +500,19 @@ export class GameScene extends Phaser.Scene {
     $("confirmNo").onclick=()=>{this.confirmation=undefined;$("confirmNew").hidden=true;$("introStart").focus();};
     $("confirmYes").onclick=()=>{const action=this.confirmation;this.confirmation=undefined;$("confirmNew").hidden=true;action?.();};
     $("rewardAd").onclick=async e=>{
-      if(!e.isTrusted||!this.halted||this.introOpen||platform.adBusy||this.shift.lost||this.shift.done)return;
-      const current=this.shift,button=$<HTMLButtonElement>("rewardAd");button.disabled=true;
-      this.stationAudio.setActive(false);$("rewardStatus").textContent="Открываем рекламу VK…";
+      if(!e.isTrusted||!this.rewardInPause()||platform.hidden||platform.adBusy||this.adState==="checking"||this.adState==="showing")return;
+      if(this.adState!=="ready"){void this.offerReward();return;}
+      const current=this.shift,seq=++this.adSeq;
+      this.rewardMessage("showing","Открываем рекламу VK…");
+      this.stationAudio.setActive(false);
       const success=await showReward();
-      if(success&&current===this.shift&&!this.shift.done&&!this.shift.lost){current.coins+=3;persist(current,this.phaseCheckpoint);scheduleCloud(true);this.lastUI="";this.renderUI();$("rewardStatus").textContent="Получено: 3 монеты.";}
-      else $("rewardStatus").textContent="Просмотр не подтверждён. Можно продолжать без рекламы.";
-      button.disabled=false;$("rewardAd").hidden=true;
+      // Cancellation, moving to the main menu or an obsolete response
+      // must not grant a reward or overwrite a later pause's UI.
+      if(seq!==this.adSeq||current!==this.shift||!this.rewardInPause())return;
+      if(success){
+        current.coins+=AD_REWARD_COINS;persist(current,this.phaseCheckpoint);scheduleCloud(true);this.lastUI="";this.renderUI();
+        this.rewardMessage("retry","Получено: "+AD_REWARD_COINS+" монет. При желании можно снова проверить рекламу.");
+      }else this.rewardMessage("retry","Просмотр не подтверждён. Монеты не начислены. Повтори проверку или продолжай игру.");
     };
     $("retryPhase").onclick = (e) => {
       if(this.introOpen||!this.shift.lost)return;
@@ -521,7 +555,7 @@ export class GameScene extends Phaser.Scene {
       this.renderUI();this.renderInfo();
     };
     $("resume").onclick = (e) => {
-      if(platform.hidden)return;cancelReward();
+      if(platform.hidden)return;this.closeReward();
       this.halted = false;
       this.stationAudio.setActive(this.audioActive());if(e.isTrusted)this.stationAudio.unlock(true);
       volume.blur();
@@ -529,9 +563,8 @@ export class GameScene extends Phaser.Scene {
     };
     const toggle = (trusted=false) => {
       if (this.introOpen||this.shift.done || this.shift.lost||platform.hidden) return;
-      if(this.halted)cancelReward();
       this.halted = !this.halted;
-      $("rewardAd").hidden=false;if(this.halted)void this.offerReward();else {this.adSeq++;$("rewardBox").hidden=true;}
+      if(this.halted)void this.offerReward();else this.closeReward();
       this.stationAudio.setActive(this.audioActive());if(trusted&&this.audioActive())this.stationAudio.unlock(true);
       if(!this.halted)volume.blur();
       this.shift.resetUpgradeHold();
@@ -554,8 +587,11 @@ export class GameScene extends Phaser.Scene {
       if(platform.hidden){
         this.stationAudio.setActive(false);
         if(!this.introOpen){this.rememberPhaseEntry();persist(this.shift,this.phaseCheckpoint);scheduleCloud(true);}
-        if(!this.introOpen&&!this.shift.done&&!this.shift.lost){this.halted=true;this.dest=undefined;this.stick.reset();this.shift.resetUpgradeHold();this.input.keyboard?.resetKeys();}
-      }
+        if(!this.introOpen&&!this.shift.done&&!this.shift.lost){
+          const wasHalted=this.halted;this.halted=true;this.dest=undefined;this.stick.reset();this.shift.resetUpgradeHold();this.input.keyboard?.resetKeys();
+          if(!wasHalted)void this.offerReward();
+        }
+      }else if(this.rewardInPause()&&this.adState==="idle")void this.offerReward();
       this.lastUI="";this.renderUI();
     });
     document.addEventListener("visibilitychange", () => {
@@ -567,6 +603,7 @@ export class GameScene extends Phaser.Scene {
         !this.shift.lost
       )
         toggle();
+      else if(!document.hidden&&this.rewardInPause()&&this.adState==="idle")void this.offerReward();
     });
     this.resize();
     this.scale.on("resize", () => this.resize());
