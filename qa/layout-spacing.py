@@ -1,4 +1,4 @@
-import xml.etree.ElementTree as E,math,re
+import xml.etree.ElementTree as E,math,re,json,subprocess
 from pathlib import Path
 r=E.parse(Path(__file__).resolve().parent.parent/'public/art/yard.svg').getroot();mask=next(e for e in r.iter()if e.attrib.get('id')=='road-exclusion-mask')
 coords=lambda e:[tuple(map(float,p.split(',')))for p in e.attrib['points'].split()]
@@ -20,7 +20,19 @@ for i,(k,q) in enumerate(static):
  for n,p in static[:i]:
   if {k,n}=={'stove','stove-apron'}:continue
   pairs.append((pd(q,p),k,n))
- for j,p in enumerate(biomes):zones.append((pd(q,p),k,j))
+ for j,p in enumerate(biomes):
+  # The secondary pickaxe is intentionally on the marked empty upper rim
+  # of the central coal field; its tile may cross decorative soil/shadow.
+  # Actual stones are still protected by an independent sprite-base check.
+  if k=='coal:pick:coal-edge' and j in (12,13):continue
+  zones.append((pd(q,p),k,j))
+edge=next(p for k,p in static if k=='coal:pick:coal-edge')
+nodes=json.loads(subprocess.check_output(['node','--input-type=module','-e',"import {createNodes} from './src/game/harvest.ts';console.log(JSON.stringify(createNodes()))"],cwd=Path(__file__).resolve().parent.parent,text=True))
+edge_gaps=[]
+for n in nodes:
+ x,y=n['x'],n['y'];down=28 if n['resource']=='wood' else 14
+ edge_gaps.append((pd(edge,[(x-38,y-28),(x+38,y-28),(x+38,y+down),(x-38,y+down)]),n['id']))
+assert min(edge_gaps)[0]>4,min(edge_gaps)
 assert min(pairs)[0]>0 and min(zones)[0]>0,(min(pairs),min(zones))
 road=next(e for e in r.iter()if e.attrib.get('id')=='connected-road-network');segs=[];branches=0
 for e in road:
