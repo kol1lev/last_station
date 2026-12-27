@@ -1,3 +1,4 @@
+import {ownWorkplace} from "./workplace-fixture.mjs";
 import assert from "node:assert/strict";
 import {AlphaShift} from "../src/game/alpha.ts";
 import {Battle,PLATFORM_ATTACK_POINT,PLATFORM_ATTACK_RADIUS} from "../src/game/battle.ts";
@@ -35,7 +36,7 @@ for(const id of STRUCTURE_IDS){
  assert(Math.hypot(foe.x-PLATFORM_ATTACK_POINT.x,foe.y-PLATFORM_ATTACK_POINT.y)<=PLATFORM_ATTACK_RADIUS+1e-6);
  assert.equal(b.attackTarget(foe)?.kind,"platform");
 }
-const m=fresh();m.battle.structures.store=0;m.battle.structures.stove=19;m.stock={wood:2,scrap:1,coal:0};m.bag={wood:8,scrap:8,coal:8};m.crew=[hire("mechanic"),hire("mechanic")];
+const m=fresh();m.battle.structures.store=0;m.battle.structures.stove=19;m.stock={wood:2,scrap:1,coal:0};m.bag={wood:8,scrap:8,coal:8};m.crew=[hire("mechanic"),hire("mechanic")];ownWorkplace(m,"store");
 for(let i=0;i<800&&!m.orderAt("store","rebuild")?.progress;i++)m.tick(.05,0,0);
 assert(m.orderAt("store","rebuild")?.progress===1);
 const resumed=restore(serialize(m));assert(resumed);

@@ -52,3 +52,24 @@ const n=moved.nodes.find(n=>n.id===114);assert.deepEqual([moved.drops[0].id,move
 assert(WORLD.width===2520&&WORLD.height===1640&&m.nodes.length>250);
 assert.equal(new Set(m.nodes.map(n=>n.id)).size,m.nodes.length);
 console.log("PASS isolated upgrades at every service point, pause/reload, rapid exact unload, expanded live battle migration and stable nodes");
+
+// Two real approaches to one pickaxe. Pay part near coal, finish at the
+// mine (or vice versa), and never charge the same metal or level twice.
+for(const reverse of [false,true]){
+ let m=fresh();m.coins=24;m.stock.scrap=8;
+ const pads=()=>m.pads.filter(p=>p.site==="coal"&&p.key==="pick");
+ const [mine,coal]=pads();assert.deepEqual([mine.x,mine.y],[1690,845]);assert(coal.y<778&&coal.x<mine.x);
+ const [first,second]=reverse?[mine,coal]:[coal,mine];
+ at(m,first);tick(m,.35);const partial=m.orderAt("coal","pick").progress;assert(partial>0&&partial<8);
+ assert.deepEqual(pads().map(p=>[p.progress,p.total]),[[partial,8],[partial,8]]);
+ at(m,{x:(first.x+second.x)/2,y:first.y});tick(m,.5);assert.equal(m.orderAt("coal","pick").progress,partial);
+ m=restore(serialize(m));assert.deepEqual(pads().map(p=>p.progress),[partial,partial]);at(m,second);
+ for(let i=0;i<150&&m.toolLevels.coal<1;i++)tick(m,.05);assert.equal(m.toolLevels.coal,1);
+ assert.equal(m.stock.scrap,0);assert.equal(m.coins,24);assert(!m.orderAt("coal","pick"));
+ assert.deepEqual(pads().map(p=>p.total),[24,24]);
+ tick(m,.5);at(m,first);tick(m,.5);assert.equal(m.coins,24); // exact physical tile gets its own fresh dwell.
+ for(let i=0;i<150&&m.toolLevels.coal<2;i++)tick(m,.05);
+ assert.equal(m.toolLevels.coal,2);assert.equal(m.coins,0);assert.equal(pads().length,0);
+ tick(m,2);assert.equal(m.toolLevels.coal,2);assert(!m.orderAt("coal","pick"));
+}
+console.log("PASS shared pickaxe progress, prices and levels across both physical tiles in either order and after save");

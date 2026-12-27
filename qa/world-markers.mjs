@@ -5,7 +5,7 @@ import {hire} from '../src/game/crew.ts';
 import {isUpgrade} from '../src/game/upgrades.ts';
 import {isPurchasePadVisible,clickedPad} from '../src/game/guidance.ts';
 import {tutorialGoal,paymentGoal,hallGoal,stoveGoal} from '../src/game/tutorial.ts';
-import {padFootprint,diamondFootprint,serviceFoundation,goalServiceSite,destinationServiceSite,goalPurchasePad,endpointPad,guideBearing,guideArrowShape,clearGuidePrices,admissionBadgeRect,ADMISSION_ANCHOR} from '../src/game/world-markers.ts';
+import {padFootprint,diamondFootprint,serviceFoundation,goalServiceSite,destinationServiceSite,goalPurchasePad,endpointPad,approachArrow,guideBearing,guideArrowShape,clearGuidePrices,admissionBadgeRect,ADMISSION_ANCHOR} from '../src/game/world-markers.ts';
 const near=(a,b)=>assert(Math.abs(a-b)<1e-7,[a,b]);
 let m=new AlphaShift();
 for(const key of ['axe','pick','pack']){
@@ -18,6 +18,7 @@ for(const phase of [1,2,3]){
   const [l,t,r,b]=padFootprint(p);near((l.x+r.x)/2,p.x);near((t.y+b.y)/2,p.y);
   near(r.x-p.x,p.radius*(isUpgrade(p.key)?1.28:1.3));near(b.y-p.y,p.radius*(isUpgrade(p.key)?.7:.65));
   const expanded=padFootprint(p,5);near(expanded[2].x-r.x,5);near(expanded[3].y-b.y,5);assert.equal(endpointPad(m.pads,p)?.key,p.key);
+  Object.assign(m,{x:p.x,y:p.y}); // payment guidance chooses the closest physical entrance.
   const goal=paymentGoal(m,p.site,p.key,'objective','test','test');
   if(goal?.action){assert.equal(goalPurchasePad(m.pads,goal)?.key,p.key);assert.deepEqual(goal.point,{x:p.x,y:p.y});}
  }
@@ -58,3 +59,26 @@ for(const goal of [hallGoal(m,"hall","Перрон",[],"Стой рядом"),ha
  assert.deepEqual({x:serviceFoundation(site).x,y:serviceFoundation(site).y},site==="hall"?{x:1260,y:675}:{x:1367,y:781});
 }
 console.log("PASS actual service foundation geometry and separate unchanged navigation approach");
+
+// Follow the actual *drawn tip* for 8 headings and 4 camera zooms. Service
+// approach points deliberately differ from the center of the highlighted tile.
+for(const z of [.65,1,1.875,2.2])for(const scale of [1,.6])for(const diamond of [false,true]){
+ const target={x:600,y:500,w:diamond?70:30,h:diamond?35:10};
+ for(let angle=0;angle<Math.PI*2;angle+=Math.PI/4){
+  const dx=Math.cos(angle),dy=Math.sin(angle),goal={point:{x:600,y:diamond?540:497},reach:diamond?26:52};
+  let faded=false,last;
+  for(let dist=320;dist>=0;dist-=1){
+   const actor={x:target.x-dx*dist,y:target.y-dy*dist},a=approachArrow(actor,goal,target,diamond,z,scale);
+   if(!a){faded=true;continue;}assert(!faded,'no reappearance on approach');
+   const pts=guideArrowShape(a.center,a.bearing,z/scale),tip=pts[0],tail={x:(pts[3].x+pts[4].x)/2,y:(pts[3].y+pts[4].y)/2};
+   const ray=guideBearing(tail,tip);near((target.x-tip.x)*ray.uy-(target.y-tip.y)*ray.ux,0);
+   assert((target.x-tip.x)*ray.ux+(target.y-tip.y)*ray.uy>0,'tip never reverses/passes target');
+   const x=(tip.x-target.x)/target.w,y=(tip.y-target.y)/target.h;
+   assert(diamond?Math.abs(x)+Math.abs(y)>1:Math.hypot(x,y)>1,'tip stays outside highlight');
+   if(last){assert(Math.hypot(a.center.x-last.center.x,a.center.y-last.center.y)<1.001,'no slot jump');assert(a.fade<=last.fade+1e-8);}
+   last=a;
+  }
+  assert(last&&faded);assert(!approachArrow(goal.point,goal,target,diamond,z,scale));
+ }
+}
+console.log('PASS true tip intersects ring center, smooth approach, no overshoot or reversal, arrival ring only');

@@ -1,8 +1,9 @@
+import {ownWorkplace} from "./workplace-fixture.mjs";
 import assert from 'node:assert/strict';import {AlphaShift} from '../src/game/alpha.ts';import {Battle} from '../src/game/battle.ts';import {POINTS} from '../src/game/layout.ts';import {hire} from '../src/game/crew.ts';import {restore,serialize} from '../src/game/save.ts';import {B} from '../src/game/balance.ts';
 const fresh=phase=>{const m=Object.assign(new AlphaShift(),{phase,fixed:true,fuelled:true,heat:100,served:24,coins:100,queue:0,passengers:[],stoveBuild:{wood:2,scrap:1},stock:{wood:300,scrap:300,coal:300},crew:[hire('cook'),hire('stoker'),...(phase===2?[hire('porter')]:[])]});m.crew.forEach(w=>w.wait=300);if(phase===3){m.battle=new Battle();m.battle.rest=1000;}return m;};
 const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y}),tick=(m,t)=>{for(let i=0;i<Math.round(t/.05);i++)m.tick(.05,0,0)};
 for(const [key,phase] of [['pack',1],['axe',2],['pick',2],['repair',2],['repair',3],['patch',3],['rebuild',3]]){
- let m=fresh(phase);if(key==='patch'){m.battle.build('wall','fort-4');m.battle.getFort('fort-4').hp-=40;}if(key==='rebuild')m.battle.structures.store=0;
+ let m=fresh(phase);if(key==='patch'){m.battle.build('wall','fort-4');m.battle.getFort('fort-4').hp-=40;}if(key==='rebuild'){ownWorkplace(m,'store');m.battle.structures.store=0;}
  const pad=m.pads.find(p=>p.key===key);assert(pad,`${key} physical tile`);at(m,{x:pad.x+60,y:pad.y});m.purchase(key);tick(m,.5);assert(!m.orderAt(pad.site,key)?.progress);const coins=m.coins;
  at(m,pad);tick(m,.05);assert(m.orderAt(pad.site,key),`${key} starts on first frame`);assert.equal(m.purchaseHoldProgress,0);tick(m,.1);assert(m.orderAt(pad.site,key).progress>0);assert.equal(m.coins,coins);
  const paid=m.orderAt(pad.site,key).progress;at(m,{x:pad.x+60,y:pad.y});tick(m,.15);assert.equal(m.orderAt(pad.site,key).progress,paid);
@@ -22,11 +23,11 @@ console.log('PASS immediate resource-only pack/axe/pick/train/patch/rebuild, exa
 
 // Repair a destroyed workshop/warehouse in place, then retain the newly
 // revealed coin hire's own fresh dwell. No step away, no extra repair kit.
-for(const [site,key] of [["store","porter"],["workshop","mechanic"]]){
- let m=fresh(3);m.battle.structures[site]=0;const p=m.pads.find(p=>p.site===site&&p.key==="rebuild");assert(p);at(m,p);const cash=m.coins,wood=m.stock.wood,scrap=m.stock.scrap;
+for(const [site,job,key] of [["store","porter","porter2"],["workshop","mechanic","mechanic2"]]){
+ let m=fresh(3);ownWorkplace(m,site);m.battle.structures[site]=0;const p=m.pads.find(p=>p.site===site&&p.key==="rebuild");assert(p);at(m,p);const price=m.costFor(key).coins,cash=m.coins,wood=m.stock.wood,scrap=m.stock.scrap;
  for(let i=0;i<100&&m.battle.structureRepairable(site);i++)tick(m,.05);assert(!m.battle.structureRepairable(site));assert.equal(m.coins,cash);assert.equal(m.stock.wood,wood-4);assert.equal(m.stock.scrap,scrap-2);
  const next=m.pads.find(q=>q.site===site&&q.x===p.x&&q.y===p.y);assert.equal(next.key,key);assert.deepEqual([next.x,next.y],[p.x,p.y]);
- m=restore(serialize(m));tick(m,.3);assert.equal(m.coins,cash);assert(!m.orderAt(site,key));for(let i=0;i<100&&!m.crew.some(w=>w.job===key);i++)tick(m,.05);assert(m.crew.some(w=>w.job===key));assert.equal(m.coins,cash-m.costFor(key).coins);
+ m=restore(serialize(m));tick(m,.3);assert.equal(m.coins,cash);assert(!m.orderAt(site,key));m.purchase(key);for(let i=0;i<160&&m.crew.filter(w=>w.job===job).length<2;i++)tick(m,.05);assert.equal(m.crew.filter(w=>w.job===job).length,2);assert.equal(m.coins,cash-price);
 }
 let fort=fresh(3);fort.battle.build("wall","fort-4");fort.battle.getFort("fort-4").hp=0;const wall=fort.pads.find(p=>p.site==="fort-4"&&p.key==="patch"),max=fort.battle.getFort("fort-4").maxHp,initialWood=fort.stock.wood;at(fort,wall);for(let i=0;i<150&&fort.battle.localRepairable("fort-4");i++)tick(fort,.05);assert.equal(fort.battle.getFort("fort-4").hp,max);const spent=initialWood-fort.stock.wood;tick(fort,3);assert.equal(fort.stock.wood,initialWood-spent);assert(!fort.orderAt("fort-4","patch"));
 console.log("PASS repeated same-square kits until genuinely restored, newly revealed paid hire without stepping off, fresh coin dwell after save and no extra kit at full HP");
