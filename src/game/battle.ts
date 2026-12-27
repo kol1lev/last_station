@@ -137,8 +137,8 @@ export class Battle {
   structureRepairable(id:StructureId){if(!damageableStructureId(id))return false;const f=this.getStructure(id);return f.hp<f.maxHp-.001;}
   restoreStructure(id:StructureId){if(!damageableStructureId(id)){delete this.structures[id];return;}const f=this.getStructure(id);this.structures[id]=Math.min(f.maxHp,f.hp+45);}
   private damageStructure(id:StructureId,damage:number){if(damageableStructureId(id))this.structures[id]=Math.max(0,this.getStructure(id).hp-damage);}
-  private chooseStructure(e:IceBeast,to:{x:number;y:number},inside:boolean){
-    return structureOnPath(e,to,id=>this.getStructure(id).hp>0,inside);
+  private chooseStructure(e:IceBeast,to:{x:number;y:number},inside:boolean,present:(id:StructureId)=>boolean){
+    return structureOnPath(e,to,id=>present(id)&&this.getStructure(id).hp>0,inside);
   }
   private moveTo(e:IceBeast,p:{x:number;y:number},radius:number,dt:number){
     const dx=p.x-e.x,dy=p.y-e.y,d=Math.hypot(dx,dy);
@@ -146,12 +146,12 @@ export class Battle {
     const step=Math.min(d-radius+.01,e.speed*dt);
     e.x+=dx/d*step;e.y+=dy/d*step;return false;
   }
-  private stepStructure(e:IceBeast,dt:number){
+  private stepStructure(e:IceBeast,dt:number,present:(id:StructureId)=>boolean){
     const id=e.structureTarget;
     if(!id||e.structureHandled)return false;
     // An old in-progress attack may still point at the now-indestructible
     // loading cart. Release it in place and resume the physical fort route.
-    if(!damageableStructureId(id)){delete e.structureTarget;return false;}
+    if(!damageableStructureId(id)||!present(id)){delete e.structureTarget;return false;}
     if(this.getStructure(id).hp<=0){
       e.structureHandled=true;delete e.structureTarget;return false;
     }
@@ -284,6 +284,7 @@ export class Battle {
     dt: number,
     onWave: (msg: string, reward: number) => void,
     _legacyDeliver: () => void,
+    present:(id:StructureId)=>boolean=()=>true,
   ) {
     this.#damaging.clear();
     if (this.won || this.failed) return;
@@ -341,9 +342,9 @@ export class Battle {
       if(!m.passed && s) {
         if(!m.approachChecked){
           m.approachChecked=true;
-          if(!m.structureHandled){const target=this.chooseStructure(m,s,false);if(target)m.structureTarget=target;}
+          if(!m.structureHandled){const target=this.chooseStructure(m,s,false,present);if(target)m.structureTarget=target;}
         }
-        if(this.stepStructure(m,dt))continue;
+        if(this.stepStructure(m,dt,present))continue;
         if(!this.moveTo(m,fortContact(s,m.x,m.y),FORT_ATTACK_RADIUS,dt))continue;
         if(f && f.hp>0 && (f.wall||f.gate)){
           f.hp=Math.max(0,f.hp-dt*(4+this.wave*.7)*ENEMY_DAMAGE_FACTOR);this.#damaging.add(m.id);continue;
@@ -351,8 +352,8 @@ export class Battle {
         m.passed=true;
       }
       if(!m.structureHandled){
-        if(!m.structureTarget){const target=this.chooseStructure(m,PLATFORM_ATTACK_POINT,true);if(target)m.structureTarget=target;}
-        if(this.stepStructure(m,dt))continue;
+        if(!m.structureTarget){const target=this.chooseStructure(m,PLATFORM_ATTACK_POINT,true,present);if(target)m.structureTarget=target;}
+        if(this.stepStructure(m,dt,present))continue;
         m.structureHandled=true;
       }
       const d=Math.hypot(ax-m.x,ay-m.y);

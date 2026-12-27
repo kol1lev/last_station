@@ -1,3 +1,4 @@
+import {ownWorkplace} from "./workplace-fixture.mjs";
 import assert from "node:assert/strict";
 import {AlphaShift} from "../src/game/alpha.ts";
 import {Battle} from "../src/game/battle.ts";
@@ -10,7 +11,7 @@ const dt=.05,step=m=>m.tick(dt,0,0),until=(m,p,n=1200)=>{for(let i=0;i<n&&!p();i
 const at=(m,p)=>Object.assign(m,{x:p.x,y:p.y});
 const fresh=(n=1)=>{const m=Object.assign(new AlphaShift(),{phase:3,fixed:true,fuelled:true,heat:100,coins:100,served:24,passengers:[],queue:0,stock:{wood:2,scrap:1,coal:0},bag:{wood:4,scrap:4,coal:0},crew:Array.from({length:n},()=>hire("mechanic")),stoveBuild:{wood:2,scrap:1}});m.battle=new Battle();m.battle.repair=1;m.battle.rest=1000;m.battle.integrity=m.battle.maxHP;return m;};
 for(const [site,key,n] of [...STRUCTURE_IDS.flatMap(id=>[1,2].map(n=>[id,"rebuild",n])),...FORT_SITES.map(s=>[s.id,"patch",2])]){
- let m=fresh(n);
+ let m=fresh(n);ownWorkplace(m,site);
  const hp=()=>key==="rebuild"?m.battle.getStructure(site).hp:m.battle.getFort(site).hp;
  if(key==="rebuild")m.battle.structures[site]=0;else{m.battle.build(FORT_SITES.find(s=>s.id===site).kind,site);m.battle.integrity=m.battle.maxHP;m.battle.getFort(site).hp=0;}
  // The real mechanic physically arrives and makes one material contribution
@@ -44,7 +45,7 @@ until(m,()=>m.battle.getStructure("workshop").hp===58,80);
 m.coins=25;for(let i=0;i<40;i++)step(m);assert.equal(m.coins,25);assert.equal(m.orderAt("workshop","mechanic2").progress,5);
 m.purchase("mechanic2");until(m,()=>m.crew.length===2,160);assert.equal(m.coins,0);
 console.log("PASS pending partial second hire remains, actual repair priority square available and paid; no lost coins, deliberate renewed hire only");
-m=fresh(1);m.battle.structures.canteen=0;let w=m.crew[0];at(w,mechanicWorkPoint({site:"canteen",key:"rebuild"}));until(m,()=>!!m.orderAt("canteen","rebuild"));
+m=fresh(1);ownWorkplace(m,"canteen");m.battle.structures.canteen=0;let w=m.crew[0];at(w,mechanicWorkPoint({site:"canteen",key:"rebuild"}));until(m,()=>!!m.orderAt("canteen","rebuild"));
 p=m.pads.find(p=>p.site==="canteen"&&p.key==="rebuild");at(m,p);
 // Reproduce the historical latched-fast-path edge with a worker-created
 // ledger which has not yet been approved by the keeper.
@@ -58,7 +59,7 @@ console.log("PASS exact same-latch worker ledger newly approved without stepping
 // drawn repair square. The active hall/stove service route is separate.
 import {manualDestination} from "../src/game/guidance.ts";
 for(const id of STRUCTURE_IDS){
- const x=fresh(1);x.battle.structures[id]=0;const p=x.pads.find(q=>q.site===id&&q.key==="rebuild");
+ const x=fresh(1);ownWorkplace(x,id);x.battle.structures[id]=0;const p=x.pads.find(q=>q.site===id&&q.key==="rebuild");
  const dest=manualDestination(x,id);
  assert.deepEqual(dest,id==="hall"?{x:1260,y:726}:id==="stove"?{x:1359,y:819}:{x:p.x,y:p.y});
 }

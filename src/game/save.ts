@@ -243,7 +243,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         // Missing target fields in older saves are intentional: a beast will
         // select one nearby living structure along its actual next approach.
         const target = {
-          ...(damageableStructureId(e.structureTarget)?{structureTarget:e.structureTarget}:{}),
+          ...(damageableStructureId(e.structureTarget)&&m.hasBuilding(e.structureTarget)?{structureTarget:e.structureTarget}:{}),
           ...(typeof e.approachChecked==="boolean"?{approachChecked:e.approachChecked}:{}),
           ...(!legacy&&validEnemyEntryStep(a.id,e.entryStep)?{entryStep:e.entryStep}:{}),
           ...(typeof e.structureHandled==="boolean"?{structureHandled:e.structureHandled}:{}),
@@ -340,7 +340,7 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         }else b.freight=migrateFreight(Math.max(0,Math.min(.999,b.cartPhase)));
       }
       if(obj(r.structures))for(const id of STRUCTURE_IDS){
-        const hp=r.structures[id];if(finite(hp,0,STRUCTURES[id].maxHp))b.structures[id]=Number(hp);
+        const hp=r.structures[id];if(m.hasBuilding(id)&&finite(hp,0,STRUCTURES[id].maxHp))b.structures[id]=Number(hp);
       }
       b.meleeClock=finite(r.meleeClock,0,1)?Number(r.meleeClock):0;
       b.failed=allowDefeat&&v.lost===true&&r.failed===true;
@@ -465,10 +465,9 @@ export function restore(text: string, allowDefeat=false): AlphaShift | undefined
         refunded.add(key);m.stock.wood+=cost.wood-Number(r.wood);m.stock.scrap+=cost.scrap-Number(r.scrap);m.coins+=cost.coins-Number(r.coins);
       };
       for (const c of v.construction.slice(0, 100)) {
-        // The loading trolley no longer takes damage. Preserve the actual
-        // hired courier, route and load above; only its obsolete rebuild
-        // ledger is retired, returning its verified paid resources once.
-        if(obj(c)&&c.site==="yardCart"&&c.key==="rebuild"){
+        // A former damageable cart or an unhired crew building can no longer
+        // have a repair order. Return only its verified prepaid materials.
+        if(obj(c)&&c.key==="rebuild"&&(c.site==="yardCart"||damageableStructureId(c.site)&&!m.hasBuilding(c.site))){
           if(m.phase===3&&obj(c.remaining)&&(c.remaining.coal??0)===0)
             refundOrder(c,{wood:2,scrap:1,coins:0});
           continue;
