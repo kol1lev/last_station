@@ -75,13 +75,19 @@
               <i class="icon fire"></i><span id="warmth">85%</span>
               <div id="heatTrack"><div></div></div>
             </div>
-            <div
-              class="meter token"
-              data-info-resource="coins"
-              role="button"
-              tabindex="0"
-            >
-              <i class="icon coin"></i><span id="tokens">0</span>
+            <div class="walletAndArms">
+              <div
+                class="meter token"
+                data-info-resource="coins"
+                role="button"
+                tabindex="0"
+              >
+                <i class="icon coin"></i><span id="tokens">0</span>
+              </div>
+              <div id="siegeArms" class="meter" role="group" aria-label="Вооружение" hidden>
+                <span title="Мечи"><i class="icon sword" aria-hidden="true"></i><span class="sr-only">Мечи: </span><b id="swordCount">0</b></span>
+                <span title="Нанятые лучники"><i class="icon bow" aria-hidden="true"></i><span class="sr-only">Лучники: </span><b id="bowCount">0</b></span>
+              </div>
             </div>
             <button id="pause" aria-label="Пауза">
               <i class="pause-icon"></i>
