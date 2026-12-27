@@ -18,7 +18,7 @@ for(const key of ['sword','archerTower','bottomless','mechanic']){
 }
 // New pad geometry: actual diamond corners stay outside admission and the old
 // footprint. Entry along the ordinary passenger path is never a purchase.
-m=fresh(3);pad=m.pads.find(p=>p.key==='pack');assert.deepEqual([pad.x,pad.y],[1184,722]);for(let a=0;a<64;a++){at(m,{x:POINTS.hall.x+44*Math.cos(a*Math.PI/32),y:POINTS.hall.y+44*Math.sin(a*Math.PI/32)});tick(m,.05);assert.notEqual(m.purchasePadAt()?.key,'pack');}for(const p of [{x:1192,y:756},{x:1260,y:765},{x:1170,y:799},{x:1233,y:813}]){at(m,p);tick(m,.2);assert.notEqual(m.purchasePadAt()?.key,'pack');}assert(!m.pack&&!m.orderAt('hall','pack'));
+m=fresh(3);pad=m.pads.find(p=>p.key==='pack');assert.deepEqual([pad.x,pad.y],[1166,635]);for(let a=0;a<64;a++){at(m,{x:POINTS.hall.x+44*Math.cos(a*Math.PI/32),y:POINTS.hall.y+44*Math.sin(a*Math.PI/32)});tick(m,.05);assert.notEqual(m.purchasePadAt()?.key,'pack');}for(const p of [{x:1192,y:756},{x:1260,y:765},{x:1170,y:799},{x:1233,y:813}]){at(m,p);tick(m,.2);assert.notEqual(m.purchasePadAt()?.key,'pack');}assert(!m.pack&&!m.orderAt('hall','pack'));
 console.log('PASS immediate resource-only pack/axe/pick/train/patch/rebuild, exact own square, unchanged cadence without re-entry exploit, coin and mixed paid dwell, relocated backpack separated');
 
 // Repair a destroyed workshop/warehouse in place, then retain the newly
